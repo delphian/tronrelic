@@ -274,7 +274,8 @@ export class LocalizationModule implements IModule<ILocalizationModuleDependenci
                 listRoutes: () => this.adminService.listRoutes(),
                 listTranslations: (query) => this.adminService.listTranslations(query),
                 getSwitchStats: (days) => this.switchService.getStats(days),
-                getPublicConfig: () => this.service.getPublicConfig()
+                getPublicConfig: () => this.service.getPublicConfig(),
+                getLanguage: (code) => this.service.getLanguage(code)
             },
             this.logger
         );

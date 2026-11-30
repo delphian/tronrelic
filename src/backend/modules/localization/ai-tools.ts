@@ -4,9 +4,10 @@
  * Exposes one read-only tool, `localization-get-status`, so an AI agent can
  * answer "how are our languages doing" — which languages exist and are live,
  * how much of each is translated, which routes are published and what is
- * still missing on them, how often visitors use the language switcher, and
- * which keys are left to translate — without an operator opening
- * `/system/localization` or querying the database by hand.
+ * still missing on them, how often visitors use the language switcher, which
+ * keys are left to translate, and what translation guidance one language's
+ * prompt gives — without an operator opening `/system/localization` or
+ * querying the database by hand.
  *
  * Every view reads through the same service methods the admin page's tabs
  * use, so the tool and the page cannot disagree about a figure. The tool never
@@ -20,6 +21,7 @@
 import type {
     IAiTool,
     IAiToolRegistry,
+    ILanguage,
     ILanguageSummary,
     ILanguageSwitchStats,
     ILocalizationPublicConfig,
@@ -30,7 +32,7 @@ import type {
     ServiceWatchDisposer,
     TranslationStatus
 } from '@/types';
-import { LANGUAGE_CODE_PATTERN, PLUGIN_ID_PATTERN, isValidRoutePattern } from '@/types';
+import { LANGUAGE_CODE_PATTERN, MAX_LANGUAGE_PROMPT_LENGTH, PLUGIN_ID_PATTERN, isValidRoutePattern } from '@/types';
 import type { ITranslationListQuery } from './services/localization-admin.service.js';
 import { CORE_NAMESPACE } from './services/translation-key-rules.js';
 
@@ -53,7 +55,10 @@ export const AI_TOOL_NAMES = {
 const AI_TOOLS_SERVICE_NAME = 'ai-tools';
 
 /** Views the tool can return. */
-const VIEWS = ['languages', 'routes', 'switches', 'keys'] as const;
+const VIEWS = ['languages', 'routes', 'switches', 'keys', 'prompt'] as const;
+
+/** Views that take a `language` argument; every other view rejects it. */
+const LANGUAGE_VIEWS: readonly string[] = ['keys', 'prompt'];
 
 /** View used when the model omits `view`. */
 const DEFAULT_VIEW = 'languages';
@@ -108,6 +113,8 @@ export interface ILocalizationToolReads {
     getSwitchStats(days: number): Promise<ILanguageSwitchStats>;
     /** The public snapshot: enabled languages and every route served in them, translated CMS pages included. */
     getPublicConfig(): Promise<ILocalizationPublicConfig>;
+    /** One configured language, enabled or not, with its translation prompt; null when the code is unknown. */
+    getLanguage(code: string): Promise<ILanguage | null>;
 }
 
 /**
@@ -162,6 +169,24 @@ function resolveEnum<T extends string>(value: unknown, allowed: readonly T[], na
 }
 
 /**
+ * Read the `language` argument a per-language view requires.
+ *
+ * Shared by the keys and prompt views so both reject a missing or malformed
+ * code with the same correctable message.
+ *
+ * @param value - Raw `language` input from the model.
+ * @param view - The view asking for it, named in the error message.
+ * @returns The trimmed language code.
+ */
+function resolveLanguage(value: unknown, view: string): string {
+    const language = typeof value === 'string' ? value.trim() : '';
+    if (!LANGUAGE_CODE_PATTERN.test(language)) {
+        throw new Error(`View "${view}" requires "language", a configured language code such as "zh". Call view "languages" to list them.`);
+    }
+    return language;
+}
+
+/**
  * Shorten a text to {@link MAX_TEXT_LENGTH} characters and say whether it was.
  *
  * Reporting the cut lets the model tell the operator a string continues
@@ -187,7 +212,8 @@ export function buildLocalizationStatusTool(reads: ILocalizationToolReads): IAiT
             'Switches, and Translations tabs of /system/localization. English is the default language and is never ' +
             'listed. Views: ' +
             '"languages" (the default): every configured language with its English and native name, whether it is ' +
-            'enabled for visitors, how many routes are served in it (servedRoutes, which includes CMS pages with a ' +
+            'enabled for visitors, whether it has a translation prompt (hasTranslationPrompt; read the text with ' +
+            'view "prompt"), how many routes are served in it (servedRoutes, which includes CMS pages with a ' +
             'published translation), and translation progress as translated/stale/missing key counts twice over — ' +
             '`siteWide` covers every key the site has rendered, `publishedRoutes` covers only keys rendered on ' +
             'routes published in that language, which are the gaps a visitor can actually see. A gap between the ' +
@@ -204,10 +230,17 @@ export function buildLocalizationStatusTool(reads: ILocalizationToolReads): IAiT
             '"translated"). Filter with `status`, `route` (a route pattern such as "/resource-markets/*"), and ' +
             '`namespace` ("core" or a plugin id). Texts longer than ' + MAX_TEXT_LENGTH + ' characters are cut and ' +
             'flagged truncated. Page with `limit`/`offset` while hasMore is true; `total` counts every match. ' +
+            '"prompt": the full translation prompt of ONE `language` (required) — the admin-written guidance, ' +
+            'such as a glossary, preferred terms, and how to address the reader, that is appended to the shared ' +
+            'system prompt whenever an AI Suggest button translates interface text or page content into that ' +
+            'language. Returns the text (an empty string when none is set), its length, and the ' + MAX_LANGUAGE_PROMPT_LENGTH +
+            '-character limit. The shared system prompts on the Settings tab are not returned. Use it to review ' +
+            'or draft changes to a language\'s guidance; the prompt only affects future suggestions, not ' +
+            'translations already saved. ' +
             'Use "languages" first for any "how are our languages doing" question, then "routes" or "keys" to ' +
             'explain a gap. For how many people READ the translated pages, use tronrelic-query-traffic-breakdown ' +
             'with dimension "pages" and a pathPrefix such as "/zh" — this tool counts translations, not visitors. ' +
-            'This tool is read-only and cannot save translations, publish routes, or enable languages.',
+            'This tool is read-only and cannot save translations, edit prompts, publish routes, or enable languages.',
         // Capability: read / internal / surfaces-untrusted. Every figure is a
         // count this module computed, and languages and routes are written by
         // admins. The keys view is the reason for the untrusted declaration: a
@@ -216,6 +249,10 @@ export function buildLocalizationStatusTool(reads: ILocalizationToolReads): IAiT
         // so a source can carry text from outside the platform. Declared so
         // the governor wraps and screens the result. Each key's reported path
         // list is never returned, because those paths come from visitor URLs.
+        // The prompt view returns admin-written text that is itself phrased
+        // as instructions to a translating model; the same wrap labels it as
+        // data, so a model reading it reviews the guidance rather than
+        // following it.
         capability: { sideEffect: 'read', reversible: true, sensitivity: 'internal', surfacesUntrustedContent: true },
         inputSchema: {
             type: 'object',
@@ -228,7 +265,7 @@ export function buildLocalizationStatusTool(reads: ILocalizationToolReads): IAiT
                 },
                 language: {
                     type: 'string',
-                    description: 'Required for view "keys"; rejected by the others. A configured language code such as "zh" or "vi".'
+                    description: 'Required for views "keys" and "prompt"; rejected by the others. A configured language code such as "zh" or "vi".'
                 },
                 status: {
                     type: 'string',
@@ -271,7 +308,8 @@ export function buildLocalizationStatusTool(reads: ILocalizationToolReads): IAiT
             { view: 'routes' },
             { view: 'switches', days: 7 },
             { view: 'keys', language: 'zh', status: 'missing', limit: 50 },
-            { view: 'keys', language: 'vi', route: '/resource-markets/*', status: 'stale' }
+            { view: 'keys', language: 'vi', route: '/resource-markets/*', status: 'stale' },
+            { view: 'prompt', language: 'ru' }
         ],
         handler: async (input) => {
             const view = resolveEnum(input.view, VIEWS, 'view') ?? DEFAULT_VIEW;
@@ -279,7 +317,10 @@ export function buildLocalizationStatusTool(reads: ILocalizationToolReads): IAiT
             // Rejected rather than ignored on the views that would not use
             // them, so a model that asked for "zh languages" learns the list
             // was not filtered instead of narrating every language as Chinese.
-            const keyOnly = ['language', 'status', 'route', 'namespace'].filter(name => input[name] !== undefined);
+            if (!LANGUAGE_VIEWS.includes(view) && input.language !== undefined) {
+                throw new Error('Parameter "language" applies only to views "keys" and "prompt".');
+            }
+            const keyOnly = ['status', 'route', 'namespace'].filter(name => input[name] !== undefined);
             if (view !== 'keys' && keyOnly.length > 0) {
                 throw new Error(`Parameter(s) ${keyOnly.map(name => `"${name}"`).join(', ')} apply only to view "keys".`);
             }
@@ -298,9 +339,9 @@ export function buildLocalizationStatusTool(reads: ILocalizationToolReads): IAiT
                         nativeName: language.nativeName,
                         direction: language.direction,
                         enabled: language.enabled,
-                        // Only whether guidance exists: the prompt text itself is
-                        // operator instructions for the Suggest buttons and can run
-                        // to 4,000 characters.
+                        // Only whether guidance exists here: the text can run to
+                        // 4,000 characters per language, so it is read one
+                        // language at a time through the prompt view.
                         hasTranslationPrompt: language.translationPrompt.trim().length > 0,
                         servedRoutes: config.routes.filter(route => route.languages.includes(language.code)).length,
                         siteWide: { translated: language.translated, stale: language.stale, missing: language.missing },
@@ -336,11 +377,28 @@ export function buildLocalizationStatusTool(reads: ILocalizationToolReads): IAiT
                     throw new Error(`Parameter "days" must be a whole number from 1 to ${MAX_SWITCH_DAYS}. Got: ${String(input.days)}`);
                 }
                 result = { view, ...(await reads.getSwitchStats(requested)) };
-            } else {
-                const language = typeof input.language === 'string' ? input.language.trim() : '';
-                if (!LANGUAGE_CODE_PATTERN.test(language)) {
-                    throw new Error('View "keys" requires "language", a configured language code such as "zh". Call view "languages" to list them.');
+            } else if (view === 'prompt') {
+                const code = resolveLanguage(input.language, view);
+                const language = await reads.getLanguage(code);
+                if (!language) {
+                    throw new Error(`Language "${code}" is not configured. Call view "languages" to list them.`);
                 }
+                // Returned whole: the admin service refuses to store more than
+                // MAX_LANGUAGE_PROMPT_LENGTH characters, so one prompt cannot
+                // crowd the context window the way fifty key rows could.
+                result = {
+                    view,
+                    language: language.code,
+                    name: language.name,
+                    enabled: language.enabled,
+                    hasTranslationPrompt: language.translationPrompt.trim().length > 0,
+                    translationPrompt: language.translationPrompt,
+                    length: language.translationPrompt.length,
+                    maxLength: MAX_LANGUAGE_PROMPT_LENGTH,
+                    updatedAt: language.updatedAt
+                };
+            } else {
+                const language = resolveLanguage(input.language, view);
                 const status = resolveEnum(input.status, KEY_STATUSES, 'status');
                 const route = input.route === undefined ? undefined : String(input.route);
                 if (route !== undefined && (route.length > MAX_ROUTE_LENGTH || !isValidRoutePattern(route))) {
