@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import type { ContentCurationState, IPage, IPageListOptions, IPageService, ISystemLogService } from '@/types';
 import { DEFAULT_LANGUAGE } from '@/types';
 import type { PageEmbeds } from '../services/page-embeds.js';
+import type { PageTrails } from '../services/page-trails.js';
 import { actorFromAdminRequest } from '../../../services/content-actor.js';
 import { sendContentWriteError } from '../../../services/content-http.js';
 
@@ -60,11 +61,14 @@ export class PagesController {
      * @param pageService - The page service, which routes writes through core.
      * @param pageEmbeds - Fetches embedded widget data for the public render.
      * @param logger - Scoped logger.
+     * @param pageTrails - Reads a page's breadcrumb trail from the page
+     *   structure for the public metadata endpoint.
      */
     constructor(
         private readonly pageService: IPageService,
         private readonly pageEmbeds: PageEmbeds,
-        private readonly logger: ISystemLogService
+        private readonly logger: ISystemLogService,
+        private readonly pageTrails: PageTrails
     ) {}
 
     // ============================================================================
@@ -295,9 +299,13 @@ export class PagesController {
      * markdown source, because this endpoint is anonymous and the source can
      * hold text the rendered page does not show.
      *
+     * The trail is the breadcrumb steps between the home page and this page,
+     * taken from the page structure by the page's content id, so it is the
+     * same whichever of the page's addresses was requested.
+     *
      * @param req - Params: `slug`.
-     * @param res - Receives `{ page, requestedSlug }` with `page` reduced to
-     *   `IPublicPageMetadata`, or 404.
+     * @param res - Receives `{ page, requestedSlug, trail }` with `page`
+     *   reduced to `IPublicPageMetadata`, or 404.
      */
     async getPublicPage(req: Request, res: Response): Promise<void> {
         try {
@@ -312,7 +320,8 @@ export class PagesController {
                 return;
             }
 
-            res.json({ page: toPublicPageMetadata(page), requestedSlug: normalizedSlug });
+            const trail = await this.pageTrails.resolve(page.contentId);
+            res.json({ page: toPublicPageMetadata(page), requestedSlug: normalizedSlug, trail });
         } catch (error) {
             // The caller is anonymous, so the response names no internal
             // detail; the log keeps the error for operators.

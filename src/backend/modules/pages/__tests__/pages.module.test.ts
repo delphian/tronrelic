@@ -8,8 +8,9 @@ import { MAIN_SYSTEM_CONTAINER_ID } from '../../menu/index.js';
 import { PageService } from '../services/page.service.js';
 import { PageTranslationService } from '../services/page-translation.service.js';
 import { PageBootstrapService } from '../services/page-bootstrap.service.js';
+import { PageStructureService } from '../services/page-structure.service.js';
 import { AI_TOOL_NAMES } from '../ai-tools.js';
-import type { IAiToolRegistry, ICacheService, IMenuService, IServiceRegistry } from '@/types';
+import type { IAiToolRegistry, ICacheService, IHookRegistry, IMenuService, IServiceRegistry } from '@/types';
 import { PAGE_BOOTSTRAP_SERVICE } from '@/types';
 import { createMockDatabaseService } from '../../../tests/vitest/mocks/database-service.js';
 import { createMockServiceRegistry } from '../../../tests/vitest/mocks/service-registry.js';
@@ -66,6 +67,7 @@ describe('PagesModule', () => {
     let mockContent: { registerType: ReturnType<typeof vi.fn>; translations: () => unknown };
     let ensureValueIndexes: ReturnType<typeof vi.fn>;
     let serviceRegistry: IServiceRegistry;
+    let mockHooks: { register: ReturnType<typeof vi.fn> };
 
     /**
      * The dependencies every test hands to `init()`, built fresh per test so
@@ -82,6 +84,7 @@ describe('PagesModule', () => {
             contentService: mockContent as any,
             markdownRenderer: createTestMarkdownRenderer(),
             serviceRegistry,
+            hookRegistry: mockHooks as unknown as IHookRegistry,
             app: mockApp as any,
             ...overrides
         };
@@ -92,10 +95,12 @@ describe('PagesModule', () => {
         PageService.resetForTests();
         PageTranslationService.resetForTests();
         PageBootstrapService.resetForTests();
+        PageStructureService.resetForTests();
         mockDatabase = createMockDatabaseService();
         mockCache = new MockCacheService();
         mockMenu = new MockMenuService();
         mockApp = new MockExpressApp();
+        mockHooks = { register: vi.fn(() => () => undefined) };
         ensureValueIndexes = vi.fn(async () => undefined);
         mockContent = {
             registerType: vi.fn(() => () => undefined),
@@ -172,6 +177,21 @@ describe('PagesModule', () => {
             await module.init(deps());
             expect(serviceRegistry.get(PAGE_BOOTSTRAP_SERVICE)).toBeUndefined();
         });
+
+        /** One root per id and one root per address; without these two roots could claim one landing page. */
+        it('creates the page structure indexes during init()', async () => {
+            const createIndex = vi.spyOn(mockDatabase, 'createIndex');
+            const module = new PagesModule();
+            await module.init(deps());
+            expect(createIndex).toHaveBeenCalledWith('module_pages_structure_roots', { rootId: 1 }, { unique: true });
+            expect(createIndex).toHaveBeenCalledWith('module_pages_structure_roots', { url: 1 }, { unique: true });
+        });
+
+        it('does not declare sitemap entries during init()', async () => {
+            const module = new PagesModule();
+            await module.init(deps());
+            expect(mockHooks.register).not.toHaveBeenCalled();
+        });
     });
 
     describe('run()', () => {
@@ -243,6 +263,7 @@ describe('PagesModule', () => {
 
             expect(tabNodes.map(node => node.url)).toEqual([
                 '/system/pages?tab=pages',
+                '/system/pages?tab=structure',
                 '/system/pages?tab=settings',
                 '/system/pages?tab=database',
                 '/system/pages?tab=logs'
@@ -266,6 +287,29 @@ describe('PagesModule', () => {
             expect(adminCall).toHaveLength(4);
             expect(adminCall[0]).toBe('/api/admin/pages');
             expect(publicCall[0]).toBe('/api/pages');
+        });
+
+        /**
+         * The module serves a landing page for each root that asks for one,
+         * so it has to declare those addresses itself; core lists no address
+         * a component owns.
+         */
+        it('declares the landing pages it serves to the sitemap', async () => {
+            const module = new PagesModule();
+            await module.init(deps());
+            await module.run();
+
+            expect(mockHooks.register).toHaveBeenCalledTimes(1);
+            const [owner, , handler] = mockHooks.register.mock.calls[0];
+            expect(owner).toBe('core');
+
+            // No root exists, so the handler passes the entries on unchanged.
+            const before = [{ path: '/tools' }];
+            await expect(handler({ generatedAt: '2026-01-01T00:00:00.000Z' }, before)).resolves.toEqual(before);
+
+            await PageStructureService.getInstance().createRoot({ label: 'Articles', url: '/articles' });
+            // A landing page with no reachable page answers 404, so it stays out.
+            await expect(handler({ generatedAt: '2026-01-01T00:00:00.000Z' }, before)).resolves.toEqual(before);
         });
 
         it('registers the page AI tools once the ai-tools registry appears', async () => {

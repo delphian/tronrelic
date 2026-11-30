@@ -9,19 +9,22 @@
  * tracker, is described as a `WebApplication`; every other page as an
  * `Article`. The breadcrumb trail is worked out by the route with
  * `resolvePageBreadcrumbs` and passed in, so this component stays synchronous
- * and renders in the component workbench.
+ * and renders in the component workbench. The same trail is drawn above the
+ * page and written as structured data, so visitors see what search engines
+ * are told.
  *
  * It renders no widget zones of its own: the catch-all wraps it in
  * `CorePageZones`.
  */
 
-import type { IBreadcrumbItem } from '@/types';
 import { listRequiredWidgetTypes, localizePath, serializeInlineJson } from '@/types';
-import { Page } from '../../../../components/layout';
+import { Page, Stack } from '../../../../components/layout';
+import { Breadcrumbs } from '../../../../components/ui/Breadcrumbs';
 import { EmbeddedWidgetContent } from '../../../../components/widgets';
 import { buildArticleStructuredData } from '../../../../lib/seo';
 import { buildBreadcrumbStructuredData } from '../../../../lib/buildBreadcrumbStructuredData';
 import { buildWebApplicationStructuredData } from '../../../../lib/buildWebApplicationStructuredData';
+import type { IPageBreadcrumb } from '../../types/IPageBreadcrumb';
 import type { IPublicPageRenderResponse } from '../../types/IPublicPageRenderResponse';
 import type { IPublicPageResponse } from '../../types/IPublicPageResponse';
 import styles from './CmsPageArticle.module.scss';
@@ -34,8 +37,10 @@ interface ICmsPageArticleProps {
     render: IPublicPageRenderResponse;
     /** The page's metadata, for structured data; null when it could not be read, which leaves the structured data out. */
     page: IPublicPageResponse['page'] | null;
-    /** The page's breadcrumb trail from `resolvePageBreadcrumbs`; an empty list leaves the breadcrumb data out. */
-    breadcrumbs: IBreadcrumbItem[];
+    /** The page's breadcrumb trail from `resolvePageBreadcrumbs`; an empty list leaves the trail and its structured data out. */
+    breadcrumbs: IPageBreadcrumb[];
+    /** Accessible name of the breadcrumb navigation, such as "Breadcrumb", in the page's language. */
+    breadcrumbLabel: string;
     /** The language being rendered, so the structured data names the address this version is served at. */
     language: string;
     /** The site's absolute base URL. */
@@ -46,10 +51,11 @@ interface ICmsPageArticleProps {
  * Render a CMS page, with widgets embedded through ` ```widget ` blocks drawn
  * in place on the server.
  *
- * @param props - The rendered page, its metadata, its breadcrumb trail, the language, and the site URL.
+ * @param props - The rendered page, its metadata, its breadcrumb trail and
+ *   the trail's accessible name, the language, and the site URL.
  * @returns The page body inside the standard page layout.
  */
-export function CmsPageArticle({ render, page, breadcrumbs, language, siteUrl }: ICmsPageArticleProps) {
+export function CmsPageArticle({ render, page, breadcrumbs, breadcrumbLabel, language, siteUrl }: ICmsPageArticleProps) {
     // The address this version is served at, prefix included.
     const path = page ? localizePath(page.slug, language) : '';
     // A page that cannot work without a widget is that widget's tool page.
@@ -77,6 +83,8 @@ export function CmsPageArticle({ render, page, breadcrumbs, language, siteUrl }:
             keywords: page.keywords
         });
     }
+    // Null for a trail too short to say anything, which also keeps the
+    // visible trail off the page: the two are shown together or not at all.
     const breadcrumbJsonLd = buildBreadcrumbStructuredData(breadcrumbs);
 
     // The title, description, keywords, and crumb names are stored content,
@@ -96,15 +104,18 @@ export function CmsPageArticle({ render, page, breadcrumbs, language, siteUrl }:
                     dangerouslySetInnerHTML={{ __html: serializeInlineJson(breadcrumbJsonLd) }}
                 />
             )}
-            <article>
-                <EmbeddedWidgetContent
-                    className={styles.content}
-                    html={render.html}
-                    embeds={render.embeds}
-                    route={render.currentSlug}
-                    params={{ slug: render.currentSlug.replace(/^\//, '') }}
-                />
-            </article>
+            <Stack gap="md">
+                {breadcrumbJsonLd && <Breadcrumbs items={breadcrumbs} label={breadcrumbLabel} />}
+                <article>
+                    <EmbeddedWidgetContent
+                        className={styles.content}
+                        html={render.html}
+                        embeds={render.embeds}
+                        route={render.currentSlug}
+                        params={{ slug: render.currentSlug.replace(/^\//, '') }}
+                    />
+                </article>
+            </Stack>
         </Page>
     );
 }

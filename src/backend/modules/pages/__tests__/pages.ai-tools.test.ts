@@ -6,13 +6,15 @@
  * slugs, and URLs and caps each body, and a bad argument comes back as an
  * input error the model can correct from rather than as a failure. The edit
  * and new-page tools declare their curation binding, check their input, and
- * report the service's refusals. Which pages are visible, and how a change is
+ * report the service's refusals. The new-page tool also checks the section a
+ * model names against the roots that exist. Which pages are visible, and how a change is
  * held for review, are the service's rules and are covered in
  * `page.service.test.ts`.
  */
 import { describe, it, expect, vi } from 'vitest';
-import type { IPageService, IPublicPage, ISystemLogService } from '@/types';
+import type { IPageService, IPageTrailStep, IPublicPage, ISystemLogService } from '@/types';
 import { AI_TOOL_NAMES, buildPageAiTools } from '../ai-tools.js';
+import type { IPageToolStructureAccess } from '../ai-tools.js';
 import { PageInputError } from '../services/PageInputError.js';
 import { ContentError } from '../../../services/content-error.js';
 
@@ -38,10 +40,35 @@ function publicPage(overrides: Partial<IPublicPage> = {}): IPublicPage {
     };
 }
 
-/** Build the tools over a fake service, keyed by name. */
-function buildTools(service: Partial<IPageService>): Record<string, ReturnType<typeof buildPageAiTools>[number]> {
+/** The two roots a site typically has, as the page structure lists them. */
+const ROOTS: IPageTrailStep[] = [
+    { label: 'Tools', url: '/tools' },
+    { label: 'Articles', url: '/articles' }
+];
+
+/**
+ * A fake page structure that lists the given roots.
+ *
+ * @param roots - The roots the site has.
+ * @returns The structure access the tools take.
+ */
+function structureWith(roots: IPageTrailStep[] = ROOTS): IPageToolStructureAccess & { listRootSteps: ReturnType<typeof vi.fn> } {
+    return { listRootSteps: vi.fn(async () => roots) };
+}
+
+/**
+ * Build the tools over a fake service, keyed by name.
+ *
+ * @param service - The page service methods the test exercises.
+ * @param structure - The page structure the new-page tool checks a section against.
+ * @returns The tools by name.
+ */
+function buildTools(
+    service: Partial<IPageService>,
+    structure: IPageToolStructureAccess = structureWith()
+): Record<string, ReturnType<typeof buildPageAiTools>[number]> {
     const logger = { error: vi.fn(), info: vi.fn(), warn: vi.fn() } as unknown as ISystemLogService;
-    const tools = buildPageAiTools(service as IPageService, logger);
+    const tools = buildPageAiTools(service as IPageService, structure, logger);
     return Object.fromEntries(tools.map(tool => [tool.name, tool]));
 }
 
@@ -256,8 +283,9 @@ describe('pages-propose-page AI tool', () => {
     });
 
     it('forwards the page to the service with the tool as its source and reports no live URL', async () => {
-        const proposePage = vi.fn(async () => ({ pageId: PAGE_ID, slug: '/developers/mcp', pendingReview: true, curationId: 'item-1' }));
-        const tool = buildTools({ proposePage })[AI_TOOL_NAMES.proposePage];
+        const proposePage = vi.fn(async () => ({ pageId: PAGE_ID, slug: '/developers/mcp', pendingReview: true, curationId: 'item-1', placedUnder: null }));
+        const structure = structureWith();
+        const tool = buildTools({ proposePage }, structure)[AI_TOOL_NAMES.proposePage];
 
         const result = await tool.handler({ title: 'MCP', slug: '/developers/mcp', body: 'Text.', description: 'D' }) as Record<string, any>;
 
@@ -266,7 +294,75 @@ describe('pages-propose-page AI tool', () => {
             slug: '/developers/mcp',
             source: 'ai-tool:pages-propose-page'
         }));
-        expect(result).toEqual({ success: true, pageId: PAGE_ID, slug: '/developers/mcp', pendingReview: true });
+        expect(proposePage).toHaveBeenCalledWith(expect.not.objectContaining({ rootUrl: expect.anything() }));
+        // A call that names no section does not read the page structure at all.
+        expect(structure.listRootSteps).not.toHaveBeenCalled();
+        expect(result).toEqual({ success: true, pageId: PAGE_ID, slug: '/developers/mcp', pendingReview: true, placedUnder: null });
+    });
+
+    /** The section is separate from the address: a page at `/p/...` can sit under Articles. */
+    it('places the page under the section the model names and reports it', async () => {
+        const proposePage = vi.fn(async () => ({
+            pageId: PAGE_ID,
+            slug: '/p/energy-rental-explained',
+            pendingReview: true,
+            curationId: 'item-1',
+            placedUnder: { label: 'Articles', url: '/articles' }
+        }));
+        const tool = buildTools({ proposePage })[AI_TOOL_NAMES.proposePage];
+
+        const result = await tool.handler({
+            title: 'How TRON Energy Rental Works',
+            slug: '/p/energy-rental-explained',
+            root: ' /articles ',
+            body: 'Text.',
+            description: 'D'
+        }) as Record<string, any>;
+
+        expect(proposePage).toHaveBeenCalledWith(expect.objectContaining({ rootUrl: '/articles' }));
+        expect(result).toMatchObject({ success: true, placedUnder: { label: 'Articles', url: '/articles' } });
+    });
+
+    /**
+     * The service leaves a page unplaced when its root matches nothing, and
+     * the model has no tool to place a page afterwards. A misspelled section
+     * must therefore stop the call before a page exists.
+     */
+    it('refuses a section that does not exist, lists the ones that do, and creates nothing', async () => {
+        const proposePage = vi.fn();
+        const tool = buildTools({ proposePage })[AI_TOOL_NAMES.proposePage];
+
+        const result = await tool.handler({ title: 'Guide', root: '/article', body: 'Text.', description: 'D' }) as Record<string, any>;
+
+        expect(result).toMatchObject({ success: false, errorKind: 'input' });
+        expect(result.error).toContain('"/article"');
+        expect(result.error).toContain('/tools (Tools)');
+        expect(result.error).toContain('/articles (Articles)');
+        expect(proposePage).not.toHaveBeenCalled();
+    });
+
+    it('says so when the site has no sections at all', async () => {
+        const proposePage = vi.fn();
+        const tool = buildTools({ proposePage }, structureWith([]))[AI_TOOL_NAMES.proposePage];
+
+        const result = await tool.handler({ title: 'Guide', root: '/articles', body: 'Text.', description: 'D' }) as Record<string, any>;
+
+        expect(result).toMatchObject({ success: false, errorKind: 'input', error: expect.stringContaining('no sections yet') });
+        expect(proposePage).not.toHaveBeenCalled();
+    });
+
+    it('refuses a section that is not text or is longer than any address, without reading the structure', async () => {
+        const proposePage = vi.fn();
+        const structure = structureWith();
+        const tool = buildTools({ proposePage }, structure)[AI_TOOL_NAMES.proposePage];
+
+        const notText = await tool.handler({ title: 'Guide', root: 7, body: 'Text.', description: 'D' }) as Record<string, any>;
+        const tooLong = await tool.handler({ title: 'Guide', root: `/${'a'.repeat(120)}`, body: 'Text.', description: 'D' }) as Record<string, any>;
+
+        expect(notText).toMatchObject({ success: false, errorKind: 'input' });
+        expect(tooLong).toMatchObject({ success: false, errorKind: 'input' });
+        expect(structure.listRootSteps).not.toHaveBeenCalled();
+        expect(proposePage).not.toHaveBeenCalled();
     });
 
     it('returns a taken slug as an input error the model can act on', async () => {

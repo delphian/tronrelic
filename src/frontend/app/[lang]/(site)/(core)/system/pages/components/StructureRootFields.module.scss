@@ -1,0 +1,41 @@
+/**
+ * Layout of a root's form fields. The fields are drawn in two places of
+ * different widths, a column of a root's panel and the full "Add a root"
+ * panel, so the wrapper is a size container of its own and the columns follow
+ * the space the fields actually have.
+ */
+
+@use '../../../../../../../app/breakpoints' as *;
+
+/* The cap keeps the fields a readable width in the full-width "Add a root"
+ * panel; in a root's panel the column is already narrower than the cap. */
+.wrap {
+    container-type: inline-size;
+    container-name: root-fields;
+    max-width: var(--max-width-lg);
+}
+
+/* One column until the wrapper is wide enough to give the name and the
+ * address a useful width each on one row. */
+.fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--grid-gap-sm);
+}
+
+@container root-fields (min-width: #{$breakpoint-mobile-md}) {
+    .fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    /* The description and the switch with its explanation take the full row. */
+    .wide {
+        grid-column: 1 / -1;
+    }
+}
+
+/* An address is typed and compared character by character, so it is set in
+ * the monospace face. */
+.address {
+    font-family: var(--font-mono);
+}

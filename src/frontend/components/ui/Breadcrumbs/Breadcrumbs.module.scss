@@ -1,0 +1,44 @@
+/**
+ * Breadcrumbs: a quiet line above the page content. The trail is secondary to
+ * the page it sits on, so it is set in secondary body text with muted links,
+ * and only the current page takes the full text colour.
+ */
+
+/* The steps wrap onto a second line when they do not fit, which a long page
+ * title makes them do on a phone, so the trail never widens its container. */
+.list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2xs) var(--gap-xs);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--font-size-body-sm);
+    line-height: var(--line-height-normal);
+}
+
+/* `min-width: 0` lets a long name wrap inside its step instead of pushing the
+ * step, with its separator, wider than the container. */
+.item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-xs);
+    min-width: 0;
+}
+
+.separator {
+    flex-shrink: 0;
+    color: var(--color-text-subtle);
+}
+
+/* The hover colour and the keyboard focus ring come from the global link
+ * rules in globals.scss. */
+.link {
+    color: var(--color-text-muted);
+}
+
+.current {
+    color: var(--color-text);
+    overflow-wrap: anywhere;
+}

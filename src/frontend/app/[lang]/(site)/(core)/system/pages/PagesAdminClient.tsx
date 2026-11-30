@@ -3,9 +3,10 @@
 /**
  * @fileoverview Client shell for /system/pages.
  *
- * Holds the in-page tab row and its four panels: the page list and editor,
- * the route blacklist settings, the pages module's MongoDB storage, and the
- * pages module's log entries. The tab row is the menu module's Submenu
+ * Holds the in-page tab row and its five panels: the page list and editor,
+ * the page structure (the roots pages are placed under), the route blacklist
+ * settings, the pages module's MongoDB storage, and the pages module's log
+ * entries. The tab row is the menu module's Submenu
  * Pattern, a namespaced menu rendered with `MenuNavClient`, so it inherits
  * per-user gating, ordering, and live `menu:update` refresh. Clicking a tab
  * changes local state instead of navigating, and the address bar is kept as a
@@ -25,12 +26,13 @@ import { CollectionBrowser } from '../../../../../../modules/database';
 import { SystemLogsMonitor } from '../../../../../../modules/logs';
 import { PagesTab } from './tabs/PagesTab';
 import { SettingsTab } from './tabs/SettingsTab';
+import { StructureTab } from './tabs/StructureTab';
 
 /** The page's tab ids; the `?tab=` value carried by each submenu node. */
-type TabId = 'pages' | 'settings' | 'database' | 'logs';
+type TabId = 'pages' | 'structure' | 'settings' | 'database' | 'logs';
 
 /** Every tab id, so the deep link and the click handler share one list. */
-const TAB_IDS: ReadonlyArray<TabId> = ['pages', 'settings', 'database', 'logs'];
+const TAB_IDS: ReadonlyArray<TabId> = ['pages', 'structure', 'settings', 'database', 'logs'];
 
 /** The menu namespace the pages module registers the tab nodes under. */
 const SUBMENU_NAMESPACE = 'pages';
@@ -38,9 +40,10 @@ const SUBMENU_NAMESPACE = 'pages';
 /**
  * Collection prefixes covering the pages module's storage. The `pages` and
  * `page_settings` collections predate the `module_<id>_` naming convention, so
- * the `page` prefix reaches them; the translated text follows the convention
- * as `module_pages_translation_values`. A collection browser takes one prefix,
- * so the Database tab shows one browser per prefix. Repeated from the backend
+ * the `page` prefix reaches them; the translated text and the page structure
+ * follow the convention as `module_pages_translation_values` and
+ * `module_pages_structure_roots`. A collection browser takes one prefix, so
+ * the Database tab shows one browser per prefix. Repeated from the backend
  * because frontend code cannot import backend code.
  */
 const LEGACY_COLLECTION_PREFIX = 'page';
@@ -104,7 +107,7 @@ export function PagesAdminClient({ submenuTree, submenuGeneratedAt, initialTab }
     return (
         <AdminPage
             title="Pages"
-            subtitle="Markdown pages, their translations, and the routes custom pages may not claim."
+            subtitle="Markdown pages, their translations, where each page sits in the site, and the routes custom pages may not claim."
         >
             <MenuNavClient
                 namespace={SUBMENU_NAMESPACE}
@@ -116,11 +119,13 @@ export function PagesAdminClient({ submenuTree, submenuGeneratedAt, initialTab }
             />
 
             {activeTab === 'pages' && <PagesTab />}
+            {activeTab === 'structure' && <StructureTab />}
             {activeTab === 'settings' && <SettingsTab />}
 
             {/* Read-only. Pages are managed content: an edit made here
                 would skip the core content service, its review hold, and
-                its audit. Pages are changed on the Pages tab. */}
+                its audit. Pages are changed on the Pages tab, and the page
+                structure on the Structure tab, which checks each change. */}
             {activeTab === 'database' && (
                 <Stack gap="md">
                     <CollectionBrowser
@@ -131,7 +136,7 @@ export function PagesAdminClient({ submenuTree, submenuGeneratedAt, initialTab }
                     />
                     <CollectionBrowser
                         prefix={MODULE_COLLECTION_PREFIX}
-                        title="Translation Collections"
+                        title="Translation and Structure Collections"
                         allowEdit={false}
                         allowDelete={false}
                     />

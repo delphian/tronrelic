@@ -1,0 +1,148 @@
+/**
+ * Styles for one root on the Structure tab: the two groups it holds, the
+ * ordered page list, and the page picker. The surface, header, and field
+ * chrome come from the shared Panel, Field, Select, and Button. The panel is
+ * a size container named `panel`, so the group layout follows the panel's
+ * width, and the page list is a container of its own so its rows follow the
+ * column they sit in.
+ */
+
+@use '../../../../../../../app/breakpoints' as *;
+
+/* The pages and the settings are one above the other until the panel is wide
+ * enough to give each a readable column. Side by side, the page list takes
+ * the larger share because its rows carry a title, a badge, and three
+ * controls. */
+.body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--grid-gap-md);
+}
+
+@container panel (min-width: #{$breakpoint-tablet}) {
+    .body {
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+}
+
+.group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--stack-gap-sm);
+    min-width: 0;
+}
+
+/* A quiet label over each group, set like a table header so it reads as a
+ * caption for the group and not as a second page title. */
+.subheading {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+}
+
+/* An address is compared character by character, so it is set in the
+ * monospace face, and it breaks anywhere so a long slug cannot widen a row. */
+.address {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+}
+
+/* The order of this list is the order of the cards on the landing page, so
+ * it is an ordered list with its numbers kept. */
+.pages {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: structure-page;
+    container-type: inline-size;
+    container-name: structure-pages;
+}
+
+.page {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--gap-sm);
+    padding: var(--padding-sm) 0;
+    counter-increment: structure-page;
+
+    &::before {
+        content: counter(structure-page) '.';
+        min-width: 2ch;
+        color: var(--color-text-subtle);
+        font-size: var(--font-size-body-sm);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+    }
+
+    & + & {
+        border-top: var(--border-width-thin) solid var(--color-border);
+    }
+
+    &__text {
+        display: flex;
+        flex-direction: column;
+        gap: var(--gap-2xs);
+        min-width: 0;
+    }
+
+    &__title {
+        color: var(--color-text);
+        font-weight: var(--font-weight-medium);
+        overflow-wrap: anywhere;
+    }
+
+    &__actions {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--gap-xs);
+    }
+}
+
+/* In a phone-width list the badge and the controls drop under the title, so
+ * the title keeps the full row instead of being squeezed to a few characters. */
+@container structure-pages (max-width: #{$breakpoint-mobile-md}) {
+    .page {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+
+        &__text {
+            grid-column: 2 / -1;
+        }
+
+        &__status {
+            grid-column: 2;
+            justify-self: start;
+        }
+    }
+}
+
+/* The picker and its button share a row. The field holds only a label and
+ * the select, so aligning to the bottom puts the button level with the
+ * select. */
+.picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--input-group-gap);
+
+    &__field {
+        flex: 1 1 var(--max-width-xs);
+    }
+
+    /* <Select> is as wide as its widest option by default. Page titles are
+     * long, so it fills the field and cuts the option text instead. */
+    &__select {
+        width: 100%;
+    }
+}
+
+/* At its own width under the fields it saves. */
+.save {
+    align-self: flex-start;
+}

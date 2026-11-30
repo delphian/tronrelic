@@ -63,12 +63,14 @@ describe('PagesController', () => {
     let controller: PagesController;
     let mockService: MockPageService;
     let mockEmbeds: { resolve: ReturnType<typeof vi.fn> };
+    let mockTrails: { resolve: ReturnType<typeof vi.fn> };
 
     beforeEach(() => {
         vi.clearAllMocks();
         mockService = new MockPageService();
         mockEmbeds = { resolve: vi.fn().mockResolvedValue([]) };
-        controller = new PagesController(mockService as any, mockEmbeds as any, mockLogger);
+        mockTrails = { resolve: vi.fn().mockResolvedValue([]) };
+        controller = new PagesController(mockService as any, mockEmbeds as any, mockLogger, mockTrails as any);
     });
 
     describe('listPages', () => {
@@ -308,8 +310,36 @@ describe('PagesController', () => {
                     createdAt,
                     updatedAt
                 },
-                requestedSlug: '/x'
+                requestedSlug: '/x',
+                trail: []
             });
+        });
+
+        /**
+         * The trail is looked up by content id, not by the requested slug,
+         * which is what lets a page at any address sit under any root.
+         */
+        it('getPublicPage sends the breadcrumb trail the page structure gives the page', async () => {
+            mockService.getPublicPageBySlug.mockResolvedValue({
+                contentId: 'c1',
+                title: 'X',
+                slug: '/p/x',
+                oldSlugs: [],
+                content: '',
+                published: true,
+                authorId: null,
+                createdAt: new Date('2026-01-01T00:00:00Z'),
+                updatedAt: new Date('2026-01-01T00:00:00Z')
+            });
+            mockTrails.resolve.mockResolvedValue([{ label: 'Articles', url: '/articles' }]);
+
+            const res = createMockResponse();
+            await controller.getPublicPage(createMockRequest({ params: { slug: '/p/x' } }), res);
+
+            expect(mockTrails.resolve).toHaveBeenCalledWith('c1');
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+                trail: [{ label: 'Articles', url: '/articles' }]
+            }));
         });
 
         it('renderPublicPage returns rendered HTML and metadata', async () => {

@@ -21,15 +21,16 @@ interface SitemapData {
  * Core-owned routes that always appear in the sitemap.
  *
  * Only routes that no module or plugin owns belong here. A page a component
- * owns, such as a plugin's `/resource-markets` or the tools module's `/tools`
- * and tool pages, is declared by that component through the
- * `http.sitemapEntries` hook. Listing such a path here would keep it in the
- * sitemap after the component stops serving it, which is how the sitemap came
- * to list 404s, and leaves new pages out until someone remembers this file.
+ * owns, such as a plugin's `/resource-markets`, the tools module's `/tools`
+ * and tool pages, or a landing page the pages module serves for a root of
+ * its page structure, such as `/articles`, is declared by that component
+ * through the `http.sitemapEntries` hook. Listing such a path here would keep
+ * it in the sitemap after the component stops serving it, which is how the
+ * sitemap came to list 404s, and leaves new pages out until someone remembers
+ * this file.
  */
 const staticRoutes: Array<{ path: string; priority: number; changeFrequency: MetadataRoute.Sitemap[number]['changeFrequency'] }> = [
-  { path: '/', priority: 1, changeFrequency: 'hourly' },
-  { path: '/articles', priority: 0.8, changeFrequency: 'daily' }
+  { path: '/', priority: 1, changeFrequency: 'hourly' }
 ];
 
 /**

@@ -24,6 +24,12 @@
  * `proposePage`, which apply the change as a non-curator, so core holds it in
  * the curation queue and visitors see nothing new until a curator approves it.
  *
+ * `pages-propose-page` may also name the site section the new page belongs
+ * under. A section is a root of the page structure, such as Articles, which
+ * sets the page's breadcrumb trail and lists it on the section's landing
+ * page. The tool checks the name against the roots that exist before it
+ * creates anything.
+ *
  * @module backend/modules/pages/ai-tools
  */
 
@@ -32,6 +38,7 @@ import type {
     IAiToolCapability,
     IAiToolRegistry,
     IPageService,
+    IPageStructureService,
     IPublicPage,
     IServiceRegistry,
     ISystemLogService,
@@ -68,6 +75,13 @@ export const AI_TOOL_NAMES = {
  * do: every write goes through the core content service as a non-curator, so
  * core holds it in the curation queue. The binding lets the governor check that
  * claim against the live curation registration instead of trusting it.
+ *
+ * `pages-propose-page` can also place the new page under a root of the page
+ * structure, and that placement is stored at once, outside the queue. It is
+ * still covered by the claim, because it shows nothing until the page is
+ * approved: a trail and a landing page only describe pages visitors can
+ * reach. The queue item names the root, so the curator approving the page
+ * sees the placement the approval makes visible.
  */
 const PAGE_EDIT_CAPABILITY: IAiToolCapability = {
     sideEffect: 'external',
@@ -120,6 +134,16 @@ const EXCERPT_CHARACTERS = 240;
 
 /** Longest identifier accepted by `pages-get`, which covers any real URL. */
 const MAX_IDENTIFIER_LENGTH = 500;
+
+/** Longest section address `pages-propose-page` accepts, the longest address a root may have. */
+const MAX_ROOT_ADDRESS_LENGTH = 120;
+
+/**
+ * The one page structure read the tools make: the name and address of each
+ * root, to check the section a model names. Declared narrowly so the tools
+ * cannot edit the structure.
+ */
+export type IPageToolStructureAccess = Pick<IPageStructureService, 'listRootSteps'>;
 
 /** Shape of a core content id, which `crypto.randomUUID()` issues. */
 const CONTENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -302,6 +326,43 @@ function normalizeIdentifier(value: unknown): string {
 }
 
 /**
+ * Check the section a model named for a new page against the roots that
+ * exist, before anything is created.
+ *
+ * The page service leaves a page unplaced when its root address matches no
+ * root, which suits a component that ships a default page. A model is
+ * different: a misspelled address would silently produce a page in no
+ * section, and the model has no tool to place it afterwards. So an address
+ * that is not a root is refused here, with the roots that exist listed, and
+ * the model can call again.
+ *
+ * @param structure - Lists the roots of the page structure.
+ * @param value - The `root` argument as the model sent it.
+ * @returns The matching root's address, or undefined when no section was named.
+ * @throws PageToolInputError when the value is not a root's address.
+ */
+async function readRoot(structure: IPageToolStructureAccess, value: unknown): Promise<string | undefined> {
+    let rootUrl: string | undefined;
+    if (value !== undefined && value !== null && value !== '') {
+        if (typeof value !== 'string' || value.length > MAX_ROOT_ADDRESS_LENGTH) {
+            throw new PageToolInputError(`root must be the address of a site section, such as "/articles", at most ${MAX_ROOT_ADDRESS_LENGTH} characters.`);
+        }
+        const wanted = value.trim();
+        const roots = await structure.listRootSteps();
+        const match = roots.find((root) => root.url === wanted);
+        if (!match) {
+            const advice = roots.length > 0
+                ? `The sections are: ${roots.map((root) => `${root.url} (${root.label})`).join(', ')}. Use one of those addresses exactly, or leave root out.`
+                : 'This site has no sections yet, so leave root out.';
+            throw new PageToolInputError(`No site section has the address ${JSON.stringify(wanted)}. ${advice}`);
+        }
+        rootUrl = match.url;
+    }
+
+    return rootUrl;
+}
+
+/**
  * Run one tool call, turning an input refusal into an answer the model can act
  * on and any other failure into a generic one that is logged in full.
  *
@@ -346,10 +407,16 @@ async function runPageTool(
  *   rule that only published, visitor-visible pages are returned, and its
  *   `proposeEdit` and `proposePage` own the field rules and the non-curator
  *   actor that makes core hold every write for review.
+ * @param structure - Lists the roots of the page structure, so the new-page
+ *   tool can check the section a model names before creating the page.
  * @param logger - Module-scoped logger for unexpected failures.
  * @returns The tools, in the order the admin page lists them.
  */
-export function buildPageAiTools(service: IPageService, logger: ISystemLogService): IAiTool[] {
+export function buildPageAiTools(
+    service: IPageService,
+    structure: IPageToolStructureAccess,
+    logger: ISystemLogService
+): IAiTool[] {
     /**
      * Run a list or search call through the service and shape the page of
      * results. Shared because the two tools differ only in the search text.
@@ -563,7 +630,12 @@ export function buildPageAiTools(service: IPageService, logger: ISystemLogServic
             'description (required, at most 500 characters, aim for about 150) is the one-sentence summary shown under the title in a search result; state what the page says rather than repeating the title. ' +
             'keywords (optional, up to 20 short strings). ' +
             'ogImage (optional) is the social image and must be a path on this site starting with / or an https URL. ' +
-            'Returns { success, pageId, slug, pendingReview }, where slug is the normalized address the page will be served at once approved. Never report that address as live. ' +
+            'root (optional) is the address of the site section to place the page under, such as "/articles". A section is separate from the slug: a page at any address can sit under any section. ' +
+            'Once the page is approved, it shows the section in its breadcrumb trail and is listed on the section\'s landing page when the section has one. ' +
+            'Set root only when the request names a section or says the page belongs in one; otherwise leave it out, and an admin can place the page later. ' +
+            'An address that is not a section comes back as an input error listing the sections that exist; nothing is created, so call again with one of those or without root. ' +
+            'Returns { success, pageId, slug, pendingReview, placedUnder }, where slug is the normalized address the page will be served at once approved, ' +
+            'and placedUnder is { label, url } of the section the page was placed under, or null when it was placed under none. Never report the slug as live. ' +
             'A taken or reserved slug comes back as an input error naming the conflict; choose another slug and call again. ' +
             'Never use this to answer the user or relay findings; write those as normal text in the conversation.',
         capability: PAGE_EDIT_CAPABILITY,
@@ -581,13 +653,15 @@ export function buildPageAiTools(service: IPageService, logger: ISystemLogServic
                     maxItems: 20,
                     description: 'Keyword list, up to 20 entries.'
                 },
-                ogImage: { type: 'string', description: 'Social image: a path on this site starting with /, or an https URL.' }
+                ogImage: { type: 'string', description: 'Social image: a path on this site starting with /, or an https URL.' },
+                root: { type: 'string', description: 'Address of the site section to place the page under, such as "/articles". Absent places it under none.' }
             },
             required: ['title', 'body', 'description'],
             additionalProperties: false
         },
-        // The smallest valid call, which lets the slug come from the title,
-        // and a fuller one choosing its own nested address and keywords.
+        // The smallest valid call, which lets the slug come from the title, a
+        // fuller one choosing its own nested address and keywords, and one
+        // placed under a section whose address differs from the page's own.
         inputExamples: [
             {
                 title: 'Energy Rental Glossary',
@@ -600,10 +674,20 @@ export function buildPageAiTools(service: IPageService, logger: ISystemLogServic
                 description: 'How to connect Claude, ChatGPT, Cursor, or VS Code to TronRelic\'s public MCP server, and the limits that apply.',
                 body: '## Server address\n\nhttps://tronrelic.com/mcp/public\n\n## Claude\n\nAdd it as a custom connector...',
                 keywords: ['mcp', 'ai', 'claude', 'tron energy']
+            },
+            {
+                title: 'How TRON Energy Rental Works',
+                slug: '/p/energy-rental-explained',
+                root: '/articles',
+                description: 'What renting energy on TRON means, who delivers it, and how the price compares with burning TRX for a transfer.',
+                body: '## What energy is\n\nEvery smart contract call on TRON uses energy...\n\n## Renting it\n\nA rental market delegates energy to your wallet for a set time...'
             }
         ],
         handler: async (input) => runPageTool(logger, AI_TOOL_NAMES.proposePage, async () => {
-            // Field and slug rules belong to the service; the raw values are forwarded.
+            // The section is checked first, so a wrong one refuses the call
+            // before a page exists. Field and slug rules belong to the
+            // service; those raw values are forwarded.
+            const rootUrl = await readRoot(structure, input.root);
             const outcome = await service.proposePage({
                 title: input.title as string,
                 slug: input.slug as string | undefined,
@@ -611,9 +695,15 @@ export function buildPageAiTools(service: IPageService, logger: ISystemLogServic
                 description: input.description as string,
                 keywords: input.keywords as string[] | undefined,
                 ogImage: input.ogImage as string | undefined,
+                ...(rootUrl ? { rootUrl } : {}),
                 source: `ai-tool:${AI_TOOL_NAMES.proposePage}`
             });
-            return { pageId: outcome.pageId, slug: outcome.slug, pendingReview: outcome.pendingReview };
+            return {
+                pageId: outcome.pageId,
+                slug: outcome.slug,
+                pendingReview: outcome.pendingReview,
+                placedUnder: outcome.placedUnder ?? null
+            };
         })
     };
 
@@ -632,15 +722,18 @@ export function buildPageAiTools(service: IPageService, logger: ISystemLogServic
  *
  * @param serviceRegistry - The registry to watch for `'ai-tools'`.
  * @param service - The page service the tools read and propose edits through.
+ * @param structure - The page structure the new-page tool checks a named
+ *   section against.
  * @param logger - Module-scoped logger.
  * @returns Disposer that removes the watch subscription.
  */
 export function registerPageAiTools(
     serviceRegistry: IServiceRegistry,
     service: IPageService,
+    structure: IPageToolStructureAccess,
     logger: ISystemLogService
 ): ServiceWatchDisposer {
-    const tools = buildPageAiTools(service, logger);
+    const tools = buildPageAiTools(service, structure, logger);
 
     return serviceRegistry.watch<IAiToolRegistry>('ai-tools', {
         onAvailable: (registry) => {

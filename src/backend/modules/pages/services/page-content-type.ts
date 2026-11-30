@@ -40,6 +40,7 @@ import type {
 import type { IPageDocument, IPageVersionDocument } from '../database/index.js';
 import type { MarkdownService } from './markdown.service.js';
 import { PageInputError } from './PageInputError.js';
+import { PLACE_NOWHERE, type IPagePlacement } from './page-trails.js';
 
 /** Namespaced id of the page content type. */
 export const PAGE_CONTENT_TYPE_ID = 'core:page';
@@ -131,6 +132,9 @@ export class PageContentType implements IManagedContentType<IPageContent, IPageW
      * @param translation - The translation side, which makes pages
      *   translatable through the core content service; see `PageTranslatable`.
      *   Optional so a test of the storage steps alone can leave it out.
+     * @param placement - Reads the page structure root a page sits under, so
+     *   the curation queue can show it. Defaults to knowing no roots, for a
+     *   test of the storage steps alone.
      */
     constructor(
         private readonly pages: Collection<IPageDocument>,
@@ -138,18 +142,26 @@ export class PageContentType implements IManagedContentType<IPageContent, IPageW
         private readonly slugPolicy: IPageSlugPolicy,
         private readonly logger: ISystemLogService,
         private readonly onApproved: () => void = () => undefined,
-        readonly translation?: ITranslatableContentType<IPageContent>
+        readonly translation?: ITranslatableContentType<IPageContent>,
+        private readonly placement: Pick<IPagePlacement, 'resolve'> = PLACE_NOWHERE
     ) {}
 
     /**
      * Render a page's latest edit for the curation queue: the markdown body,
      * the hero image, and every frontmatter field a visitor will see.
      *
+     * The root the page is placed under is listed too. Approving a page also
+     * puts it in that root's breadcrumb trail and, where the root serves a
+     * landing page, on that landing page, and a page proposed by an automated
+     * caller can arrive already placed. A curator has to see that to know
+     * everything the approval publishes.
+     *
      * @param ref - `{ id }`, the core content id.
      * @returns The descriptor the queue renders.
      */
     async describe(ref: Record<string, unknown>): Promise<IContentDescriptor> {
-        const doc = await this.findByContentId(String(ref.id ?? ''));
+        const contentId = String(ref.id ?? '');
+        const doc = await this.findByContentId(contentId);
         let descriptor: IContentDescriptor = {
             title: 'Page (unavailable)',
             body: '',
@@ -157,9 +169,11 @@ export class PageContentType implements IManagedContentType<IPageContent, IPageW
         };
         if (doc) {
             const { body } = this.markdown.parseMarkdown(doc.content);
+            const [root] = await this.placement.resolve(contentId);
             const details: IContentDescriptorField[] = [
                 { label: 'Slug', value: doc.slug },
                 { label: 'Published', value: doc.published ? 'Yes' : 'No' },
+                ...(root ? [{ label: 'Placed under', value: `${root.label} (${root.url})` }] : []),
                 ...(doc.approved && doc.approved.slug !== doc.slug
                     ? [{ label: 'Currently live at', value: doc.approved.slug }]
                     : []),

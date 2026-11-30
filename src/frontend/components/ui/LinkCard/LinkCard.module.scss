@@ -1,3 +1,9 @@
+/**
+ * LinkCard: a card surface that is itself a link. It takes the card tokens so
+ * it matches <Card> under any theme, and marks hover with the primary border
+ * because the whole card is interactive.
+ */
+
 .card {
     display: flex;
     flex-direction: column;

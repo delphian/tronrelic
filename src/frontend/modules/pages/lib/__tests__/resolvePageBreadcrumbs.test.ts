@@ -3,15 +3,15 @@
 /**
  * Breadcrumb trail tests for CMS pages.
  *
- * The trail guards against two failures search engines punish: a crumb that
- * links an address answering 404, such as `/p` above `/p/mcp`, and a crumb
- * on a translated page that links a translated address nobody published.
+ * The trail comes from the page structure, not the page's address, so these
+ * pin that a page gets exactly the steps the backend sent whatever its slug
+ * is. They also guard the failure search engines punish on a translated page:
+ * a crumb that links a translated address nobody published.
  */
 
 import { describe, it, expect, vi } from 'vitest';
 import type { ILocalizationPublicConfig } from '@/types';
 import type { ILocalizationSeed } from '../../../localization/types';
-import type { IMenuCategory } from '../../../menu/server';
 
 vi.mock('../../../localization/server', () => ({
     fetchLocalizationSeed: vi.fn()
@@ -49,86 +49,89 @@ function seedFor(language: string): ILocalizationSeed {
     return { language, direction: 'ltr', path: '/', config: CONFIG, catalog };
 }
 
-/**
- * Build a category answer for a container node.
- *
- * @param url - The category's URL.
- * @param label - The category's English label.
- */
-function category(url: string, label: string): IMenuCategory {
-    return { success: true, node: { label, url }, children: [] };
-}
-
-/**
- * Build lookups where only the listed paths are menu categories.
- *
- * @param categories - Category answers keyed by URL.
- */
-function dependencies(categories: Record<string, IMenuCategory>): IPageBreadcrumbDependencies {
-    return {
-        fetchSeed: async (language) => seedFor(language),
-        fetchCategory: async (url) => categories[url] ?? null
-    };
-}
+/** The lookups every test uses: a seed per language and no backend. */
+const DEPENDENCIES: IPageBreadcrumbDependencies = {
+    fetchSeed: async (language) => seedFor(language)
+};
 
 describe('resolvePageBreadcrumbs', () => {
-    it('runs from home through a category parent to the page', async () => {
+    it('runs from home through the steps the page structure gives to the page', async () => {
         const trail = await resolvePageBreadcrumbs(
             { slug: '/tools/whales', title: 'TRX Whale Tracker' },
+            [{ label: 'Tools', url: '/tools' }],
             'en',
             SITE_URL,
-            dependencies({ '/tools': category('/tools', 'Tools') })
+            DEPENDENCIES
         );
 
         expect(trail).toEqual([
-            { name: 'Home', url: 'https://tronrelic.com' },
-            { name: 'Tools', url: 'https://tronrelic.com/tools' },
-            { name: 'TRX Whale Tracker', url: 'https://tronrelic.com/tools/whales' }
+            { name: 'Home', href: '/', url: 'https://tronrelic.com' },
+            { name: 'Tools', href: '/tools', url: 'https://tronrelic.com/tools' },
+            { name: 'TRX Whale Tracker', href: '/tools/whales', url: 'https://tronrelic.com/tools/whales' }
         ]);
     });
 
-    it('leaves out a parent that is not a category, so no crumb links a 404', async () => {
+    /**
+     * The page's address says `/p`, which is not a page at all. Its place
+     * comes only from the structure, which is the point of the change.
+     */
+    it('takes the section from the structure, not from the page address', async () => {
         const trail = await resolvePageBreadcrumbs(
-            { slug: '/p/mcp', title: 'Connect an AI Assistant' },
+            { slug: '/p/tronlink-energy', title: 'How to Get Energy in TronLink' },
+            [{ label: 'Articles', url: '/articles' }],
             'en',
             SITE_URL,
-            dependencies({})
+            DEPENDENCIES
+        );
+
+        expect(trail.map(item => item.href)).toEqual(['/', '/articles', '/p/tronlink-energy']);
+    });
+
+    it('gives a page placed under no root only the home step and itself, whatever its address', async () => {
+        const trail = await resolvePageBreadcrumbs(
+            { slug: '/tools/unplaced', title: 'Unplaced' },
+            [],
+            'en',
+            SITE_URL,
+            DEPENDENCIES
         );
 
         expect(trail.map(item => item.url)).toEqual([
             'https://tronrelic.com',
-            'https://tronrelic.com/p/mcp'
+            'https://tronrelic.com/tools/unplaced'
         ]);
     });
 
     it('translates names and links translated addresses only where they are published', async () => {
         const trail = await resolvePageBreadcrumbs(
             { slug: '/tools/whales', title: 'TRX 巨鲸追踪器' },
+            [{ label: 'Tools', url: '/tools' }],
             'zh',
             SITE_URL,
-            dependencies({ '/tools': category('/tools', 'Tools') })
+            DEPENDENCIES
         );
 
         expect(trail).toEqual([
-            { name: '首页', url: 'https://tronrelic.com/zh' },
-            { name: '工具', url: 'https://tronrelic.com/zh/tools' },
-            { name: 'TRX 巨鲸追踪器', url: 'https://tronrelic.com/zh/tools/whales' }
+            { name: '首页', href: '/zh', url: 'https://tronrelic.com/zh' },
+            { name: '工具', href: '/zh/tools', url: 'https://tronrelic.com/zh/tools' },
+            { name: 'TRX 巨鲸追踪器', href: '/zh/tools/whales', url: 'https://tronrelic.com/zh/tools/whales' }
         ]);
     });
 
-    it('falls back to the English address for a parent not published in the language', async () => {
+    it('falls back to the English address for a step not published in the language', async () => {
         const trail = await resolvePageBreadcrumbs(
             { slug: '/articles/tron-trc10-token', title: 'TRC10' },
+            [{ label: 'Articles', url: '/articles' }],
             'zh',
             SITE_URL,
-            dependencies({ '/articles': category('/articles', 'Articles') })
+            DEPENDENCIES
         );
 
-        expect(trail[1]).toEqual({ name: 'Articles', url: 'https://tronrelic.com/articles' });
+        expect(trail[1]).toEqual({ name: 'Articles', href: '/articles', url: 'https://tronrelic.com/articles' });
     });
 
     it('returns an empty trail when the page metadata could not be read', async () => {
-        const trail = await resolvePageBreadcrumbs(null, 'en', SITE_URL, dependencies({}));
+        const trail = await resolvePageBreadcrumbs(null, [{ label: 'Tools', url: '/tools' }], 'en', SITE_URL, DEPENDENCIES);
 
         expect(trail).toEqual([]);
     });

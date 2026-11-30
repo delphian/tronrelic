@@ -13,12 +13,11 @@
  * menu item once covers both its link in the menu and its card here.
  */
 
-import Link from 'next/link';
 import type { ITranslator } from '@/types';
 import { Page, PageHeader, Grid } from '../../../../components/layout';
+import { LinkCard } from '../../../../components/ui/LinkCard';
 import { menuTranslationKey } from '../../lib/menuTranslationKey';
 import { resolveIcon } from './iconResolver';
-import styles from './CategoryLandingPage.module.scss';
 
 /**
  * Serializable menu node data passed from the server component.
@@ -70,7 +69,8 @@ interface ICategoryLandingPageProps {
  * Auto-generated category landing page component.
  *
  * Displays a responsive grid of cards linking to each child menu item.
- * Each card shows the item's lucide-react icon, title, and description.
+ * Each card is the shared `LinkCard`, showing the item's lucide-react icon,
+ * title, and description.
  * Follows the SSR + Live Updates pattern: data arrives as props from
  * the server component in the catch-all route.
  *
@@ -94,19 +94,15 @@ export function CategoryLandingPage({ node, items, namespace, t, localizeHref }:
                     const IconComponent = item.icon ? resolveIcon(item.icon) : undefined;
 
                     return (
-                        <Link key={item.url} href={localizeHref(item.url)} className={styles.card}>
-                            {IconComponent && (
-                                <div className={styles.card__icon}>
-                                    <IconComponent size={24} />
-                                </div>
-                            )}
-                            <h3 className={styles.card__title}>{t(menuTranslationKey(namespace, item), item.label)}</h3>
-                            {item.description && (
-                                <p className={styles.card__description}>
-                                    {t(menuTranslationKey(namespace, item, 'description'), item.description)}
-                                </p>
-                            )}
-                        </Link>
+                        <LinkCard
+                            key={item.url}
+                            href={localizeHref(item.url)}
+                            title={t(menuTranslationKey(namespace, item), item.label)}
+                            description={item.description
+                                ? t(menuTranslationKey(namespace, item, 'description'), item.description)
+                                : undefined}
+                            icon={IconComponent ? <IconComponent size={24} /> : undefined}
+                        />
                     );
                 })}
             </Grid>
