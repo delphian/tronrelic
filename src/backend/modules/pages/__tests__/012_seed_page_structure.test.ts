@@ -119,10 +119,19 @@ describe('migration 012_seed_page_structure', () => {
         expect(rootAt('/tools')?.pageIds).toEqual(['live']);
     });
 
-    it('creates no root when no page belongs under it', async () => {
+    /**
+     * The tools module proposes every bootstrapped tool page under `/tools`,
+     * and `placeUnderRoot` leaves such a page unplaced while no root holds
+     * that address, so the Tools root has to exist even on an installation
+     * with no tool page yet.
+     */
+    it('creates the Tools root even when no page belongs under it, and no Articles root', async () => {
         await addPage('about', '/about');
+
         await migration.up(context);
-        expect(database.getCollectionData(STRUCTURE)).toEqual([]);
+
+        expect(rootAt('/tools')).toMatchObject({ label: 'Tools', servesLandingPage: false, pageIds: [] });
+        expect(rootAt('/articles')).toBeUndefined();
     });
 
     it('changes nothing when run a second time', async () => {

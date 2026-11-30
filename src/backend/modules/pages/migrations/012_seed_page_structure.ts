@@ -19,6 +19,9 @@ import type { IMigration, IMigrationContext } from '@/types';
  * - **Tools** at `/tools`, holding every page whose address starts with
  *   `/tools/`. The tools module keeps serving `/tools` and its menu, so the
  *   root does not serve a landing page; it only supplies the breadcrumb step.
+ *   It is created even when no such page exists yet, because the tools
+ *   module's Bootstrap tab proposes each tool page under `/tools` and a
+ *   proposal naming an address no root holds is left unplaced.
  * - **Articles** at `/articles`, holding the pages the entries under the
  *   Articles menu container link to, in menu order. A page is matched by its
  *   current address or one it redirects from, so an entry such as
@@ -130,7 +133,8 @@ export const migration: IMigration = {
 
         /**
          * Queue a root for insertion unless one already exists at its
-         * address or it would hold no page.
+         * address, or it would hold no page and nothing later needs the
+         * address to resolve.
          *
          * @param label - The root's name.
          * @param url - The root's address.
@@ -138,6 +142,10 @@ export const migration: IMigration = {
          * @param servesLandingPage - Whether the pages module serves the landing page.
          * @param order - Sort position among the roots.
          * @param candidates - Content ids to place, in order; ids already placed are dropped.
+         * @param seedWhenEmpty - Create the root even with no page to put in
+         *   it. Set for a root that later page proposals name by address, because
+         *   `placeUnderRoot` leaves a page unplaced when no root holds the
+         *   address and nothing creates the root afterwards.
          */
         const queueRoot = (
             label: string,
@@ -145,12 +153,13 @@ export const migration: IMigration = {
             description: string,
             servesLandingPage: boolean,
             order: number,
-            candidates: string[]
+            candidates: string[],
+            seedWhenEmpty = false
         ): void => {
             const pageIds = Array.from(new Set(candidates)).filter((pageId) => !placed.has(pageId));
             if (existingRoots.some((root) => root.url === url)) {
                 console.log(`[Migration] A page structure root already exists at ${url}; left as it is`);
-            } else if (pageIds.length === 0) {
+            } else if (pageIds.length === 0 && !seedWhenEmpty) {
                 console.log(`[Migration] No unplaced page belongs under ${url}; no root created`);
             } else {
                 pageIds.forEach((pageId) => placed.add(pageId));
@@ -161,11 +170,14 @@ export const migration: IMigration = {
         };
 
         // Tools: the rule being replaced gave a Tools step to every page
-        // under /tools/, so those are the pages placed here.
+        // under /tools/, so those are the pages placed here. The root is
+        // created even when there is no such page yet, because the tools
+        // module's Bootstrap tab proposes every tool page under /tools and a
+        // proposal naming an address no root holds is left unplaced.
         const toolPages = pages
             .filter((page) => servedSlugOf(page).startsWith(`${TOOLS_URL}/`))
             .sort((a, b) => servedSlugOf(a).localeCompare(servedSlugOf(b)));
-        queueRoot('Tools', TOOLS_URL, '', false, 10, toolPages.map((page) => page.contentId as string));
+        queueRoot('Tools', TOOLS_URL, '', false, 10, toolPages.map((page) => page.contentId as string), true);
 
         // Articles: the pages the hand-made menu entries link to, in menu order.
         const articlesContainer = menuNodes.find((node) => node.url === ARTICLES_URL);
