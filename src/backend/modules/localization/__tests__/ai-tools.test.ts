@@ -4,10 +4,11 @@
  *
  * Three concerns matter here. The tool must stay read-only and classified so
  * the MCP safety floor admits it. Its views must report what the admin tabs
- * report, minus the fields that should never reach a model (the per-language
- * prompt text, each key's visitor-supplied path list, and who saved a
- * translation). And every argument the model sends must be re-validated, with
- * an error the model can correct from rather than a silent fallback.
+ * report, minus the fields that should never reach a model (each key's
+ * visitor-supplied path list and who saved a translation), with a language's
+ * prompt text kept to its own one-language view. And every argument the model
+ * sends must be re-validated, with an error the model can correct from rather
+ * than a silent fallback.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -77,7 +78,17 @@ function createReads() {
                 { pattern: '/resource-markets/*', languages: ['zh', 'vi'] },
                 { pattern: '/about', languages: ['zh'] }
             ]
-        }))
+        })),
+        getLanguage: vi.fn(async (code: string) => (code === 'ru' ? {
+            code: 'ru',
+            name: 'Russian',
+            nativeName: 'Русский',
+            direction: 'ltr' as const,
+            translationPrompt: 'Translate "energy rental" as "аренда энергии".',
+            enabled: true,
+            createdAt: '2026-11-02T00:00:00.000Z',
+            updatedAt: '2026-11-02T06:57:13.096Z'
+        } : null))
     };
 }
 
@@ -112,8 +123,8 @@ describe('localization AI tool', () => {
             expect(zh.siteWide).toEqual({ translated: 900, stale: 12, missing: 300 });
             expect(zh.publishedRoutes).toEqual({ translated: 850, stale: 5, missing: 15 });
             expect(zh.servedRoutes).toBe(2);
-            // The prompt text is operator guidance for the Suggest buttons;
-            // only whether one exists is reported.
+            // Up to 4,000 characters per language, so the list reports only
+            // whether one exists and the prompt view returns the text.
             expect(zh.hasTranslationPrompt).toBe(true);
             expect(zh).not.toHaveProperty('translationPrompt');
         });
@@ -157,6 +168,24 @@ describe('localization AI tool', () => {
             expect(String(row.source).length).toBeLessThanOrEqual(301);
             expect(row.translation).toBeNull();
         });
+
+        it('returns one language\'s full translation prompt with its length and limit', async () => {
+            const result = await tool.handler({ view: 'prompt', language: 'ru' }) as Record<string, unknown>;
+            expect(reads.getLanguage).toHaveBeenCalledWith('ru');
+            expect(result.translationPrompt).toBe('Translate "energy rental" as "аренда энергии".');
+            expect(result.length).toBe(String(result.translationPrompt).length);
+            expect(result.maxLength).toBe(4000);
+            expect(result.hasTranslationPrompt).toBe(true);
+            // The prompt view is the cheap single-document read; it must not
+            // pull every language's progress counts.
+            expect(reads.listLanguages).not.toHaveBeenCalled();
+        });
+
+        it('reports an unknown language instead of returning an empty prompt', async () => {
+            // An empty string means "configured with no guidance", so an
+            // unconfigured code must not be reported the same way.
+            await expect(tool.handler({ view: 'prompt', language: 'de' })).rejects.toThrow(/not configured/);
+        });
     });
 
     describe('input validation', () => {
@@ -164,15 +193,18 @@ describe('localization AI tool', () => {
             await expect(tool.handler({ view: 'everything' })).rejects.toThrow(/view/);
         });
 
-        it('requires a well-formed language for the keys view', async () => {
+        it('requires a well-formed language for the keys and prompt views', async () => {
             await expect(tool.handler({ view: 'keys' })).rejects.toThrow(/language/);
             await expect(tool.handler({ view: 'keys', language: 'Chinese!' })).rejects.toThrow(/language/);
+            await expect(tool.handler({ view: 'prompt' })).rejects.toThrow(/language/);
+            await expect(tool.handler({ view: 'prompt', language: '$ne' })).rejects.toThrow(/language/);
         });
 
         it('rejects key filters on views that would not apply them', async () => {
             // Ignoring them would let the model narrate every language as if
             // the list had been narrowed to the one it asked about.
-            await expect(tool.handler({ view: 'languages', language: 'zh' })).rejects.toThrow(/only to view "keys"/);
+            await expect(tool.handler({ view: 'languages', language: 'zh' })).rejects.toThrow(/only to views "keys" and "prompt"/);
+            await expect(tool.handler({ view: 'prompt', language: 'ru', status: 'missing' })).rejects.toThrow(/only to view "keys"/);
             await expect(tool.handler({ view: 'routes', days: 7 })).rejects.toThrow(/only to view "switches"/);
         });
 
