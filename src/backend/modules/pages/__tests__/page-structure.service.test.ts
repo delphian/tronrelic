@@ -255,6 +255,30 @@ describe('PageStructureService', () => {
         });
 
         /**
+         * Two admins, or two browser tabs, can save two roots at the same
+         * moment and each place the same page. Removal reads the stored list
+         * rather than the snapshot taken before the save, so the page can
+         * never end up listed on two landing pages with one trail picked
+         * arbitrarily. Which root keeps it is not defined; that it is at most
+         * one is.
+         */
+        it('never leaves a page under two roots when two saves place it at once', async () => {
+            addPage(makePage('a', '/p/a', 'A'));
+            const articles = await service.createRoot({ label: 'Articles', url: '/articles' });
+            const tools = await service.createRoot({ label: 'Tools', url: '/tools', servesLandingPage: false });
+
+            await Promise.all([
+                service.setRootPages(articles.id, ['a']),
+                service.setRootPages(tools.id, ['a'])
+            ]);
+
+            const holders = mockDatabase
+                .getCollectionData('module_pages_structure_roots')
+                .filter((root: any) => root.pageIds.includes('a'));
+            expect(holders.length).toBeLessThanOrEqual(1);
+        });
+
+        /**
          * Only added pages must exist, so one unreadable page already in the
          * list does not stop the admin from reordering or removing the others.
          */

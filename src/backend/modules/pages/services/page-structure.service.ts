@@ -268,17 +268,26 @@ export class PageStructureService implements IPageStructureService {
             throw new PageStructureError('invalid', `No page has the id ${missing.join(', ')}`);
         }
 
-        // A page has one place, so adding it here takes it out of any other root.
+        // A page has one place, so saving it here takes it out of any other
+        // root. This root is written first, and the others are then narrowed
+        // with `$pull`, which acts on the list as stored when the write lands
+        // rather than on the `existing` snapshot. Writing a whole array
+        // computed from that snapshot into another root would undo an edit to
+        // that root made since the read, and removing by snapshot would miss
+        // a page another save had just placed elsewhere, leaving it on two
+        // landing pages with one trail chosen arbitrarily. The filter leaves
+        // a root holding none of these pages untouched, so its `updatedAt`
+        // does not move for nothing.
         const now = new Date();
+        await this.roots.updateOne({ rootId: current.rootId }, { $set: { pageIds: wanted, updatedAt: now } });
+
         const others = existing.filter((root) => root.rootId !== current.rootId);
         for (const other of others) {
-            const kept = other.pageIds.filter((pageId) => !wanted.includes(pageId));
-            if (kept.length !== other.pageIds.length) {
-                await this.roots.updateOne({ rootId: other.rootId }, { $set: { pageIds: kept, updatedAt: now } });
-            }
+            await this.roots.updateOne(
+                { rootId: other.rootId, pageIds: { $in: wanted } },
+                { $pull: { pageIds: { $in: wanted } }, $set: { updatedAt: now } }
+            );
         }
-
-        await this.roots.updateOne({ rootId: current.rootId }, { $set: { pageIds: wanted, updatedAt: now } });
         this.logger.info({ rootId: current.rootId, url: current.url, pages: wanted.length }, 'Page structure root pages set');
 
         return this.toView({ ...current, pageIds: wanted, updatedAt: now });
