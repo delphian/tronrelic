@@ -4,9 +4,9 @@
  * @fileoverview Languages tab of `/system/localization`.
  *
  * Lists the configured languages with how far each one's translation has got,
- * lets an administrator add one, switch it on or off for visitors, change its
- * script direction, edit the translation prompt the AI Suggest buttons send
- * for it, or remove it. Adding a language changes nothing a visitor
+ * lets an administrator add one, switch it on or off for visitors, rename it,
+ * change its script direction, edit the translation prompt the AI Suggest
+ * buttons send for it, or remove it. Adding a language changes nothing a visitor
  * sees, and enabling one only allows routes to be published in it, so this tab
  * is safe to use before any translation work is done.
  *
@@ -25,7 +25,7 @@
  */
 
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
-import { MessageSquareText, Plus, Trash2 } from 'lucide-react';
+import { MessageSquareText, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ILanguageSummary, ITranslationProgress, LanguageDirection } from '@/types';
 import { Panel } from '../../../../components/ui/Panel';
 import { Button } from '../../../../components/ui/Button';
@@ -40,6 +40,7 @@ import { useToast } from '../../../../components/ui/ToastProvider';
 import { useModal } from '../../../../components/ui/ModalProvider';
 import { createLanguage, deleteLanguage, listLanguages, updateLanguage } from '../../api/client';
 import { InlineAddForm } from './InlineAddForm';
+import { LanguageNamesDialog } from './LanguageNamesDialog';
 import { LanguagePromptDialog } from './LanguagePromptDialog';
 import styles from './LocalizationAdmin.module.scss';
 
@@ -241,6 +242,37 @@ export function LanguagesTab() {
     }, [load, notify]);
 
     /**
+     * Open the editor for a language's English and native names. The dialog
+     * saves on its own; this closes it, confirms the save, and reloads the
+     * table so the row shows the new names.
+     *
+     * @param language - The row to rename.
+     */
+    const handleEditNames = useCallback((language: ILanguageSummary) => {
+        const modalId = open({
+            title: `Rename ${language.name}`,
+            size: 'sm',
+            content: (
+                <LanguageNamesDialog
+                    language={language}
+                    onCancel={() => close(modalId)}
+                    onSaved={() => {
+                        close(modalId);
+                        notify(
+                            'success',
+                            `Renamed ${language.name}`,
+                            undefined,
+                            language.enabled ? 'The language switcher shows the new name within a minute.' : undefined
+                        );
+                        void load();
+                    }}
+                    onError={error => notify('danger', `Could not rename ${language.name}`, error)}
+                />
+            )
+        });
+    }, [close, load, notify, open]);
+
+    /**
      * Open the editor for a language's translation prompt. The dialog saves
      * on its own; this closes it, confirms the save, and reloads the table so
      * the row's prompt indicator updates.
@@ -436,6 +468,15 @@ export function LanguagesTab() {
                                     </Td>
                                     <Td>
                                         <div className={styles.actions}>
+                                            <IconButton
+                                                size="sm"
+                                                variant="ghost"
+                                                onClick={() => handleEditNames(language)}
+                                                aria-label={`Rename ${language.name}`}
+                                                title="Rename"
+                                            >
+                                                <Pencil size={14} />
+                                            </IconButton>
                                             <IconButton
                                                 size="sm"
                                                 variant={language.translationPrompt === '' ? 'ghost' : 'primary'}

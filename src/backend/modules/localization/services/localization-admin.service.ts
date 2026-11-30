@@ -26,15 +26,12 @@ import type {
     LanguageDirection,
     TranslationStatus
 } from '@/types';
-import { DEFAULT_LANGUAGE, LANGUAGE_CODE_PATTERN, MAX_LANGUAGE_PROMPT_LENGTH, PLUGIN_ID_PATTERN, isValidRoutePattern, matchRoutePattern } from '@/types';
+import { DEFAULT_LANGUAGE, LANGUAGE_CODE_PATTERN, MAX_LANGUAGE_NAME_LENGTH, MAX_LANGUAGE_PROMPT_LENGTH, PLUGIN_ID_PATTERN, isValidRoutePattern, matchRoutePattern } from '@/types';
 import type { ILanguageDocument, ILocalizedRouteDocument, ITranslationDocument, ITranslationKeyDocument } from '../database/index.js';
 import { KEYS_COLLECTION, LANGUAGES_COLLECTION, ROUTES_COLLECTION, TRANSLATIONS_COLLECTION } from '../database/index.js';
 import { LocalizationConflictError, LocalizationNotFoundError, LocalizationValidationError } from './localization-errors.js';
 import { CORE_NAMESPACE, KEY_PATTERN, MAX_SOURCE_LENGTH, MAX_TRANSLATION_LENGTH, joinKeyId } from './translation-key-rules.js';
 import { toLanguage } from './toLanguage.js';
-
-/** Longest language name accepted, in either form. */
-const MAX_NAME_LENGTH = 80;
 
 /** Default and largest page size for the translation listing. */
 const DEFAULT_PAGE_SIZE = 50;
@@ -791,8 +788,8 @@ export class LocalizationAdminService {
      */
     private requireName(value: unknown, label: string): string {
         const trimmed = typeof value === 'string' ? value.trim() : '';
-        if (trimmed === '' || trimmed.length > MAX_NAME_LENGTH) {
-            throw new LocalizationValidationError(`Invalid ${label}: must be 1–${MAX_NAME_LENGTH} characters`);
+        if (trimmed === '' || trimmed.length > MAX_LANGUAGE_NAME_LENGTH) {
+            throw new LocalizationValidationError(`Invalid ${label}: must be 1–${MAX_LANGUAGE_NAME_LENGTH} characters`);
         }
         return trimmed;
     }
