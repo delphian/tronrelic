@@ -17,6 +17,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { IPageService, IPageTranslationService, ISystemLogService } from '@/types';
 import { DEFAULT_LANGUAGE } from '@/types';
 import type { PageEmbeds } from '../services/page-embeds.js';
+import type { PageTrails } from '../services/page-trails.js';
 
 /** Read the language a public request asks for, or null when it wants the English page. */
 function requestedLanguage(req: Request): string | null {
@@ -39,12 +40,15 @@ export class PageTranslationsController {
      * @param pageService - Resolves an old slug to the page it redirects to.
      * @param pageEmbeds - Fetches embedded widget data for the translated render.
      * @param logger - Scoped logger.
+     * @param pageTrails - Reads a page's breadcrumb trail from the page
+     *   structure for the translated metadata endpoint.
      */
     constructor(
         private readonly translationService: IPageTranslationService,
         private readonly pageService: IPageService,
         private readonly pageEmbeds: PageEmbeds,
-        private readonly logger: ISystemLogService
+        private readonly logger: ISystemLogService,
+        private readonly pageTrails: PageTrails
     ) {}
 
     /**
@@ -99,8 +103,12 @@ export class PageTranslationsController {
      * the page an old slug redirects to. Passes the request on to the English
      * handler when it asks for no language or the default one.
      *
+     * The trail is the same one the English page has. The page structure
+     * places a page by its content id, which a translation shares with its
+     * page, so the English page is looked up once more to read that id.
+     *
      * @param req - Params: `slug`. Query: `language`.
-     * @param res - Receives `{ page, requestedSlug }`, or 404.
+     * @param res - Receives `{ page, requestedSlug, trail }`, or 404.
      * @param next - Continues to the English handler.
      */
     async getPublicTranslation(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -120,7 +128,9 @@ export class PageTranslationsController {
             }
 
             if (page) {
-                res.json({ page, requestedSlug });
+                const english = await this.pageService.getPublicPageBySlug(page.slug);
+                const trail = await this.pageTrails.resolve(english?.contentId);
+                res.json({ page, requestedSlug, trail });
             } else {
                 res.status(404).json({ error: 'Page not found' });
             }

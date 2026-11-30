@@ -23,7 +23,9 @@ export interface IPageBootstrapItem {
      * The page to propose. Its `slug` is the page's default address, which
      * admins may change later under the CMS's redirect rules. Set `source`
      * to the owning module or plugin, so a curator can see where the page
-     * came from.
+     * came from. Set `rootUrl` to the address of the page structure root the
+     * page belongs under, such as `/tools`, so the created page gets its
+     * breadcrumb step without an admin placing it by hand.
      */
     proposal: IPageProposal & { slug: string };
 }

@@ -33,6 +33,7 @@ import type { IPageWriteInput } from './page-content-type.js';
 import { PageTranslatable } from './page-translatable.js';
 import { PageInputError } from './PageInputError.js';
 import { SERVE_EVERY_PAGE, type IPageServingGate } from './page-embed-requirements.js';
+import { PLACE_NOWHERE, type IPagePlacement } from './page-trails.js';
 import { ContentError } from '../../../services/content-error.js';
 import { ObjectId } from 'mongodb';
 
@@ -153,6 +154,9 @@ export class PageService implements IPageService {
      * @param servingGate - Withholds a page whose required embedded widget is
      *   unregistered, so a page built around a disabled plugin's widget is
      *   treated as missing by every public read.
+     * @param placement - Places a proposed page under the root it names, and
+     *   tells the curation queue which root a held page sits under. It never
+     *   throws, because a page's place is an addition to the page.
      */
     private constructor(
         private readonly database: IDatabaseService,
@@ -161,7 +165,8 @@ export class PageService implements IPageService {
         markdownRenderer: IMarkdownRendererService,
         private readonly logger: ISystemLogService,
         private readonly onPublicPagesChanged: () => void,
-        private readonly servingGate: IPageServingGate
+        private readonly servingGate: IPageServingGate,
+        private readonly placement: IPagePlacement
     ) {
         this.markdownService = new MarkdownService(cacheService, markdownRenderer);
         this.pagesCollection = database.getCollection<IPageDocument>('pages');
@@ -187,7 +192,8 @@ export class PageService implements IPageService {
                  */
                 (pageId) => this.listSlugsForPage(pageId),
                 logger
-            )
+            ),
+            placement
         );
     }
 
@@ -217,6 +223,9 @@ export class PageService implements IPageService {
      * @param servingGate - Decides whether a page's required embeds allow it
      *   to be served. Defaults to serving every page, for callers such as
      *   tests that have no widgets to check.
+     * @param placement - Places a proposed page under the root it names and
+     *   reads the root a page sits under. Defaults to knowing no roots, for
+     *   callers such as tests that have no page structure.
      */
     public static setDependencies(
         database: IDatabaseService,
@@ -225,7 +234,8 @@ export class PageService implements IPageService {
         markdownRenderer: IMarkdownRendererService,
         logger: ISystemLogService,
         onPublicPagesChanged: () => void = () => undefined,
-        servingGate: IPageServingGate = SERVE_EVERY_PAGE
+        servingGate: IPageServingGate = SERVE_EVERY_PAGE,
+        placement: IPagePlacement = PLACE_NOWHERE
     ): void {
         if (!PageService.instance) {
             PageService.instance = new PageService(
@@ -235,7 +245,8 @@ export class PageService implements IPageService {
                 markdownRenderer,
                 logger,
                 onPublicPagesChanged,
-                servingGate
+                servingGate,
+                placement
             );
         }
     }
@@ -377,15 +388,29 @@ export class PageService implements IPageService {
      * it is free and allowed is checked by the page content type during the
      * create, which refuses it with a `PageInputError` the caller can act on.
      *
-     * @param input - The new page's title, slug, body, and metadata.
+     * A proposal that names a root with `rootUrl` is placed under it once the
+     * page exists, so the page has its breadcrumb step, and its card on the
+     * root's landing page, from the moment a curator approves it. Until then
+     * the placement shows nothing, because the page structure only describes
+     * pages visitors can reach. A root address no root has, or a placement
+     * that fails, leaves the page unplaced and is reported as
+     * `placedUnder: null`. Neither refuses the proposal, because the page has
+     * been created by then and an admin can place it on the Structure tab.
+     *
+     * @param input - The new page's title, slug, body, metadata, and the root
+     *   to place it under, if any.
      * @returns The new page's id and normalized slug, whether it waits for
-     *   review, and the curation item id holding it.
+     *   review, the curation item id holding it, and the root it was placed
+     *   under.
      * @throws PageInputError when the input breaks a field rule, or the slug is
      *   taken, reserved by a redirect, or blacklisted.
      * @throws ContentError when the create is vetoed or curation is unavailable.
      */
     async proposePage(input: IPageProposal): Promise<IPageProposalResult> {
         const title = this.validateTitle(input.title);
+        // Checked before the page is created, so a malformed root refuses
+        // the proposal while there is still nothing to clean up.
+        const rootUrl = this.validateRootUrl(input.rootUrl);
         const frontmatter: Record<string, unknown> = {
             title,
             slug: this.validateProposedSlug(input.slug, title),
@@ -401,12 +426,28 @@ export class PageService implements IPageService {
         const content = this.markdownService.composeMarkdown(frontmatter, this.validateBody(input.body));
         const created = await this.createPage(content, this.proposalActor(input.source));
         const pendingReview = created.curation === 'pending';
+        const placedUnder = rootUrl && created.contentId
+            ? await this.placement.place(rootUrl, created.contentId)
+            : null;
         this.logger.info(
-            { contentId: created.contentId, slug: created.slug, pendingReview, curationId: created.curationItemId },
+            {
+                contentId: created.contentId,
+                slug: created.slug,
+                pendingReview,
+                curationId: created.curationItemId,
+                rootUrl,
+                placedUnder: placedUnder?.url ?? null
+            },
             'New page proposed and held for curation'
         );
 
-        return { pageId: created.contentId ?? '', slug: created.slug, pendingReview, curationId: created.curationItemId ?? '' };
+        return {
+            pageId: created.contentId ?? '',
+            slug: created.slug,
+            pendingReview,
+            curationId: created.curationItemId ?? '',
+            placedUnder
+        };
     }
 
     /**
@@ -543,6 +584,29 @@ export class PageService implements IPageService {
         }
 
         return slug;
+    }
+
+    /**
+     * Check the root address a proposed page names. Only the value's type and
+     * length are checked here. Whether a root has the address is decided when
+     * the page is placed, where an unknown address leaves the page unplaced
+     * instead of refusing the proposal.
+     *
+     * @param value - The root address the caller sent, or undefined.
+     * @returns The trimmed address, or undefined when none was sent or it is empty.
+     * @throws PageInputError when the value is not text or is too long to be
+     *   a root address.
+     */
+    private validateRootUrl(value: unknown): string | undefined {
+        if (value !== undefined && typeof value !== 'string') {
+            throw new PageInputError('rootUrl must be text, the address of a root such as "/articles".');
+        }
+        const rootUrl = typeof value === 'string' ? value.trim() : '';
+        if (rootUrl.length > MAX_PROPOSED_SLUG_LENGTH) {
+            throw new PageInputError(`rootUrl must be the address of a root such as "/articles", at most ${MAX_PROPOSED_SLUG_LENGTH} characters.`);
+        }
+
+        return rootUrl || undefined;
     }
 
     /**

@@ -4,9 +4,15 @@
  * Each entry becomes a row with a Create button on the Bootstrap tab of
  * `/system/tools`. Add an entry here to offer another page; the admin page
  * and the endpoints pick it up with no other change.
+ *
+ * Every page offered here is a tool page, so every one is proposed under the
+ * Tools root of the pages module's page structure. That gives a created page
+ * its Home, Tools breadcrumb without an admin placing it by hand. The root is
+ * added to the whole list in one step, so an entry added later cannot miss it.
  */
 
 import type { IPageBootstrapItem } from '@/types';
+import { TOOLS_CATEGORY_PATH } from './TOOL_PAGES.js';
 import { STAKE_CALCULATOR_PAGE_PROPOSAL } from './STAKE_CALCULATOR_PAGE_PROPOSAL.js';
 import { STAKING_REWARDS_PAGE_PROPOSAL } from './STAKING_REWARDS_PAGE_PROPOSAL.js';
 import { ENERGY_ESTIMATOR_PAGE_PROPOSAL } from './ENERGY_ESTIMATOR_PAGE_PROPOSAL.js';
@@ -18,9 +24,10 @@ import { APPROVAL_CHECKER_PAGE_PROPOSAL } from './APPROVAL_CHECKER_PAGE_PROPOSAL
 import { ADDRESS_ORIGINS_PAGE_PROPOSAL } from './ADDRESS_ORIGINS_PAGE_PROPOSAL.js';
 
 /**
- * Pages offered on the Bootstrap tab, in display order.
+ * The tool pages in display order, as each tool describes its own page. The
+ * root they share is added below, not written into each entry.
  */
-export const TOOLS_BOOTSTRAP_PAGES: ReadonlyArray<IPageBootstrapItem> = [
+const TOOL_PAGE_ENTRIES: ReadonlyArray<IPageBootstrapItem> = [
     {
         id: 'stake-calculator',
         label: 'Stake Calculator page',
@@ -76,3 +83,23 @@ export const TOOLS_BOOTSTRAP_PAGES: ReadonlyArray<IPageBootstrapItem> = [
         proposal: ADDRESS_ORIGINS_PAGE_PROPOSAL
     }
 ];
+
+/**
+ * Propose a tool page under the Tools root.
+ *
+ * The root is named by its address, `/tools`, which is also where the Tools
+ * menu's landing page lives. If an admin has removed or renamed that root,
+ * the pages module creates the page unplaced instead of refusing it.
+ *
+ * @param item - A tool page entry as written above.
+ * @returns The entry with the Tools root set on its proposal.
+ */
+function placeUnderTools(item: IPageBootstrapItem): IPageBootstrapItem {
+    return { ...item, proposal: { ...item.proposal, rootUrl: TOOLS_CATEGORY_PATH } };
+}
+
+/**
+ * Pages offered on the Bootstrap tab, in display order, each placed under
+ * the Tools root when it is created.
+ */
+export const TOOLS_BOOTSTRAP_PAGES: ReadonlyArray<IPageBootstrapItem> = TOOL_PAGE_ENTRIES.map(placeUnderTools);

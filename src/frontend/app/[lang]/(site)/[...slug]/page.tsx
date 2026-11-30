@@ -1,14 +1,19 @@
 import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import type { IPluginPageMetadata } from '@/types';
+import type { IPageStructureLanding, IPluginPageMetadata } from '@/types';
 import { cache } from 'react';
 import { PluginPageWithZones } from '../../../../components/PluginPageWithZones';
 import { CorePageZones } from '../../../../components/widgets';
 import { CategoryLandingPage } from '../../../../modules/menu';
 import { CATEGORY_MENU_NAMESPACE, fetchMenuCategory } from '../../../../modules/menu/server';
 import type { IMenuCategory } from '../../../../modules/menu/server';
-import { CmsPageArticle } from '../../../../modules/pages/server';
-import { fetchPublicPageMetadata, fetchPublicPageRender, resolvePageBreadcrumbs } from '../../../../modules/pages/server';
+import { CmsPageArticle, PageStructureLanding } from '../../../../modules/pages/server';
+import {
+    fetchPageStructureLanding,
+    fetchPublicPageMetadata,
+    fetchPublicPageRender,
+    resolvePageBreadcrumbs
+} from '../../../../modules/pages/server';
 import { getServerSideApiUrlWithPath } from '../../../../lib/api-url';
 import { buildMetadata, localizedAbsoluteUrl, toOpenGraphLocale } from '../../../../lib/seo';
 import { localizeHref, localizePath, serializeInlineJson } from '@/types';
@@ -33,7 +38,8 @@ interface IPageParams {
  * Discriminated result from resolving a slug to a page type.
  *
  * The catch-all route must determine which system owns a given URL:
- * custom CMS pages, plugin pages, menu category pages, or nothing.
+ * custom CMS pages, plugin pages, page structure landing pages, menu
+ * category pages, or nothing.
  * This union type captures that result so both generateMetadata() and
  * the page component resolve the slug exactly once per request via
  * React.cache().
@@ -41,21 +47,30 @@ interface IPageParams {
 type ISlugResolution =
     | { type: 'custom' }
     | { type: 'plugin'; config: NonNullable<Awaited<ReturnType<typeof getEnabledPluginPageConfig>>> }
+    | { type: 'landing'; data: IPageStructureLanding }
     | { type: 'category'; data: IMenuCategory }
     | { type: 'notFound' };
 
 /**
  * Resolve a slug to its owning page system.
  *
- * Checks in priority order: custom CMS pages, enabled plugin pages, menu
- * category pages. Wrapped with React.cache() so generateMetadata() and
- * the page component share the same result within a single render pass
- * without duplicating API calls.
+ * Checks in priority order: custom CMS pages, enabled plugin pages, landing
+ * pages of the page structure, menu category pages. Wrapped with
+ * React.cache() so generateMetadata() and the page component share the same
+ * result within a single render pass without duplicating API calls.
+ *
+ * A landing page comes before a menu category so a root the pages module
+ * serves, such as `/articles`, replaces the menu's card grid at the same
+ * address. It is language-specific: a root with no page served in the
+ * requested language has no landing page in it, and the URL falls through to
+ * the menu category, which is what served it before.
  *
  * @param slug - URL path to resolve (e.g., '/tools', '/plugins/whale-alerts')
+ * @param lang - The request's `[lang]` route parameter, which decides which
+ *   pages a landing page lists
  * @returns Discriminated result indicating which system owns the slug
  */
-const resolveSlug = cache(async (slug: string): Promise<ISlugResolution> => {
+const resolveSlug = cache(async (slug: string, lang: string): Promise<ISlugResolution> => {
     const apiUrl = getServerSideApiUrlWithPath();
 
     // 1. Custom CMS page
@@ -76,7 +91,13 @@ const resolveSlug = cache(async (slug: string): Promise<ISlugResolution> => {
         return { type: 'plugin', config: pluginPage };
     }
 
-    // 3. Menu category page
+    // 3. Landing page of a root of the page structure
+    const landing = await fetchPageStructureLanding(slug, lang);
+    if (landing) {
+        return { type: 'landing', data: landing };
+    }
+
+    // 4. Menu category page
     const category = await fetchMenuCategory(slug);
     if (category) {
         return { type: 'category', data: category };
@@ -117,7 +138,7 @@ type IMetadataFetchOutcome = IPluginPageMetadata | null | 'none' | 'error';
  *   (no fetcher declared), or 'error' (fetcher threw; use static fields)
  */
 const runServerMetadataFetcher = cache(async (slug: string, lang: string): Promise<IMetadataFetchOutcome> => {
-    const resolution = await resolveSlug(slug);
+    const resolution = await resolveSlug(slug, lang);
     let outcome: IMetadataFetchOutcome = 'none';
     if (resolution.type === 'plugin' && resolution.config.serverMetadataFetcher) {
         try {
@@ -151,7 +172,10 @@ const runServerMetadataFetcher = cache(async (slug: string, lang: string): Promi
 export async function generateMetadata({ params }: { params: Promise<IPageParams> }): Promise<Metadata> {
     const resolvedParams = await params;
     const slug = '/' + resolvedParams.slug.join('/');
-    const [resolution, language] = await Promise.all([resolveSlug(slug), resolveMetadataLanguage(params)]);
+    const [resolution, language] = await Promise.all([
+        resolveSlug(slug, resolvedParams.lang),
+        resolveMetadataLanguage(params)
+    ]);
 
     if (resolution.type === 'custom') {
         try {
@@ -317,6 +341,29 @@ export async function generateMetadata({ params }: { params: Promise<IPageParams
         return metadata;
     }
 
+    if (resolution.type === 'landing') {
+        const landing = resolution.data;
+        const [{ siteUrl }, { t }] = await Promise.all([getServerConfig(), getServerTranslator(params)]);
+        // Same keys the page body uses, which are the menu's keys for this
+        // address, so the title a search engine reads is the heading shown.
+        const keyNode = { url: landing.url, label: landing.label };
+        const title = t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode), landing.label);
+        // A landing page is indexable and listed in the sitemap, so it always
+        // gets its own canonical. A root saved without a description falls
+        // back to a generic one rather than inheriting the home page's.
+        const description = landing.description
+            ? t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode, 'description'), landing.description)
+            : t('category.meta.fallbackDescription', 'Browse {title} on TronRelic.', { title });
+
+        return buildMetadata({
+            siteUrl,
+            language,
+            title,
+            description,
+            path: landing.url
+        });
+    }
+
     if (resolution.type === 'category') {
         const category = resolution.data;
         const [{ siteUrl }, { t }] = await Promise.all([getServerConfig(), getServerTranslator(params)]);
@@ -360,7 +407,7 @@ export async function generateMetadata({ params }: { params: Promise<IPageParams
 export default async function UnifiedPage({ params }: { params: Promise<IPageParams> }) {
     const resolvedParams = await params;
     const slug = '/' + resolvedParams.slug.join('/');
-    const resolution = await resolveSlug(slug);
+    const resolution = await resolveSlug(slug, resolvedParams.lang);
 
     // Custom CMS page — render server-side with its structured data. A
     // translated request gets the page's translation into that language, or a
@@ -369,10 +416,11 @@ export default async function UnifiedPage({ params }: { params: Promise<IPagePar
         const language = await resolveMetadataLanguage(params);
 
         // Fetch rendered HTML and page metadata in parallel
-        const [renderData, pageData, { siteUrl }] = await Promise.all([
+        const [renderData, pageData, { siteUrl }, { t }] = await Promise.all([
             fetchPublicPageRender(slug, language),
             fetchPublicPageMetadata(slug, language),
-            getServerConfig()
+            getServerConfig(),
+            getServerTranslator(params)
         ]);
 
         if (!renderData) {
@@ -386,13 +434,55 @@ export default async function UnifiedPage({ params }: { params: Promise<IPagePar
         }
 
         const page = pageData?.page ?? null;
-        const breadcrumbs = await resolvePageBreadcrumbs(page, language, siteUrl);
+        // The steps come from the page structure, which places the page by
+        // its content id, so they are the same at any address the page has.
+        const breadcrumbs = await resolvePageBreadcrumbs(page, pageData?.trail ?? [], language, siteUrl);
 
         // CorePageZones gives a markdown page the same main-before and
         // main-after zones as a page in the (core) route group.
         return (
             <CorePageZones>
-                <CmsPageArticle render={renderData} page={page} breadcrumbs={breadcrumbs} language={language} siteUrl={siteUrl} />
+                <CmsPageArticle
+                    render={renderData}
+                    page={page}
+                    breadcrumbs={breadcrumbs}
+                    breadcrumbLabel={t('breadcrumbs.label', 'Breadcrumb')}
+                    language={language}
+                    siteUrl={siteUrl}
+                />
+            </CorePageZones>
+        );
+    }
+
+    // Landing page of a root of the page structure — the root's pages as
+    // cards, each with its page's own title and description in this language.
+    if (resolution.type === 'landing') {
+        const landing = resolution.data;
+        const [language, { siteUrl }, { t }] = await Promise.all([
+            resolveMetadataLanguage(params),
+            getServerConfig(),
+            getServerTranslator(params)
+        ]);
+        // The menu's keys for this address, so one translation covers the
+        // menu link, this heading, and the breadcrumb step on each page.
+        const keyNode = { url: landing.url, label: landing.label };
+        const title = t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode), landing.label);
+        const subtitle = landing.description
+            ? t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode, 'description'), landing.description)
+            : undefined;
+        const breadcrumbs = await resolvePageBreadcrumbs({ slug: landing.url, title }, [], language, siteUrl);
+
+        return (
+            <CorePageZones>
+                <PageStructureLanding
+                    title={title}
+                    subtitle={subtitle}
+                    cards={landing.cards}
+                    breadcrumbs={breadcrumbs}
+                    breadcrumbLabel={t('breadcrumbs.label', 'Breadcrumb')}
+                    language={language}
+                    siteUrl={siteUrl}
+                />
             </CorePageZones>
         );
     }

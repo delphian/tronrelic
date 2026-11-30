@@ -30,5 +30,13 @@ export type { PageBootstrapRefusalReason } from './PageBootstrapRefusalReason.js
 export type { IPageBootstrapCreateResult } from './IPageBootstrapCreateResult.js';
 export type { IPageBootstrapCatalog } from './IPageBootstrapCatalog.js';
 export type { IPageBootstrapService } from './IPageBootstrapService.js';
+export type { IPageTrailStep } from './IPageTrailStep.js';
+export type { PageStructurePageStatus } from './PageStructurePageStatus.js';
+export type { IPageStructurePageSummary } from './IPageStructurePageSummary.js';
+export type { IPageStructureRootInput } from './IPageStructureRootInput.js';
+export type { IPageStructureRootView } from './IPageStructureRootView.js';
+export type { IPageStructureLandingCard } from './IPageStructureLandingCard.js';
+export type { IPageStructureLanding } from './IPageStructureLanding.js';
+export type { IPageStructureService } from './IPageStructureService.js';
 export { PAGE_BOOTSTRAP_SERVICE } from './PAGE_BOOTSTRAP_SERVICE.js';
 export { PAGE_BOOTSTRAP_REFUSAL_STATUS } from './PAGE_BOOTSTRAP_REFUSAL_STATUS.js';

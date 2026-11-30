@@ -1,0 +1,10 @@
+/**
+ * Styles for the Structure tab shell. The panels, fields, and buttons come
+ * from shared components; only the placement of the Add button is set here.
+ */
+
+/* At its own width under the fields it submits, rather than stretched across
+ * the panel's column. */
+.add {
+    align-self: flex-start;
+}

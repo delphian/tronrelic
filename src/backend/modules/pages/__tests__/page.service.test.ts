@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PageService } from '../services/page.service.js';
 import { PageInputError } from '../services/PageInputError.js';
+import type { IPagePlacement } from '../services/page-trails.js';
 import type { ICacheService, IContentActor, ICurationService } from '@/types';
 import { ObjectId } from 'mongodb';
 import { createMockDatabaseService } from '../../../tests/vitest/mocks/database-service.js';
@@ -59,12 +60,21 @@ describe('PageService', () => {
     let mockCache: MockCacheService;
     let service: PageService;
     let curation: { registerType: ReturnType<typeof vi.fn>; unregisterType: ReturnType<typeof vi.fn>; hold: ReturnType<typeof vi.fn>; approve: ReturnType<typeof vi.fn> };
+    /** Stands in for the page structure: by default no page has a place and none is given one. */
+    let placement: {
+        resolve: ReturnType<typeof vi.fn<IPagePlacement['resolve']>>;
+        place: ReturnType<typeof vi.fn<IPagePlacement['place']>>;
+    };
 
     beforeEach(() => {
         PageService.resetForTests();
         ContentService.resetForTests();
         mockDatabase = createMockDatabaseService();
         mockCache = new MockCacheService();
+        placement = {
+            resolve: vi.fn<IPagePlacement['resolve']>(async () => []),
+            place: vi.fn<IPagePlacement['place']>(async () => null)
+        };
         curation = {
             registerType: vi.fn(),
             unregisterType: vi.fn(),
@@ -79,7 +89,18 @@ describe('PageService', () => {
             mockLogger
         );
         const contentService = ContentService.getInstance();
-        PageService.setDependencies(mockDatabase, mockCache, contentService, createTestMarkdownRenderer(), mockLogger);
+        // The two `undefined` arguments take the defaults: no localization
+        // snapshot to refresh, and every page servable.
+        PageService.setDependencies(
+            mockDatabase,
+            mockCache,
+            contentService,
+            createTestMarkdownRenderer(),
+            mockLogger,
+            undefined,
+            undefined,
+            placement
+        );
         service = PageService.getInstance();
         contentService.registerType(service.getContentType(), 'pages');
     });
@@ -342,6 +363,83 @@ describe('PageService', () => {
                 .rejects.toThrow(new PageInputError('A page with slug "/taken" already exists'));
             await expect(service.proposePage({ title: 'C', slug: '/api/x', body: 'Text.', description: 'D' }))
                 .rejects.toBeInstanceOf(PageInputError);
+        });
+
+        /**
+         * A tool page created from a Bootstrap tab names the Tools root, so
+         * it has its breadcrumb step without an admin placing it by hand.
+         */
+        it('places the new page under the root it names and reports that root', async () => {
+            placement.place.mockResolvedValue({ label: 'Tools', url: '/tools' });
+
+            const result = await service.proposePage({
+                title: 'Stake Calculator',
+                slug: '/tools/stake-calculator',
+                body: 'Text.',
+                description: 'D',
+                rootUrl: ' /tools '
+            });
+
+            expect(placement.place).toHaveBeenCalledWith('/tools', result.pageId);
+            expect(result.placedUnder).toEqual({ label: 'Tools', url: '/tools' });
+            expect(result.pendingReview).toBe(true);
+        });
+
+        it('places nothing when the proposal names no root, or an empty one', async () => {
+            const plain = await service.proposePage({ title: 'A', body: 'Text.', description: 'D' });
+            const empty = await service.proposePage({ title: 'B', body: 'Text.', description: 'D', rootUrl: '  ' });
+
+            expect(placement.place).not.toHaveBeenCalled();
+            expect(plain.placedUnder).toBeNull();
+            expect(empty.placedUnder).toBeNull();
+        });
+
+        /**
+         * A component names its root without knowing whether an admin kept
+         * it. The page is still created and held; it is only left unplaced.
+         */
+        it('still creates the page when no root has the address it names', async () => {
+            const result = await service.proposePage({ title: 'A', body: 'Text.', description: 'D', rootUrl: '/gone' });
+
+            expect(placement.place).toHaveBeenCalledWith('/gone', result.pageId);
+            expect(result).toMatchObject({ pendingReview: true, placedUnder: null });
+            expect(await service.getPageById(result.pageId)).toMatchObject({ title: 'A' });
+        });
+
+        it('refuses a root address that is not text or is too long, before anything is created', async () => {
+            await expect(service.proposePage({ title: 'A', body: 'Text.', description: 'D', rootUrl: 7 as unknown as string }))
+                .rejects.toBeInstanceOf(PageInputError);
+            await expect(service.proposePage({ title: 'A', body: 'Text.', description: 'D', rootUrl: `/${'a'.repeat(120)}` }))
+                .rejects.toBeInstanceOf(PageInputError);
+
+            expect(curation.hold).not.toHaveBeenCalled();
+            expect(placement.place).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('curation queue descriptor', () => {
+        /**
+         * Approving a page also puts it in its root's trail and on that
+         * root's landing page, and an automated caller can propose a page
+         * already placed. The curator has to see the root to know what the
+         * approval publishes.
+         */
+        it('names the root a held page is placed under', async () => {
+            const result = await service.proposePage({ title: 'Guide', slug: '/p/guide', body: 'Text.', description: 'D' });
+            placement.resolve.mockResolvedValue([{ label: 'Articles', url: '/articles' }]);
+
+            const descriptor = await service.getContentType().describe({ id: result.pageId });
+
+            expect(placement.resolve).toHaveBeenCalledWith(result.pageId);
+            expect(descriptor.details).toContainEqual({ label: 'Placed under', value: 'Articles (/articles)' });
+        });
+
+        it('leaves the root out for a page placed nowhere', async () => {
+            const result = await service.proposePage({ title: 'Guide', slug: '/p/guide', body: 'Text.', description: 'D' });
+
+            const descriptor = await service.getContentType().describe({ id: result.pageId });
+
+            expect(descriptor.details?.map((detail) => detail.label)).not.toContain('Placed under');
         });
     });
 

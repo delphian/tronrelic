@@ -11,7 +11,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { TOOLS_BOOTSTRAP_PAGES } from '../services/TOOLS_BOOTSTRAP_PAGES.js';
-import { TOOL_PAGES } from '../services/TOOL_PAGES.js';
+import { TOOL_PAGES, TOOLS_CATEGORY_PATH } from '../services/TOOL_PAGES.js';
 
 describe('TOOLS_BOOTSTRAP_PAGES', () => {
     it('proposes a page whose body embeds the calculator widget at its default address', () => {
@@ -113,5 +113,18 @@ describe('TOOLS_BOOTSTRAP_PAGES', () => {
         const ids = TOOLS_BOOTSTRAP_PAGES.map((item) => item.id);
 
         expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    /**
+     * A tool page's breadcrumb reads Home, Tools only while the page is
+     * placed under the Tools root. A proposal that named no root would
+     * create a page that shows Home and itself until an admin placed it by
+     * hand, which is the step this field exists to remove.
+     */
+    it('proposes every page under the Tools root', () => {
+        for (const { proposal } of TOOLS_BOOTSTRAP_PAGES) {
+            expect(proposal.rootUrl).toBe(TOOLS_CATEGORY_PATH);
+        }
+        expect(TOOLS_CATEGORY_PATH).toBe('/tools');
     });
 });
