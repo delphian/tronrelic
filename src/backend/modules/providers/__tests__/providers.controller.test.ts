@@ -24,7 +24,8 @@ import {
     DEFAULT_COINGECKO_CONFIG,
     TRONSCAN_DESCRIPTOR,
     TRONGRID_DESCRIPTOR,
-    COINGECKO_DESCRIPTOR
+    COINGECKO_DESCRIPTOR,
+    TRONGRID_CONFIG_KEY
 } from '../database/index.js';
 
 /**
@@ -222,6 +223,36 @@ describe('ProvidersController — input guards', () => {
             expect((captured.body as { error: string }).error).toContain('baseUrl');
             expect((await ProviderConfigService.getInstance().getTronScanConfig()).baseUrl)
                 .toBe(DEFAULT_TRONSCAN_CONFIG.baseUrl);
+        });
+
+        it('lets an unrelated field save while a legacy private base URL is resent unchanged', async () => {
+            // Both provider cards resend every field on Save, so re-checking a
+            // URL stored before the public-host rule would let it block edits to
+            // live settings such as the receipt switch. The stored URL still
+            // fails at connection time.
+            await mockDb.set(TRONGRID_CONFIG_KEY, { ...DEFAULT_TRONGRID_CONFIG, baseUrl: 'http://10.0.0.5:8090' });
+            const { res, captured } = createResponseSpy();
+
+            await controller.updateTronGridConfig(
+                requestWith({ baseUrl: 'http://10.0.0.5:8090', fetchBlockReceipts: true }),
+                res
+            );
+
+            expect(captured.status).toBe(200);
+            const stored = await ProviderConfigService.getInstance().getTronGridConfig();
+            expect(stored.fetchBlockReceipts).toBe(true);
+            expect(stored.baseUrl).toBe('http://10.0.0.5:8090');
+        });
+
+        it('still refuses a changed private base URL while a private one is stored', async () => {
+            await mockDb.set(TRONGRID_CONFIG_KEY, { ...DEFAULT_TRONGRID_CONFIG, baseUrl: 'http://10.0.0.5:8090' });
+            const { res, captured } = createResponseSpy();
+
+            await controller.updateTronGridConfig(requestWith({ baseUrl: 'http://10.0.0.6:8090' }), res);
+
+            expect(captured.status).toBe(400);
+            expect((await ProviderConfigService.getInstance().getTronGridConfig()).baseUrl)
+                .toBe('http://10.0.0.5:8090');
         });
 
         it('accepts an absolute HTTP(S) URL on a public host and strips its trailing slashes', async () => {
