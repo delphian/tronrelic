@@ -16,6 +16,7 @@
  */
 
 import type { Request, Response } from 'express';
+import { assertPublicHttpUrl } from '@/types';
 import type { ISystemLogService } from '@/types';
 import { ProviderConfigService, ProviderConfigValidationError } from '../services/provider-config.service.js';
 import type { IProviderRegistry, IProviderVendor } from '../services/provider-registry.service.js';
@@ -73,16 +74,24 @@ function readBoundedInteger(value: unknown, bounds: { min: number; max: number }
  * so accepting an arbitrary string turns a config write into a key-exfiltration
  * primitive and the test button into a blind network probe. Demanding an
  * absolute `http:`/`https:` URL with a host closes the scheme half of that
- * (`javascript:`, `file:`, bare hostnames). It deliberately does *not* restrict
- * which host: pointing the client at a private full node is a supported
- * deployment, so what still guards the destination is the admin gate on the
- * route, not this function.
+ * (`javascript:`, `file:`, bare hostnames). The host half is the shared
+ * `assertPublicHttpUrl` check: it refuses `localhost`, `.local` and `.internal`
+ * names, single-label names such as a Docker service, and private IP literals.
+ * The shared HTTP client refuses those at connection time anyway, along with a
+ * public-looking name that resolves to a private address, so this check only
+ * moves the refusal to save time, where the admin sees it on the card. A
+ * private full node is therefore not a supported target; reach a self-hosted
+ * node through a public hostname.
+ *
+ * `http:` stays allowed because java-tron's HTTP API serves plain http and has
+ * no TLS setting of its own.
  *
  * The trailing-slash trim is a linear scan rather than a `/\/+$/` regex, which
  * CodeQL flags as a polynomial-ReDoS risk on user-provided input.
  *
  * @param raw - The URL as typed.
- * @returns The normalized URL, or null when it is not a usable absolute HTTP(S) URL.
+ * @returns The normalized URL, or null when it is not a usable absolute HTTP(S)
+ *          URL on a public host.
  */
 function normalizeBaseUrl(raw: string): string | null {
     const trimmed = raw.trim();
@@ -103,11 +112,14 @@ function normalizeBaseUrl(raw: string): string | null {
     if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
         return null;
     }
+    if (!assertPublicHttpUrl(candidate, { allowHttp: true }).ok) {
+        return null;
+    }
     return candidate;
 }
 
-/** Rejection message for a base URL that is not an absolute HTTP(S) URL. */
-const INVALID_BASE_URL_MESSAGE = 'baseUrl must be an absolute http:// or https:// URL, for example https://api.trongrid.io';
+/** Rejection message for a base URL that is not an absolute HTTP(S) URL on a public host. */
+const INVALID_BASE_URL_MESSAGE = 'baseUrl must be an absolute http:// or https:// URL on a public host, for example https://api.trongrid.io';
 
 /**
  * Outcome of validating one field of a generic save: either a value to write,

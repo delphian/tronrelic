@@ -19,21 +19,23 @@
  * screen, which it applies automatically because the capability declares
  * `surfacesUntrustedContent`).
  *
- * SSRF defence is the part the shared `assertPublicHttpUrl` guard deliberately
- * leaves to the caller: that guard covers scheme and host-literal cases without
- * DNS, but cannot catch a public hostname that RESOLVES to a private address. So
- * this tool resolves the host itself, rejects the request when any resolved
- * address is private, and connects to the validated IP (preserving SNI and the
- * Host header) rather than re-resolving — closing the DNS-rebinding window. Every
- * redirect hop is re-validated the same way. Built on `node:https`/`node:dns`
- * only; no third-party HTTP client is pulled in.
+ * The SSRF defence has two layers:
+ *
+ * - `assertPublicHttpUrl` runs on the URL of every hop before the request. It
+ *   enforces https and refuses internal hostnames and private IP literals, and
+ *   needs no DNS.
+ * - The shared `httpClient` (`src/backend/lib/http-client.ts`) refuses any
+ *   connection whose host resolves to a private address, inside the same DNS
+ *   lookup the socket connects with, which closes the DNS-rebinding window.
+ *
+ * Redirects are followed by hand rather than by axios, so each hop gets the
+ * https and hostname check again, and the hop count and `finalUrl` stay exact.
  */
 
-import { request as httpsRequest } from 'node:https';
-import { lookup as dnsLookup } from 'node:dns';
-import { isIP } from 'node:net';
-import { assertPublicHttpUrl, isPrivateIp } from '@/types';
+import type { Readable } from 'node:stream';
+import { assertPublicHttpUrl } from '@/types';
 import type { IAiTool, IAiToolCapability } from '@/types';
+import { httpClient } from '../../lib/http-client.js';
 
 /** Tool name; the `tronrelic-` prefix marks a platform-default tool. */
 const TOOL_NAME = 'tronrelic-fetch-url';
@@ -70,130 +72,89 @@ interface IWebFetchResult {
     error?: string;
 }
 
-/** A validated, pinned connection target: the resolved public IP plus its address family. */
-interface IPinnedTarget {
-    ok: true;
-    address: string;
-    family: number;
-}
-
-/** A refusal carrying a model-correctable reason (unresolvable host, or a resolved private address). */
-interface IPinRefusal {
-    ok: false;
-    error: string;
-}
-
 /** Outcome of a single HTTP round: a redirect to follow, or a terminal response. */
 type IRawResponse =
     | { kind: 'redirect'; location: string }
     | { kind: 'final'; status: number; contentType: string; text: string; unsupported: boolean; truncated: boolean };
 
+/** A response body read under the byte cap, and whether the cap cut it short. */
+interface ICappedBody {
+    text: string;
+    truncated: boolean;
+}
+
 /**
- * Resolve a hostname and refuse the fetch when it maps to any private address,
- * returning a single verified-public IP to pin the connection to. Checking every
- * resolved address (not just the one we use) is the stricter, safer posture: a
- * host that answers with any private address is treated as hostile rather than
- * gambling on which address the socket would have picked. An IP-literal host
- * resolves to itself here and has already been range-checked by
- * `assertPublicHttpUrl`, so it passes through unchanged.
+ * Read a response body up to {@link MAX_RESPONSE_BYTES}, destroying the stream
+ * once the cap is passed so one large page cannot exhaust memory. A body cut at
+ * the cap resolves with what arrived before it and `truncated: true`.
  *
- * @param hostname - The URL hostname (already scheme- and literal-validated).
- * @returns The pinned public target, or a refusal with a correctable reason.
+ * @param body - The streamed response body.
+ * @returns The text read and whether it was cut. Rejects when the stream fails,
+ *          including when the whole-request deadline aborts it mid-body.
  */
-function resolvePinnedTarget(hostname: string): Promise<IPinnedTarget | IPinRefusal> {
-    // WHATWG `URL.hostname` keeps the brackets on an IPv6 literal (`[2606:...]`);
-    // `dns.lookup` treats them as part of the name and fails ENOTFOUND, so strip
-    // them for resolution. Callers keep the bracketed form for the Host header,
-    // where an IPv6 literal must stay bracketed.
-    const lookupHost = hostname.replace(/^\[|\]$/g, '');
-    return new Promise((resolve) => {
-        dnsLookup(lookupHost, { all: true }, (err, addresses) => {
-            let outcome: IPinnedTarget | IPinRefusal;
-            if (err || !addresses || addresses.length === 0) {
-                outcome = { ok: false, error: `refused: cannot resolve host ${hostname}` };
+function readCappedBody(body: Readable): Promise<ICappedBody> {
+    return new Promise((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        body.on('data', (chunk: Buffer) => {
+            total += chunk.length;
+            if (total > MAX_RESPONSE_BYTES) {
+                // Settle here: no `end` follows a destroy, and a later `error`
+                // finds the promise already settled.
+                body.destroy();
+                resolve({ text: Buffer.concat(chunks).toString('utf8'), truncated: true });
             } else {
-                const blocked = addresses.find(entry => isPrivateIp(entry.address));
-                if (blocked) {
-                    outcome = { ok: false, error: `refused: ${hostname} resolves to non-public address ${blocked.address}` };
-                } else {
-                    outcome = { ok: true, address: addresses[0].address, family: addresses[0].family };
-                }
+                chunks.push(chunk);
             }
-            resolve(outcome);
         });
+        body.on('end', () => resolve({ text: Buffer.concat(chunks).toString('utf8'), truncated: false }));
+        body.on('error', reject);
     });
 }
 
 /**
- * Perform one HTTP GET against a validated URL, connecting to the pre-resolved
- * public IP so no second, unchecked DNS resolution happens at connect time. SNI
- * (`servername`) and the `Host` header carry the real hostname so TLS and virtual
- * hosting still work. Redirect responses resolve early (body drained, not read);
- * a non-textual content-type resolves as `unsupported`; a textual body is read
- * under the byte cap, destroying the stream if it is exceeded.
+ * Perform one HTTP GET for one hop through the shared `httpClient`, which
+ * refuses a private address at connection time. Axios follows no redirects here, so a
+ * redirect comes back as a 3xx for `fetchGuarded` to check and follow. A
+ * redirect's body and a non-textual body are discarded unread; a textual body
+ * is read under the byte cap.
  *
- * @param url - The validated request URL for this hop.
- * @param pinnedIp - The verified public IP to connect to.
- * @param signal - Abort signal enforcing the whole-request timeout.
+ * @param url - The checked request URL for this hop.
+ * @param signal - Abort signal enforcing the whole-request deadline across all hops.
  * @returns The redirect target or the terminal response payload.
  */
-function requestOnce(url: URL, pinnedIp: string, signal: AbortSignal): Promise<IRawResponse> {
-    return new Promise((resolve, reject) => {
-        // `url.hostname` keeps the brackets on an IPv6 literal, which makes
-        // `isIP` return 0; strip them so a literal is detected and SNI is omitted.
-        const hostIsLiteral = isIP(url.hostname.replace(/^\[|\]$/g, '')) !== 0;
-        const req = httpsRequest(
-            {
-                host: pinnedIp,
-                servername: hostIsLiteral ? undefined : url.hostname,
-                port: url.port || 443,
-                path: `${url.pathname}${url.search}`,
-                method: 'GET',
-                signal,
-                headers: {
-                    host: url.host,
-                    accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5',
-                    'accept-encoding': 'identity',
-                    'user-agent': 'TronRelic-AI-Fetch/1.0'
-                }
-            },
-            (res) => {
-                const status = res.statusCode ?? 0;
-                const location = res.headers.location;
-                if (status >= 300 && status < 400 && location) {
-                    res.resume();
-                    resolve({ kind: 'redirect', location });
-                    return;
-                }
-
-                const contentType = String(res.headers['content-type'] ?? '').toLowerCase();
-                if (!TEXTUAL_CONTENT_TYPES.some(prefix => contentType.includes(prefix))) {
-                    res.resume();
-                    resolve({ kind: 'final', status, contentType, text: '', unsupported: true, truncated: false });
-                    return;
-                }
-
-                const chunks: Buffer[] = [];
-                let total = 0;
-                res.on('data', (chunk: Buffer) => {
-                    total += chunk.length;
-                    if (total > MAX_RESPONSE_BYTES) {
-                        // Overflow: stop the download and settle now. A later `end`
-                        // cannot fire after destroy, and Promise resolve is
-                        // idempotent regardless, so this is the single settle point.
-                        res.destroy();
-                        resolve({ kind: 'final', status, contentType, text: Buffer.concat(chunks).toString('utf8'), unsupported: false, truncated: true });
-                        return;
-                    }
-                    chunks.push(chunk);
-                });
-                res.on('end', () => resolve({ kind: 'final', status, contentType, text: Buffer.concat(chunks).toString('utf8'), unsupported: false, truncated: false }));
-                res.on('error', reject);
-            }
-        );
-        req.on('error', reject);
-        req.end();
+async function requestOnce(url: URL, signal: AbortSignal): Promise<IRawResponse> {
+    const response = await httpClient.get<Readable>(url.toString(), {
+        responseType: 'stream',
+        maxRedirects: 0,
+        // Every status is a result for the model to read, not an exception.
+        validateStatus: () => true,
+        // The deadline is `signal`, which spans every hop. The client's default
+        // per-request timeout would be a second, shorter clock.
+        timeout: 0,
+        signal,
+        headers: {
+            accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5',
+            'accept-encoding': 'identity',
+            'user-agent': 'TronRelic-AI-Fetch/1.0'
+        }
     });
+
+    const status = response.status;
+    const location = response.headers.location;
+    const contentType = String(response.headers['content-type'] ?? '').toLowerCase();
+    let result: IRawResponse;
+    if (status >= 300 && status < 400 && typeof location === 'string' && location) {
+        response.data.destroy();
+        result = { kind: 'redirect', location };
+    } else if (!TEXTUAL_CONTENT_TYPES.some(prefix => contentType.includes(prefix))) {
+        response.data.destroy();
+        result = { kind: 'final', status, contentType, text: '', unsupported: true, truncated: false };
+    } else {
+        const body = await readCappedBody(response.data);
+        result = { kind: 'final', status, contentType, text: body.text, unsupported: false, truncated: body.truncated };
+    }
+    return result;
 }
 
 /**
@@ -225,11 +186,11 @@ function extractReadable(contentType: string, body: string): string {
 
 /**
  * Fetch a URL under the full egress guard: https-only scheme and host-literal
- * check (shared guard), private-IP rejection with connection pinning (this
- * module), manual redirect re-validation on every hop, a whole-request timeout,
- * and a streamed byte cap. Anticipated failures return the `{ success: false,
- * error }` shape so the model can correct; only unexpected transport errors throw
- * (the governor catches them).
+ * check (shared guard), private-address refusal at connection time
+ * (`httpClient`), manual redirect re-validation on every hop, a
+ * whole-request timeout, and a streamed byte cap. Every failure, including a
+ * refused address and a transport error, returns the `{ success: false, error }`
+ * shape so the model can correct the URL.
  *
  * @param rawUrl - The model-supplied URL, re-validated here regardless of schema.
  * @returns The size-capped readable result, or a structured refusal.
@@ -249,13 +210,7 @@ async function fetchGuarded(rawUrl: string): Promise<IWebFetchResult> {
                 break;
             }
 
-            const target = await resolvePinnedTarget(check.url.hostname);
-            if (!target.ok) {
-                result = { success: false, error: target.error };
-                break;
-            }
-
-            const response = await requestOnce(check.url, target.address, controller.signal);
+            const response = await requestOnce(check.url, controller.signal);
             if (response.kind === 'redirect') {
                 hops += 1;
                 if (hops > MAX_REDIRECTS) {
@@ -288,10 +243,11 @@ async function fetchGuarded(rawUrl: string): Promise<IWebFetchResult> {
         }
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        const aborted = error instanceof Error && error.name === 'AbortError';
+        // Axios reports an abort as its own `CanceledError`, not a DOM
+        // `AbortError`, so the signal is the reliable record of a timeout.
         result = {
             success: false,
-            error: aborted
+            error: controller.signal.aborted
                 ? `fetch timed out after ${REQUEST_TIMEOUT_MS}ms`
                 : message.startsWith('refused:') ? message : `fetch failed: ${message}`
         };
