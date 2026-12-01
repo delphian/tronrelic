@@ -194,7 +194,14 @@ describe('ProvidersController — input guards', () => {
             ['a non-HTTP scheme', 'ftp://api.trongrid.io'],
             ['a javascript: URL', 'javascript:alert(1)'],
             ['a file: URL', 'file:///etc/passwd'],
-            ['nothing but slashes', '///']
+            ['nothing but slashes', '///'],
+            // The shared HTTP client refuses private addresses at connection
+            // time, so a private host is refused at save time where the admin sees it.
+            ['a loopback name', 'http://localhost:8090'],
+            ['an .internal name', 'http://tron-node.internal:8090'],
+            ['a Docker service name', 'http://fullnode:8090'],
+            ['a private IP literal', 'http://10.0.0.5:8090'],
+            ['the cloud metadata address', 'http://169.254.169.254']
         ])('refuses %s on the TronGrid config', async (_label, baseUrl) => {
             const { res, captured } = createResponseSpy();
 
@@ -217,14 +224,14 @@ describe('ProvidersController — input guards', () => {
                 .toBe(DEFAULT_TRONSCAN_CONFIG.baseUrl);
         });
 
-        it('accepts an absolute HTTP(S) URL and strips its trailing slashes', async () => {
+        it('accepts an absolute HTTP(S) URL on a public host and strips its trailing slashes', async () => {
             const { res, captured } = createResponseSpy();
 
-            await controller.updateTronGridConfig(requestWith({ baseUrl: 'http://tron-node.internal:8090//' }), res);
+            await controller.updateTronGridConfig(requestWith({ baseUrl: 'http://tron-node.example.com:8090//' }), res);
 
             expect(captured.status).toBe(200);
             expect((await ProviderConfigService.getInstance().getTronGridConfig()).baseUrl)
-                .toBe('http://tron-node.internal:8090');
+                .toBe('http://tron-node.example.com:8090');
         });
     });
 

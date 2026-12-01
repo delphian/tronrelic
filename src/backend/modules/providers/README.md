@@ -94,7 +94,9 @@ The live TronGrid client reads `TRONGRID_API_KEY`, `TRONGRID_API_KEY_2`, `TRONGR
 
 Defaults are deliberately *not* the running deployment: no env key is copied in, and `enabled` starts `false` so an untouched card cannot read as live. `MAX_TRONGRID_API_KEYS` caps the pool at 10 and `TRONGRID_LIMITS` bounds the three numeric fields (the controller rejects out-of-range values — and non-numeric ones such as `null` — rather than clamping them). `POST /trongrid/test` probes every stored key, concurrently and each capped at 15 s regardless of `requestTimeoutMs`, so a full pool against an unresponsive host still answers before the operator's browser gives up.
 
-Every vendor's `baseUrl` must be an absolute `http://` or `https://` URL; anything else is a 400. This is a security bound, not a typo guard — the stored host is where the client sends its keys, so an unvalidated string would make a config write an exfiltration path. Which host is deliberately unconstrained (a private full node is a supported target), leaving the admin gate on the route as the control over the destination.
+Every vendor's `baseUrl` must be an absolute `http://` or `https://` URL on a public host; anything else is a 400. This is a security bound, not a typo guard — the stored host is where the client sends its keys, so an unvalidated string would make a config write an exfiltration path. `http://` is allowed because java-tron's HTTP API serves plain http with no TLS setting.
+
+**A private host is not a supported target.** The vendor clients share `src/backend/lib/http-client.ts`, which refuses every non-public address at connection time, including a public-looking name that resolves to one. The save handler runs the shared `assertPublicHttpUrl` check so the common cases fail on the card instead of at runtime: `localhost`, `.local` and `.internal` names, single-label names such as a Docker service, and private IP literals. A name that only resolves privately passes the save and fails at the card's Test button. To use a self-hosted full node, reach it through a public hostname.
 
 ## Consuming a Capability
 
