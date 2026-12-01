@@ -6,12 +6,15 @@
  * private address can arrive: a hostname that resolves to one, a hostname that
  * resolves to a mix of public and private, an IP literal (which Node never
  * passes through `lookup`), and a Unix socket path. Every case is refused
- * before a socket opens, so the tests need no network.
+ * before a real socket opens, so the tests need no network: the redirect cases
+ * hand the first hop a stand-in socket that answers with a 302, because the
+ * guard refuses every address a local test server could listen on.
  */
 
 import { describe, it, expect } from 'vitest';
 import axios from 'axios';
 import type { LookupAddress, LookupOptions } from 'node:dns';
+import { Duplex } from 'node:stream';
 import {
     createPublicOnlyAgents,
     createPublicOnlyLookup,
@@ -62,6 +65,12 @@ describe('createPublicOnlyLookup', () => {
         expect(outcome.err?.message).toBe('refused: example.test resolves to non-public address 169.254.169.254');
     });
 
+    it('refuses a host whose only answer wraps the metadata service in a NAT64 address', async () => {
+        const outcome = await runLookup(fakeResolver([{ address: '64:ff9b::a9fe:a9fe', family: 6 }]), { all: true });
+        expect(outcome.err?.code).toBe(NON_PUBLIC_ADDRESS_ERROR_CODE);
+        expect(outcome.err?.message).toBe('refused: example.test resolves to non-public address 64:ff9b::a9fe:a9fe');
+    });
+
     it('refuses a host that resolves to no addresses at all', async () => {
         const outcome = await runLookup(fakeResolver([]), {});
         expect(outcome.err?.code).toBe(NON_PUBLIC_ADDRESS_ERROR_CODE);
@@ -87,10 +96,97 @@ describe('createPublicOnlyAgents', () => {
             .rejects.toThrow('refused: internal.example.test resolves to non-public address 127.0.0.1');
     });
 
-    it('still refuses when axios follows redirects, because follow-redirects opens each hop through the same agents', async () => {
+    it('refuses on the redirect-following transport, which axios uses whenever redirects are allowed', async () => {
         const client = guardedClient([{ address: '192.168.1.10', family: 4 }]);
         await expect(client.get('http://internal.example.test/'))
             .rejects.toThrow('refused: internal.example.test resolves to non-public address 192.168.1.10');
+    });
+
+    /**
+     * Answer a request with a 302 over a stand-in socket, so a test can give a
+     * request a public first hop without a network or a local server: the guard
+     * refuses every address a local server could listen on, which is why the
+     * first hop is stubbed rather than served. Node's HTTP client reads the
+     * response from whatever duplex the agent returns, and the `setTimeout`,
+     * `setNoDelay`, `setKeepAlive`, `ref`, and `unref` stubs are the socket
+     * methods a keep-alive agent calls on a connection it owns.
+     *
+     * @param location - The `Location` the first hop sends the client to, which
+     *        is the address whose connection the test expects to be refused.
+     * @returns A duplex that answers the written request with the redirect.
+     */
+    function redirectingSocket(location: string): Duplex {
+        const response = `HTTP/1.1 302 Found\r\nLocation: ${location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`;
+        let answered = false;
+        const socket = new Duplex({
+            /** Nothing is produced on demand, because the response is pushed once the request is written. */
+            read() {},
+            /** Answer the first write, which is the request itself, with the redirect and then end the socket. */
+            write(_chunk, _encoding, done) {
+                if (!answered) {
+                    answered = true;
+                    setImmediate(() => {
+                        socket.push(response);
+                        socket.push(null);
+                    });
+                }
+                done();
+            }
+        });
+        return Object.assign(socket, {
+            setTimeout: () => socket,
+            setNoDelay: () => socket,
+            setKeepAlive: () => socket,
+            ref: () => socket,
+            unref: () => socket
+        });
+    }
+
+    /**
+     * Build a client whose first hop is a controlled public response redirecting
+     * to `location`, recording which agent each hop is opened through. The
+     * recorded hosts are what prove the guard still applies after the first
+     * connection, and that an https-to-http redirect switches to the guarded
+     * http agent rather than Node's unguarded global one.
+     *
+     * @param location - The `Location` the first hop redirects to.
+     * @param addresses - What the guarded lookup resolves every hostname to,
+     *        which is how a redirect to a private host is simulated.
+     * @returns The client plus the hosts each agent was asked to connect to.
+     */
+    function redirectProbe(location: string, addresses: LookupAddress[]) {
+        const agents = createPublicOnlyAgents(createPublicOnlyLookup(fakeResolver(addresses)));
+        const httpHosts: string[] = [];
+        const httpsHosts: string[] = [];
+        const openGuarded = agents.httpAgent.createConnection.bind(agents.httpAgent);
+        agents.httpAgent.createConnection = (options, callback) => {
+            httpHosts.push(String(options.host));
+            return openGuarded(options, callback);
+        };
+        agents.httpsAgent.createConnection = options => {
+            httpsHosts.push(String(options.host));
+            return redirectingSocket(location);
+        };
+        return {
+            client: axios.create({ ...agents, proxy: false, timeout: 2_000 }),
+            httpHosts,
+            httpsHosts
+        };
+    }
+
+    it('refuses the hop after a public response redirects to a host that resolves to a private address', async () => {
+        const probe = redirectProbe('http://internal.example.test/', [{ address: '192.168.1.10', family: 4 }]);
+        await expect(probe.client.get('https://public.example.test/'))
+            .rejects.toThrow('refused: internal.example.test resolves to non-public address 192.168.1.10');
+        expect(probe.httpsHosts).toEqual(['public.example.test']);
+        expect(probe.httpHosts).toEqual(['internal.example.test']);
+    });
+
+    it('refuses the hop after a public response redirects to the metadata service as an IP literal', async () => {
+        const probe = redirectProbe('http://169.254.169.254/latest/meta-data/', [{ address: '93.184.216.34', family: 4 }]);
+        await expect(probe.client.get('https://public.example.test/'))
+            .rejects.toThrow('refused: 169.254.169.254 is a non-public address');
+        expect(probe.httpHosts).toEqual(['169.254.169.254']);
     });
 
     it('refuses a private IP literal, which Node connects to without calling lookup', async () => {
@@ -99,6 +195,8 @@ describe('createPublicOnlyAgents', () => {
             .rejects.toThrow('refused: 127.0.0.1 is a non-public address');
         await expect(client.get('https://[::1]:1/', { maxRedirects: 0 }))
             .rejects.toThrow('refused: ::1 is a non-public address');
+        await expect(client.get('https://[fec0::1]:1/', { maxRedirects: 0 }))
+            .rejects.toThrow('refused: fec0::1 is a non-public address');
     });
 
     it('refuses a request sent to a Unix socket path', async () => {

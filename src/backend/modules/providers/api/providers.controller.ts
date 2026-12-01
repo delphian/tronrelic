@@ -65,6 +65,20 @@ function readBoundedInteger(value: unknown, bounds: { min: number; max: number }
 }
 
 /**
+ * Drop trailing slashes so two spellings of the same base URL compare equal and
+ * a client's `${baseUrl}${path}` join cannot produce a double slash. A linear
+ * scan rather than a `/\/+$/` regex, which CodeQL flags as a polynomial-ReDoS
+ * risk on user-provided input.
+ */
+function trimTrailingSlashes(value: string): string {
+    let sliceEnd = value.length;
+    while (sliceEnd > 0 && value[sliceEnd - 1] === '/') {
+        sliceEnd -= 1;
+    }
+    return value.slice(0, sliceEnd);
+}
+
+/**
  * Validate an operator-supplied base URL and strip its trailing slashes so a
  * client's `${baseUrl}${path}` join cannot produce a double slash.
  *
@@ -86,20 +100,22 @@ function readBoundedInteger(value: unknown, bounds: { min: number; max: number }
  * `http:` stays allowed because java-tron's HTTP API serves plain http and has
  * no TLS setting of its own.
  *
- * The trailing-slash trim is a linear scan rather than a `/\/+$/` regex, which
- * CodeQL flags as a polynomial-ReDoS risk on user-provided input.
+ * The public-host rule applies only to a URL the operator is actually changing.
+ * A deployment configured before the rule may hold a private URL, and both
+ * admin cards resend every field on each Save, so re-checking an unchanged
+ * value would let that URL block edits to unrelated live settings such as
+ * TronGrid's `fetchBlockReceipts` switch, including the edit that turns the
+ * vendor off. An unchanged value is therefore left alone here and still fails
+ * at connection time, which is where the operator learns it must be corrected.
  *
  * @param raw - The URL as typed.
+ * @param stored - The value saved for this field now, so a form resending it
+ *                 unchanged is not read as a new private destination.
  * @returns The normalized URL, or null when it is not a usable absolute HTTP(S)
  *          URL on a public host.
  */
-function normalizeBaseUrl(raw: string): string | null {
-    const trimmed = raw.trim();
-    let sliceEnd = trimmed.length;
-    while (sliceEnd > 0 && trimmed[sliceEnd - 1] === '/') {
-        sliceEnd -= 1;
-    }
-    const candidate = trimmed.slice(0, sliceEnd);
+function normalizeBaseUrl(raw: string, stored?: unknown): string | null {
+    const candidate = trimTrailingSlashes(raw.trim());
     if (!candidate) {
         return null;
     }
@@ -112,7 +128,8 @@ function normalizeBaseUrl(raw: string): string | null {
     if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
         return null;
     }
-    if (!assertPublicHttpUrl(candidate, { allowHttp: true }).ok) {
+    const unchanged = typeof stored === 'string' && trimTrailingSlashes(stored.trim()) === candidate;
+    if (!unchanged && !assertPublicHttpUrl(candidate, { allowHttp: true }).ok) {
         return null;
     }
     return candidate;
@@ -142,9 +159,12 @@ type FieldValidation =
  *
  * @param field - The field's descriptor.
  * @param value - The raw body value.
+ * @param storedValue - What is saved for this field now, so a URL the form
+ *                      resent unchanged is not judged against a rule added
+ *                      after it was stored.
  * @returns What to do with the field.
  */
-function validateField(field: IProviderFieldDescriptor, value: unknown): FieldValidation {
+function validateField(field: IProviderFieldDescriptor, value: unknown, storedValue: unknown): FieldValidation {
     if (value === undefined) {
         return { status: 'skip' };
     }
@@ -180,7 +200,7 @@ function validateField(field: IProviderFieldDescriptor, value: unknown): FieldVa
                 result = { status: 'skip' };
                 break;
             }
-            const normalized = normalizeBaseUrl(value);
+            const normalized = normalizeBaseUrl(value, storedValue);
             result = normalized
                 ? { status: 'set', value: normalized }
                 : { status: 'reject', reason: INVALID_BASE_URL_MESSAGE.replace('baseUrl', field.key) };
@@ -333,10 +353,11 @@ export class ProvidersController {
         }
         try {
             const body = (req.body ?? {}) as Record<string, unknown>;
+            const stored = await this.configService.getMaskedConfig(vendor.descriptor, vendor.defaults);
             const updates: Record<string, unknown> = {};
             const rejected: string[] = [];
             for (const field of vendor.descriptor.fields) {
-                const outcome = validateField(field, body[field.key]);
+                const outcome = validateField(field, body[field.key], stored[field.key]);
                 if (outcome.status === 'set') {
                     updates[field.key] = outcome.value;
                 } else if (outcome.status === 'reject') {
@@ -424,7 +445,8 @@ export class ProvidersController {
                 rejected.push('fetchBlockReceipts must be true or false');
             }
             if (typeof body.baseUrl === 'string' && body.baseUrl.trim()) {
-                const normalizedBaseUrl = normalizeBaseUrl(body.baseUrl);
+                const storedBaseUrl = (await this.configService.getMaskedTronGridConfig()).baseUrl;
+                const normalizedBaseUrl = normalizeBaseUrl(body.baseUrl, storedBaseUrl);
                 if (normalizedBaseUrl) {
                     updates.baseUrl = normalizedBaseUrl;
                 } else {
