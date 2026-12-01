@@ -1,0 +1,31 @@
+/**
+ * MenuNodeIcon styles.
+ *
+ * The wrapper holds the icon's space before its lazily loaded glyph
+ * arrives. Its width and height come from the `size` prop as an inline
+ * style rather than a token, because the caller passes that same pixel
+ * size to the glyph and the two must match exactly.
+ */
+
+/**
+ * Wrapper sized to the icon.
+ *
+ * `flex-shrink: 0` keeps a tight tab row from squeezing the reserved space
+ * below the glyph's size, which would let the tab change width when the
+ * glyph arrives. The glyph's stroke uses `currentColor`, so a colour the
+ * caller sets on this element reaches it.
+ */
+.slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/**
+ * Give the space back when the stored name does not resolve to an icon,
+ * so a misconfigured node does not leave a blank gap beside its label.
+ */
+.slot:has(> [data-menu-node-icon-unresolved]) {
+    display: none;
+}

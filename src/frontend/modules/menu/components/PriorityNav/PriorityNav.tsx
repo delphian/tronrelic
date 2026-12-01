@@ -10,8 +10,7 @@
  * Key features:
  * - Measurement-based overflow detection driven by a ResizeObserver that
  *   watches the container and every item, so an item that changes size
- *   after the first measurement, such as a tab whose icon loads late, is
- *   measured again
+ *   after the first measurement is measured again
  * - Measures each item at its narrowest unclipped width, so host CSS that
  *   stretches items to fill the row does not change which items fit
  * - Keeps the active item (`activeId`) in the row when the row folds, in
@@ -471,10 +470,11 @@ export function PriorityNav({
      * Re-measure whenever the container or one of the items is resized.
      *
      * Items are watched as well as the container because an item can change
-     * width while the container does not. Menu icons, for example, load in a
-     * separate chunk after the first measurement and only re-render the icon
-     * itself, so without this the split taken before they arrived would
-     * stand and the last visible item would be clipped.
+     * width while the container does not, and such a change re-renders only
+     * the item, not this component. A menu icon, for example, reserves its
+     * space before its chunk loads but gives that space back once the chunk
+     * reports that its name is not a known icon. Without this the split taken
+     * before that would stand and the last visible item would be misplaced.
      *
      * A container resize commits the new split with flushSync, so it is
      * applied before the browser paints the resized frame. Without it, items
