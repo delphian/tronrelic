@@ -6,15 +6,17 @@
  * surfaces (UI, AI tools, sinks, plugins) read through one authority via the
  * service registry (`'address-tags'`), with no runtime toggle. All business
  * logic lives in `AddressTagService`; the routes here are envelope-thin.
- * Reads are public and rate limited per IP, so an anonymous visitor sees an
- * address's sanctions or freeze warning before sending funds to it;
- * mutations are gated to the admin group (`requireAdmin`).
+ * The per-address reads are public and rate limited per IP, so an anonymous
+ * visitor sees an address's sanctions or freeze warning before sending funds
+ * to it; the reverse lookup stays behind `requireLogin` because it has no
+ * page size, and mutations are gated to the admin group (`requireAdmin`).
  */
 
 import type { Express, Router } from 'express';
 import type { IDatabaseService, IMenuService, IModule, IModuleMetadata, ISchedulerService, IServiceRegistry, ServiceWatchDisposer } from '@/types';
 import { logger } from '../../lib/logger.js';
 import { requireAdmin } from '../../api/middleware/admin-auth.js';
+import { requireLogin } from '../../api/middleware/require-login.js';
 import { createAdminRateLimiter, createRateLimiter } from '../../api/middleware/rate-limit.js';
 import { MAIN_SYSTEM_CONTAINER_ID } from '../menu/index.js';
 import { TronGridClient } from '../blockchain/tron-grid.client.js';
@@ -200,10 +202,14 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
         this.unwatchAiTools = registerAddressTagAiTools(this.serviceRegistry, this.service, this.logger);
 
         const userController = new AddressTagsUserController(this.service, this.logger);
-        const userRouter: Router = createAddressTagsUserRouter(userController);
-        // No login gate: tags are public. A visitor about to send funds needs
-        // the sanctions and freeze warnings whether or not they have an
-        // account. The per-IP rate limit is the only guard on these reads.
+        // No mount-level login gate: the per-address reads are public. A
+        // visitor about to send funds needs the sanctions and freeze warnings
+        // whether or not they have an account, and the per-IP rate limit is
+        // the only guard on those reads. The reverse lookup carries
+        // `requireLogin` on its own route instead, because it returns every
+        // address carrying a tag with no page size, so one anonymous request
+        // for `usdt:frozen` would hand out the whole freeze set.
+        const userRouter: Router = createAddressTagsUserRouter(userController, requireLogin);
         this.app.use(
             '/api/address-tags',
             createRateLimiter({ windowSeconds: 60, maxRequests: 120, keyPrefix: 'address-tags-user' }),

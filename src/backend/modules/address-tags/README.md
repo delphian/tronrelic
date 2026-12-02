@@ -10,7 +10,7 @@ Central CRUD authority for free-text tags on TRON wallet addresses. Every surfac
 | Service registry name | `'address-tags'` (`IAddressTagService`) |
 | Types | `@delphian/tronrelic-types` ≥ 6.15.0 (`IAddressTag`, `IAddressTagPair`, `IAddressTagGroup`, `IAddressTagRename`, `IAddressTagSource`, `IAddressTagAssertion`, `IAddressTagSyncResult`, `IAddressTagCount`, `IAddressTagSummary`, `IAddressTagService`) |
 | Collections | `module_address-tags_tags` (assignments) and `module_address-tags_definitions` (what each machine source says its tags mean), both MongoDB |
-| Public API | `/api/address-tags/*` — no login, 120 requests a minute per IP |
+| Public API | `/api/address-tags/*` — no login except `/by-tag`, 120 requests a minute per IP |
 | Admin API | `/api/admin/system/address-tags/*` — `requireAdmin` |
 | Admin UI | `/system/address-tags` — Submenu Pattern tab row (namespace `address-tags`), in this order: **Tags** (vocabulary summary panel over one row per address, server-grouped by `searchAddresses` so a page never splits an address), **Sources** (per-source ingestion status, run-now, and screen-one-address, whose form appears only once the Chainalysis switch is on and a key is saved; until then the panel points to Settings), **Schedules** (core `SchedulerMonitor` filtered to `address-tags:`), **Database** (core `CollectionBrowser` scoped to `module_address-tags_`), **Logs** (core `SystemLogsMonitor` scoped to `tronrelic:address-tags`), **Settings** (source switches, write-only Chainalysis key). Settings sits last because the five before it report state and Settings changes it |
 | Scheduler jobs | `address-tags:sync-ofac` (daily), `address-tags:sync-usdt-blacklist` (5 min), `address-tags:verify-frozen` (weekly), `address-tags:expire` (hourly at :25, withdraws source elements past their expiry; see [Observation Times and Expiry](#observation-times-and-expiry)) — all off when `ENABLE_SCHEDULER=false` |
@@ -81,14 +81,19 @@ A source may set `expiresAfterDays` (a whole number from 1 to 3650) on each asse
 
 ## REST Endpoints
 
-Public surface (per-IP rate limit of 120 requests a minute; no login). The reads are public so that a visitor without an account sees an address's sanctions or freeze warning before sending funds to it. Do not put a login gate back on them; the module lifecycle test asserts there is none.
+Public surface (per-IP rate limit of 120 requests a minute; no login). These reads are public so that a visitor without an account sees an address's sanctions or freeze warning before sending funds to it. Do not put a mount-level login gate back on them; the module lifecycle test asserts there is none.
 
 | Route | Purpose |
 |---|---|
 | `GET /api/address-tags/by-address?addresses=a,b` | Tags for addresses |
-| `GET /api/address-tags/by-tag?tags=x,y` | Addresses for tags |
 | `GET /api/address-tags/tags?prefix=&limit=` | Distinct vocabulary |
 | `GET /api/address-tags/suggest?search=&limit=` | Typeahead for `AddressSelector`: whole addresses (with full tag lists) matching address *or* tag text |
+
+Login-gated read (`requireLogin` on the route itself, inside the same mount and rate limit):
+
+| Route | Purpose |
+|---|---|
+| `GET /api/address-tags/by-tag?tags=x,y` | Addresses for tags. Kept behind a login because `getAddressesByTags` returns every live assignment of the asked-for tags with no page size, so one request for `usdt:frozen` would read and send the whole freeze set, and the per-IP request limit does not bound the work inside one request. No frontend surface calls it; the in-process reverse-lookup callers (the `address-tags-find-by-tag` AI tool, `AddressTagLookup`, the verify pass) go through the service. The module lifecycle test asserts the gate is on this route |
 
 Admin surface (`createAdminRateLimiter` + `requireAdmin`; admin-group session or `ADMIN_API_TOKEN`):
 
@@ -249,7 +254,7 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 | `api/address-tags-user.controller.ts` | Read handlers + `parseList` (comma-separated query arrays) |
 | `api/address-tags-admin.controller.ts` | Mutation/search/summary handlers + envelope validation |
 | `api/address-tags-sources.controller.ts` | Source status/run/screen/settings handlers |
-| `api/address-tags.routes.ts` | Router factories (guards applied at mount) |
+| `api/address-tags.routes.ts` | Router factories (guards applied at mount, except the injected login gate on `/by-tag`) |
 | `__tests__/` | Module lifecycle, CRUD semantics, provenance/reconcile semantics, source fixtures, frontend severity coverage |
 
 Consumers resolve the service via `context.services.get<IAddressTagService>('address-tags')` (or `watch()` for lifetime-sensitive callers) — never by importing this module.

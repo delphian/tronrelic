@@ -120,6 +120,25 @@ describe('AddressTagsModule', () => {
         expect(userMount).not.toContain(requireAdmin);
     });
 
+    it('run() keeps requireLogin on the reverse lookup and off the per-address reads', async () => {
+        // `/by-tag` returns every address carrying a tag with no page size, so
+        // a public one would hand an anonymous caller the whole freeze or
+        // sanctions list in one request. The per-address reads must stay
+        // open, because they are how an anonymous visitor sees a warning.
+        const module = new AddressTagsModule();
+        const deps = createDeps();
+        await module.init(deps);
+        await module.run();
+
+        const userMount = deps.app.use.mock.calls.find((call: unknown[]) => call[0] === '/api/address-tags') ?? [];
+        const router = userMount[userMount.length - 1] as { stack: Array<{ route?: { path: string; stack: Array<{ handle: unknown }> } }> };
+        const handlersFor = (path: string): unknown[] =>
+            router.stack.find(layer => layer.route?.path === path)?.route?.stack.map(entry => entry.handle) ?? [];
+        expect(handlersFor('/by-tag')).toContain(requireLogin);
+        expect(handlersFor('/by-address')).not.toContain(requireLogin);
+        expect(handlersFor('/suggest')).not.toContain(requireLogin);
+    });
+
     it('run() registers the submenu tab nodes with per-node admin gating', async () => {
         const module = new AddressTagsModule();
         const deps = createDeps();
