@@ -14,8 +14,8 @@ Owns cookieless behavioral analytics: the ClickHouse `traffic_events` pipeline, 
 | Service registry | Publishes `'traffic-ignore-list'` (`ITrafficIgnoreList` from `@/types`, constant `TRAFFIC_IGNORE_LIST_SERVICE`) in `run()` — the read-only ignore-list check other components use to skip ignored visitors. See [Sharing the Ignore List](#sharing-the-ignore-list). Publishes `'traffic-goals'` (`ITrafficGoals`, constant `TRAFFIC_GOALS_SERVICE`) in `run()` — `recordGoal(req, { name, properties })`, the one way a component reports a visitor goal. See [Recording Goals](#recording-goals) |
 | Mounted routes | `/api/admin/users/traffic/*`, `/api/admin/users/analytics/*` (incl. `/goals`, `/goals/properties`, `/goals/attribution`), `/api/user/bootstrap`, `/api/user/track`, `/api/redirects` + `/api/redirects/hit` (public), `/api/admin/redirects/*` (incl. `/analytics`), `/api/admin/traffic/bot-rules` |
 | Scheduled job | `gsc:fetch` (daily, `0 3 * * *`), registered with the module logger so its failure entries reach the Logs tab. It keeps the `gsc:` prefix rather than `traffic:` because the scheduler stores an operator's schedule and switch in `scheduler_configs` under the job name, and a rename would drop them |
-| ClickHouse tables | `traffic_events` (migrations 010, 012, 013, 014, 015, 016, 019, 020, 021) · `traffic_goal_events` (migration 024) — one row per goal a visitor reached, a sibling of `traffic_events` so no visitor or pageview read changes meaning · `redirect_events` (migration 018) — served-redirect hits, isolated from the `traffic_events` Metrics Contract · `gsc_queries`, `gsc_daily_totals`, `gsc_page_totals` (migration 023) — the permanent Search Console archive, no TTL; see [Search Console Archive](#search-console-archive) |
-| Cloudflare dependency | A zone Transform Rule setting the `x-client-asn` request header (`ASN_HEADER`) to `to_string(ip.src.asnum)` — see [Recording the Network (ASN)](#recording-the-network-asn) |
+| ClickHouse tables | `traffic_events` (migrations 010, 012, 013, 014, 015, 016, 019, 020, 021, 026) · `traffic_goal_events` (migrations 024, 026) — one row per goal a visitor reached, a sibling of `traffic_events` so no visitor or pageview read changes meaning · `redirect_events` (migration 018) — served-redirect hits, isolated from the `traffic_events` Metrics Contract · `gsc_queries`, `gsc_daily_totals`, `gsc_page_totals` (migration 023) — the permanent Search Console archive, no TTL; see [Search Console Archive](#search-console-archive) |
+| Cloudflare dependency | Zone Transform Rules setting the `x-client-asn` request header (`ASN_HEADER`) to `to_string(ip.src.asnum)` and the `x-client-region` header (`REGION_HEADER` in `@/types`) to `ip.src.region_code` — see [Recording the Network (ASN)](#recording-the-network-asn) and [Recording the Region](#recording-the-region) |
 | Event types | `bootstrap` (cookieless first touch, incl. bots) · `page` (interactive navigation) |
 | Mongo collections | `module_traffic_ignored_users` (operator ignore list) · `module_traffic_bot_rules` (operator bot rules; migration 022 moved the old `module_traffic_bot_networks` list into it) · `module_traffic_redirects` (admin-managed URL redirect rules) |
 | Analytics key | cookieless `tronrelic_tid` (`candidate_uid`), independent of identity |
@@ -74,6 +74,7 @@ Physical storage names are unchanged from when this code lived under the user mo
 | `migrations/022_move_bot_networks_to_bot_rules.ts` | MongoDB: turns each `module_traffic_bot_networks` entry into an active, label-mode rule (`migrated-asn-<asn>`, upserted with `$setOnInsert` so a re-run never overwrites an edit), then drops the legacy collection |
 | `migrations/023_create_gsc_archive_tables.ts` | Creates the ClickHouse `gsc_queries`, `gsc_daily_totals`, and `gsc_page_totals` tables, each a `ReplacingMergeTree(fetched_at)` with no TTL. Until it runs, the daily `gsc:fetch` fails and the SEO tab's reads error. Its description still mentions a backfill that has since been removed; the file is left unchanged because it has already run in production |
 | `migrations/024_create_traffic_goal_events_table.ts` | Creates the ClickHouse `traffic_goal_events` table (18-month TTL, `ORDER BY (timestamp, candidate_uid)`, `properties Map(LowCardinality(String), String)`). Until it runs, goal inserts fail and are logged, and every goal read is empty |
+| `migrations/026_traffic_events_region_column.ts` | Adds `cf_region` (`LowCardinality(Nullable(String))`) to `traffic_events` after `bot_rule` and to `traffic_goal_events` after `country`: the visitor's first-level region as a full ISO 3166-2 code. Both serializers omit a NULL `cf_region`, so ingestion works before this runs; run it before creating the region Transform Rule |
 | `migrations/018_create_redirect_events_table.ts` | Creates the ClickHouse `redirect_events` table (18-month TTL, `ORDER BY (timestamp, pattern)`) — one row per served redirect, written by the edge-middleware beacon via `POST /api/redirects/hit`. Deliberately separate from `traffic_events` so redirect hits never touch the visitor/pageview Metrics Contract |
 
 ## Metrics Contract
@@ -114,9 +115,24 @@ Cloudflare knows the ASN of every request but sends no header for it, so a zone 
 | Header name | `x-client-asn` (`ASN_HEADER` in `services/traffic.service.ts`) |
 | Value | `to_string(ip.src.asnum)` |
 
-The name cannot start with `cf-` or `x-cf-`, because Cloudflare refuses rules that write under its own prefixes. Because the rule *sets* the header, it overwrites anything a client sent through Cloudflare. `buildTrafficEvent` stores the value only when `CF-Ray` is also present, the same rule it applies to `CF-IPCountry`, and `parseAsn` accepts only a positive 32-bit decimal integer, so AS0 ("could not be placed") is stored as NULL. Bootstrap rows get the header through the Next.js middleware's `FORWARDED_HEADERS` list, and page beacons get it directly, since Nginx passes request headers to `/api` unchanged.
+The name cannot start with `cf-` or `x-cf-`, because Cloudflare refuses rules that write under its own prefixes. Because the rule *sets* the header, it overwrites anything a client sent through Cloudflare. `buildTrafficEvent` stores the value only when `CF-Ray` is also present, the same rule it applies to `CF-IPCountry`, and `parseAsn` accepts only a positive 32-bit decimal integer, so AS0 ("could not be placed") is stored as NULL. Bootstrap rows get the header through `VISITOR_REQUEST_HEADERS` in `src/frontend/lib/pickVisitorHeaders.ts`, the list the Next.js middleware forwards, and page beacons get it directly, since Nginx passes request headers to `/api` unchanged.
 
 NULL therefore means "not recorded", never "no network": rows before migration 019, rows written before the Transform Rule existed, and requests that bypassed Cloudflare. Deploy in this order: ship the code, run migration 019 from `/system/database` (inserts carrying the field fail until the column exists), then create the Transform Rule.
+
+## Recording the Region
+
+Every `traffic_events` and `traffic_goal_events` row carries `cf_region`, the visitor's first-level region (a state, province, or oblast) as a full ISO 3166-2 code such as `US-TX` or `UA-43`, recorded the same way as `cf_ipcountry`. Some sanctions apply to regions rather than whole countries, so the region shows whether visitors from those places reach the site and which codes they arrive with. The [Sanctions README](../sanctions/README.md) uses the same header to decide each request.
+
+| Setting | Value |
+|---------|-------|
+| Match | All incoming requests (`true`) |
+| Operation | Set dynamic |
+| Header name | `x-client-region` (`REGION_HEADER` in `@/types`) |
+| Value | `ip.src.region_code` |
+
+Cloudflare sends the bare subdivision code, such as `43`. `normalizeRegionCode` in `@/types` prefixes it with the normalized country, accepts a value that already carries a prefix only when the prefix matches the country, and returns null for anything that does not match `REGION_CODE_PATTERN`. `buildTrafficEvent` stores the region only when `CF-Ray` is present and the country is known, so `XX` or `T1` always records a NULL region. The header reaches bootstrap rows through the same `VISITOR_REQUEST_HEADERS` list, as the ASN header does.
+
+NULL means "not recorded": rows before migration 026, rows written before the Transform Rule existed, requests that bypassed Cloudflare, and requests Cloudflare could not place. Deploy in this order: ship the code, run migration 026 from `/system/database`, then create the Transform Rule.
 
 ## Bot Rules
 

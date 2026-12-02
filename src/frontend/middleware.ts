@@ -23,7 +23,7 @@ import { isbot } from 'isbot';
 import type { IConsentPublicConfig, IConsentState, ILocalizationPublicConfig } from '@/types';
 import { CONSENT_COOKIE_NAME, DEFAULT_LANGUAGE, readUtmParams, resolveConsentState, resolveLocalizedPath } from '@/types';
 import { getServerSideApiUrl } from './lib/api-url';
-import { resolveVisitorForwardedFor } from './lib/resolveVisitorForwardedFor';
+import { pickVisitorHeaders } from './lib/pickVisitorHeaders';
 import { createCachedBackendFeed } from './lib/cachedBackendFeed';
 import { LANGUAGE_REQUEST_HEADER } from './modules/localization/lib/LANGUAGE_REQUEST_HEADER';
 import { CSP_NONCE_HEADER } from './lib/CSP_NONCE_HEADER';
@@ -70,41 +70,6 @@ const REFERRAL_CODE_REGEX = /^[A-Za-z0-9_-]{4,32}$/;
  * the request indefinitely.
  */
 const BOOTSTRAP_BODY_BYTE_CAP = 1024;
-
-/**
- * Headers we want the backend to see on `POST /api/user/bootstrap` so the
- * Phase 1 traffic-event row carries real visitor context instead of the
- * Docker bridge IP and Node default User-Agent. Order matches the columns
- * in the `traffic_events` ClickHouse table.
- */
-const FORWARDED_HEADERS = [
-    'user-agent',
-    'referer',
-    'accept-language',
-    'sec-ch-ua',
-    'sec-ch-ua-mobile',
-    'sec-ch-ua-platform',
-    'sec-fetch-dest',
-    'sec-fetch-mode',
-    'sec-fetch-site',
-    // Cloudflare edge headers, forwarded verbatim. `cf-ray` marks a request
-    // that traversed the Cloudflare proxy (absent on direct-to-origin hits),
-    // `cf-ipcountry` is the edge geo, and `cf-connecting-ip` is the client
-    // address the backend's getClientIP prefers over `req.ip`. These are
-    // unverified client-supplied headers a
-    // direct-to-origin client can forge, so cf-ray is consistency hygiene,
-    // not a trust boundary — the origin firewall allow-listing Cloudflare's
-    // ranges is authoritative.
-    'cf-ray',
-    'cf-ipcountry',
-    'cf-connecting-ip',
-    // The client's autonomous system number, set by a Cloudflare Transform
-    // Rule because Cloudflare sends no ASN header of its own. Mirror of
-    // `ASN_HEADER` in the traffic module's `traffic.service.ts` (frontend
-    // cannot import backend modules) — keep the two names in sync. Trusted
-    // by the backend only alongside `cf-ray`, like `cf-ipcountry`.
-    'x-client-asn'
-] as const;
 
 /**
  * Ad-network click-ID query params that mark a paid landing (auto-tagged ads
@@ -171,42 +136,21 @@ function buildBootstrapBody(request: NextRequest, tid: string, referralCode: str
 }
 
 /**
- * Forward selected request headers to the backend bootstrap call.
+ * Forward the visitor's headers to the backend bootstrap call.
  *
  * The middleware runs behind the public ingress, so by the time a request
  * reaches us the original client IP and user-agent are visible only on
  * inbound headers — not on the server-to-server fetch we're about to make.
  * Without this forwarding the backend would see the Docker bridge IP and
- * `node-fetch`'s default UA on every event.
- *
- * `X-Forwarded-For` is preserved verbatim from the inbound chain (or
- * seeded from `X-Real-IP` when no chain exists). This fetch reaches the
- * backend from inside the Docker network, so without the header the
- * backend would see this container's address for every visitor. With it,
- * Express walks the chain from the right, skips the loopback and
- * private-network hops it trusts, and resolves `req.ip` to the visitor
- * address Nginx added.
+ * `node-fetch`'s default UA on every event, and the traffic-event row would
+ * carry no visitor context. The header list is shared with the plugin
+ * server data context and the widget fetch through `pickVisitorHeaders`.
  */
 function buildForwardedHeaders(request: NextRequest): Record<string, string> {
-    const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
+    return {
+        'Content-Type': 'application/json',
+        ...pickVisitorHeaders(request.headers)
     };
-
-    for (const name of FORWARDED_HEADERS) {
-        const value = request.headers.get(name);
-        if (value) {
-            headers[name] = value;
-        }
-    }
-
-    // Carry the visitor address through so the backend resolves req.ip to
-    // the visitor rather than to this container.
-    const forwardedFor = resolveVisitorForwardedFor(request.headers);
-    if (forwardedFor) {
-        headers['x-forwarded-for'] = forwardedFor;
-    }
-
-    return headers;
 }
 
 /**

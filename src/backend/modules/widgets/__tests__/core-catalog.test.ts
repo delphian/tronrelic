@@ -23,7 +23,7 @@ import { WidgetsService } from '../widgets.service.js';
 import { ZoneRegistry } from '../zones/zone-registry.js';
 import { WidgetTypeRegistry } from '../widget-types/widget-type-registry.js';
 import { PlacementService } from '../placements/placement.service.js';
-import { PlacementResolver } from '../placements/placement-resolver.js';
+import { PlacementResolver, type IPreparedRoute } from '../placements/placement-resolver.js';
 import { WidgetRouteCache } from '../placements/WidgetRouteCache.js';
 import { EmbedResolver } from '../embeds/embed-resolver.js';
 import { InstanceConfigValidator } from '../widget-types/instance-config-validator.js';
@@ -118,7 +118,7 @@ function buildWidgetsService(): { widgets: WidgetsService } {
     const zoneLayouts = ZoneLayoutService.getInstance();
     WidgetsService.__resetForTests();
     const embeds = new EmbedResolver(types, new InstanceConfigValidator(logger), logger);
-    WidgetsService.setDependencies(zones, types, placements, resolver, new WidgetRouteCache(), zoneLayouts, embeds, logger);
+    WidgetsService.setDependencies(zones, types, placements, resolver, new WidgetRouteCache<IPreparedRoute>(), zoneLayouts, embeds, logger);
     return { widgets: WidgetsService.getInstance() };
 }
 

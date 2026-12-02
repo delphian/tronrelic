@@ -71,27 +71,49 @@ export interface IServerDataContext {
     localizeHref?: (href: string) => string;
 
     /**
-     * Headers that identify the visitor to the backend. Send them on a fetch
-     * whose backend route limits requests per IP:
-     * `fetch(url, { headers: { ...ctx.forwardedHeaders } })`.
+     * Headers that describe the visitor to the backend, so a backend route
+     * called during the render sees the same visitor the page does.
      *
      * A fetcher runs inside the frontend container, so its request reaches
-     * the backend from that container's address rather than the visitor's.
-     * A route with a per-IP rate limit would then count every visitor as one
-     * client, and one client loading the page quickly could exhaust the limit
-     * and break the page for everyone. Today this holds `x-forwarded-for` when
-     * the visitor's address is known, and is empty otherwise.
+     * the backend from that container's address and without the browser's
+     * headers. A route with a per-IP rate limit would then count every
+     * visitor as one client, and a route that decides from the visitor's
+     * location, such as one asking the `'sanctions'` service, would see no
+     * country at all. This holds every visitor header the frontend forwards
+     * that the inbound request carried: the address chain (`x-forwarded-for`),
+     * the Cloudflare headers (`cf-ray`, `cf-ipcountry`, `cf-connecting-ip`,
+     * `x-client-asn`, `x-client-region`), the user agent, `referer`,
+     * `accept-language`, and the client-hint and fetch-metadata headers. It
+     * never holds cookies, so it is safe to send to another origin.
      *
-     * Leave them off a fetch that asks Next to cache the response, with
-     * `next: { revalidate }` or `cache: 'force-cache'`. Next includes the
-     * request headers in its data cache key, so a per-visitor address gives
-     * every visitor a cache entry of their own and turns one shared read into
-     * one backend call per address.
+     * Prefer `fetchBackend`, which sends them for you. Leave them off a fetch
+     * that asks Next to cache the response, with `next: { revalidate }` or
+     * `cache: 'force-cache'`. Next includes the request headers in its data
+     * cache key, so per-visitor headers give every visitor a cache entry of
+     * their own and turn one shared read into one backend call per visitor.
      *
      * Optional so plugins compiled against older core versions (which did not
      * supply it) still typecheck; spreading `undefined` sends no headers.
      */
     forwardedHeaders?: Record<string, string>;
+
+    /**
+     * Fetch a backend path with the visitor's headers attached, so the
+     * backend route sees the visitor's address and location the same way it
+     * would if the browser had called it.
+     *
+     * `path` is relative to `apiBaseUrl` and starts with a slash, such as
+     * `/plugins/my-plugin/items`. Headers given in `init` are sent too, and
+     * win over a forwarded header of the same name. Use plain `fetch` with
+     * `apiBaseUrl` for a read that is the same for every visitor and should
+     * be cached by Next, for the cache-key reason given on `forwardedHeaders`.
+     *
+     * Optional so plugins compiled against older core versions (which did not
+     * supply it) still typecheck. Fall back to
+     * `fetch(`${ctx.apiBaseUrl}${path}`, { headers: { ...ctx.forwardedHeaders } })`
+     * when it is absent.
+     */
+    fetchBackend?: (path: string, init?: RequestInit) => Promise<Response>;
 }
 
 /**
@@ -263,9 +285,9 @@ export interface IPageConfig {
      * @example
      * ```typescript
      * serverDataFetcher: async (ctx) => {
-     *     const response = await fetch(`${ctx.apiBaseUrl}/plugins/my-plugin/data`, {
-     *         headers: { ...ctx.forwardedHeaders }
-     *     });
+     *     const response = ctx.fetchBackend
+     *         ? await ctx.fetchBackend('/plugins/my-plugin/data')
+     *         : await fetch(`${ctx.apiBaseUrl}/plugins/my-plugin/data`, { headers: { ...ctx.forwardedHeaders } });
      *     const data = await response.json();
      *     return { items: data.items };
      * }

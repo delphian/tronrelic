@@ -45,10 +45,11 @@ import type {
     IWidgetTypeRegistry,
     IPlacementService,
     IZoneLayoutConfig,
-    IWidgetEmbedContext
+    IWidgetEmbedContext,
+    IWidgetVisitor
 } from '@/types';
 import { DEFAULT_LANGUAGE, zoneAcceptsRouteFilter } from '@/types';
-import type { PlacementResolver } from './placements/placement-resolver.js';
+import type { IPreparedRoute, PlacementResolver } from './placements/placement-resolver.js';
 import type { WidgetRouteCache } from './placements/WidgetRouteCache.js';
 import type { EmbedResolver } from './embeds/embed-resolver.js';
 import { ZoneLayoutService } from './zones/zone-layout.service.js';
@@ -113,7 +114,7 @@ export class WidgetsService implements IWidgetsService {
         private readonly widgetTypes: IWidgetTypeRegistry,
         private readonly placements: IPlacementService,
         private readonly resolver: PlacementResolver,
-        private readonly routeCache: WidgetRouteCache,
+        private readonly routeCache: WidgetRouteCache<IPreparedRoute>,
         private readonly zoneLayouts: ZoneLayoutService,
         private readonly embedResolver: EmbedResolver,
         private readonly logger: ISystemLogService
@@ -128,7 +129,7 @@ export class WidgetsService implements IWidgetsService {
         widgetTypes: IWidgetTypeRegistry,
         placements: IPlacementService,
         resolver: PlacementResolver,
-        routeCache: WidgetRouteCache,
+        routeCache: WidgetRouteCache<IPreparedRoute>,
         zoneLayouts: ZoneLayoutService,
         embedResolver: EmbedResolver,
         logger: ISystemLogService
@@ -211,17 +212,21 @@ export class WidgetsService implements IWidgetsService {
     async fetchWidgetsForRoute(
         route: string,
         params: Record<string, string> = {},
-        language: string = DEFAULT_LANGUAGE
+        language: string = DEFAULT_LANGUAGE,
+        visitor?: IWidgetVisitor
     ): Promise<IWidgetData[]> {
-        // Every page render calls this (twice), so results are held for a
-        // few seconds per route and language. Writes below clear the cache,
-        // so only live fetcher data can be that stale, never placement changes.
-        return this.routeCache.get(
+        // Every page render calls this (twice), so the shared step is held
+        // for a few seconds per route and language. Writes below clear the
+        // cache, so only live fetcher data can be that stale, never placement
+        // changes. Per-visitor fetchers run after the cache on every call, so
+        // one visitor's data is never served to another.
+        const prepared = await this.routeCache.get(
             route,
             params,
-            () => this.resolver.resolveForRoute(route, params, language),
+            () => this.resolver.prepareRoute(route, params, language),
             language
         );
+        return this.resolver.completeRoute(prepared, route, params, language, visitor);
     }
 
     /**
@@ -272,7 +277,8 @@ export class WidgetsService implements IWidgetsService {
             category: input.category,
             defaultDataFetcher: input.defaultDataFetcher,
             configSchema: input.configSchema,
-            embeddable: input.embeddable
+            embeddable: input.embeddable,
+            perVisitor: input.perVisitor
         });
         const disposeType = this.widgetTypes.register(ownerId, descriptor);
 

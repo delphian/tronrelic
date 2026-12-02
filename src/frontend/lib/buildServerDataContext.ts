@@ -6,8 +6,8 @@
  * `IServerDataContext`, and two routes run them: the public catch-all route
  * (both fetchers) and the `/system/plugins/[...slug]` admin route (the data
  * fetcher). Building the context in one place means every fetcher gets the
- * same backend URL, site URL, translator, link localizer, and forwarded
- * visitor headers, so a
+ * same backend URL, site URL, translator, link localizer, forwarded visitor
+ * headers, and backend fetch helper, so a
  * page's metadata and body cannot disagree about the language they are
  * written in, and every backend call they make is attributed to the visitor.
  */
@@ -18,7 +18,7 @@ import type { IServerDataContext } from '@/types';
 import { localizeHref } from '@/types';
 import { getServerSideApiUrlWithPath } from './api-url';
 import { getServerConfig } from './serverConfig';
-import { resolveVisitorForwardedFor } from './resolveVisitorForwardedFor';
+import { pickVisitorHeaders } from './pickVisitorHeaders';
 import { fetchLocalizationSeed, getServerTranslator } from '../modules/localization/server';
 
 /**
@@ -29,10 +29,11 @@ import { fetchLocalizationSeed, getServerTranslator } from '../modules/localizat
  * fetcher translates and the same key rendered in the page body share one
  * stored translation.
  *
- * `forwardedHeaders` carries the visitor's address. A fetcher's backend call
- * leaves from this container, so without it a per-IP rate limiter on the
- * route counts every visitor as one client, and anyone loading the page fast
- * enough would lock every other visitor out of it.
+ * `forwardedHeaders` carries the visitor's address, Cloudflare location, and
+ * browser headers, and `fetchBackend` sends them on every backend call. A
+ * fetcher's backend call leaves from this container, so without them a
+ * per-IP rate limiter on the route counts every visitor as one client, and a
+ * route that decides from the visitor's country sees none.
  *
  * `localizeHref` is bound to the request's language and the public
  * localization snapshot, so a fetcher linking to another page gets the
@@ -53,8 +54,19 @@ export async function buildServerDataContext(pluginId: string, slug: string, lan
         headers()
     ]);
 
-    const forwardedFor = resolveVisitorForwardedFor(requestHeaders);
-    const forwardedHeaders: Record<string, string> = forwardedFor ? { 'x-forwarded-for': forwardedFor } : {};
+    const apiBaseUrl = getServerSideApiUrlWithPath();
+    const forwardedHeaders = pickVisitorHeaders(requestHeaders);
+
+    /**
+     * Call a backend path with the visitor's headers, so a plugin fetcher
+     * cannot forget to attach them. Headers the caller passes win over a
+     * forwarded header of the same name.
+     */
+    const fetchBackend = (path: string, init?: RequestInit): Promise<Response> => {
+        const merged = new Headers(forwardedHeaders);
+        new Headers(init?.headers).forEach((value, name) => merged.set(name, value));
+        return fetch(`${apiBaseUrl}${path}`, { ...init, headers: merged });
+    };
 
     /**
      * Localize one link for this request, so a plugin fetcher never links a
@@ -64,11 +76,12 @@ export async function buildServerDataContext(pluginId: string, slug: string, lan
     const localizeRequestHref = (href: string): string => localizeHref(href, language, config);
 
     return {
-        apiBaseUrl: getServerSideApiUrlWithPath(),
+        apiBaseUrl,
         siteUrl,
         path: slug,
         translator,
         localizeHref: localizeRequestHref,
-        forwardedHeaders
+        forwardedHeaders,
+        fetchBackend
     };
 }

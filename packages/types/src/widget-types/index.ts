@@ -18,6 +18,8 @@ export type {
     WidgetTypeRegisterDisposer
 } from './IWidgetType.js';
 
+export type { IWidgetVisitor } from './IWidgetVisitor.js';
+
 export type {
     IWidgetTypeRegistry,
     IWidgetTypeSnapshot,

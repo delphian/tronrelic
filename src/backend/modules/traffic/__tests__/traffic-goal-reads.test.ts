@@ -62,7 +62,7 @@ describe('TrafficService goal reads', () => {
         const event: ITrafficGoalEvent = {
             timestamp: new Date('2026-11-02T10:00:00.000Z'), candidate_uid: NO_TID, user_id: null, goal: GOAL,
             properties: { market: 'tronsave' }, path: '/resource-markets', analytics_consent: 0, bot_class: 'human',
-            bot_rule: null, country: 'DE', device: 'desktop', asn: null, ip_hash: null, subnet_hash: null
+            bot_rule: null, country: 'DE', cf_region: null, device: 'desktop', asn: null, ip_hash: null, subnet_hash: null
         };
         await TrafficService.getInstance().recordGoalEvent(event);
         expect(captured.inserts).toHaveLength(1);

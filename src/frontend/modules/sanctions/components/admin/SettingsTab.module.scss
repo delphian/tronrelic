@@ -1,0 +1,23 @@
+/**
+ * Settings tab of /system/sanctions.
+ *
+ * Pairs of fields, the two code lists and the two tester inputs, share a row
+ * while there is room. Columns are at least the extra-small width token wide,
+ * and `min()` keeps a single column inside a container narrower than that, so
+ * the pairs stack on a phone. `auto-fit` rather than `auto-fill`, so on a wide
+ * screen the two fields stretch across the panel instead of leaving empty
+ * columns beside them.
+ */
+
+.field_grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--max-width-xs)), 1fr));
+    align-items: start;
+    gap: var(--gap-md);
+}
+
+/* Codes are short tokens an operator compares character by character, so
+   they read in the monospace face. */
+.code_list {
+    font-family: var(--font-mono);
+}

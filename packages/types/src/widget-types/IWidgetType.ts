@@ -18,6 +18,7 @@
  */
 
 import type { JSONSchema7 } from 'json-schema';
+import type { IWidgetVisitor } from './IWidgetVisitor.js';
 
 /**
  * Per-placement context forwarded to a widget's data fetcher at SSR
@@ -63,6 +64,12 @@ export interface IWidgetPlacementContext {
  * fetchers wanting per-placement variation declare the third
  * parameter and read `placement?.instanceConfig`.
  *
+ * The fourth arg, `visitor`, is set only for a type registered with
+ * `perVisitor: true`. Every other fetcher's result is cached per route
+ * and shared by every visitor, so it never receives one. A per-visitor
+ * fetcher still gets `undefined` when the caller resolved widgets without
+ * a request, and must then return what an unknown visitor should see.
+ *
  * Implementations must return quickly (under 5 s; the resolver enforces
  * a Promise.race timeout) and should not throw — return an empty
  * payload on internal error so a single failing widget cannot drag
@@ -71,7 +78,8 @@ export interface IWidgetPlacementContext {
 export type WidgetDataFetcher = (
     route: string,
     params: Record<string, string>,
-    placement?: IWidgetPlacementContext
+    placement?: IWidgetPlacementContext,
+    visitor?: IWidgetVisitor
 ) => Promise<unknown>;
 
 /**
@@ -123,6 +131,15 @@ export interface IWidgetType {
      * it false.
      */
     readonly embeddable: boolean;
+    /**
+     * Whether the fetcher's data depends on the visitor. A per-visitor type
+     * is resolved on every request rather than from the shared route cache,
+     * and its fetcher receives the visitor's request headers. Resolved at
+     * mint time from the registration's `perVisitor`, which defaults to
+     * false. A per-visitor type is never embeddable, because page bodies are
+     * cached by the frontend for every visitor alike.
+     */
+    readonly perVisitor: boolean;
 }
 
 /**
@@ -145,8 +162,13 @@ export interface IDefineWidgetTypeOptions {
     defaultDataFetcher: WidgetDataFetcher;
     /** Optional JSON Schema Draft 7 for `instanceConfig` validation. */
     configSchema?: JSONSchema7;
-    /** Whether the type may be embedded in page and post bodies. Defaults to true. */
+    /**
+     * Whether the type may be embedded in page and post bodies. Defaults to
+     * true, or to false for a per-visitor type, which cannot be embedded.
+     */
     embeddable?: boolean;
+    /** Whether the fetcher's data depends on the visitor. Defaults to false. See `IWidgetType.perVisitor`. */
+    perVisitor?: boolean;
 }
 
 /**

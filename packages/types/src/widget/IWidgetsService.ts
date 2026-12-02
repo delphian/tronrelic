@@ -18,6 +18,7 @@
 
 import type { JSONSchema7 } from 'json-schema';
 import type { WidgetDataFetcher } from '../widget-types/IWidgetType.js';
+import type { IWidgetVisitor } from '../widget-types/IWidgetVisitor.js';
 import type { IZoneSnapshot } from '../widget-zones/IZoneRegistry.js';
 import type { IZoneLayoutConfig } from '../widget-zones/IZoneLayoutConfig.js';
 import type { IWidgetTypeSnapshot } from '../widget-types/IWidgetTypeRegistry.js';
@@ -81,9 +82,20 @@ export interface IRegisterWidgetTypeInput {
      * a ` ```widget ` block. Defaults to true. Set it false for site chrome,
      * such as navigation or a sign-in button, and for any type that injects
      * markup taken from its settings, because page authors include AI tools
-     * and other non-curators whose drafts only a curator reviews.
+     * and other non-curators whose drafts only a curator reviews. A
+     * per-visitor type cannot be embedded; registering one with
+     * `embeddable: true` throws.
      */
     embeddable?: boolean;
+    /**
+     * Set true when the fetcher's data depends on who is visiting, such as
+     * whether a referral link may be shown in the visitor's country. The
+     * type is then resolved on every request instead of from the shared
+     * route cache, and its fetcher receives the visitor's request headers
+     * as its fourth argument. Defaults to false. Costs one fetcher run per
+     * page render, so keep the fetcher cheap.
+     */
+    perVisitor?: boolean;
 }
 
 /**
@@ -183,8 +195,10 @@ export interface IWidgetsService {
      * Results are cached per route and params for a few seconds, and the
      * cache is cleared by every placement or registration write, so
      * fetcher data (not placement changes) may be up to that old. Each
-     * call returns its own copy. Fetchers receive no request or user, so
-     * the result must be the same for every visitor.
+     * call returns its own copy. Ordinary fetchers receive no visitor, so
+     * their cached data is the same for everyone. Fetchers of types
+     * registered with `perVisitor: true` run on every call instead, with
+     * `visitor` as their fourth argument.
      *
      * The SSR entry point used by `/api/widgets`.
      *
@@ -193,11 +207,15 @@ export interface IWidgetsService {
      * @param language - Language of the page being rendered, forwarded to
      *   each fetcher as `placement.language` and part of the cache key.
      *   Defaults to English.
+     * @param visitor - The request the widgets are rendered for, given to
+     *   per-visitor fetchers only. Omit it when there is no request; those
+     *   fetchers then render for an unknown visitor.
      */
     fetchWidgetsForRoute(
         route: string,
         params?: Record<string, string>,
-        language?: string
+        language?: string,
+        visitor?: IWidgetVisitor
     ): Promise<IWidgetData[]>;
 
     /**

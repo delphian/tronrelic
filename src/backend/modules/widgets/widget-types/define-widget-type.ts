@@ -32,15 +32,28 @@ const KNOWN_WIDGET_TYPES: Map<string, IWidgetType> = new Map();
  * behalf so the plugin id is tagged transparently and the lifecycle
  * window is enforced.
  *
+ * A per-visitor type is never embeddable. Page and post bodies are fetched
+ * through the frontend's shared fetch cache, so an embed would show one
+ * visitor's data to the next. Asking for both is refused rather than
+ * quietly downgraded, so the author learns the embed will not work.
+ *
  * @param options - Descriptor configuration.
  * @returns Frozen descriptor tracked in the known-type set.
- * @throws Error if a descriptor with the same id was already defined.
+ * @throws Error if a descriptor with the same id was already defined, or if
+ *   the options ask for a per-visitor type that is also embeddable.
  */
 export function defineWidgetType(options: IDefineWidgetTypeOptions): IWidgetType {
     if (KNOWN_WIDGET_TYPES.has(options.id)) {
         throw new Error(
             `Duplicate widget-type descriptor id: '${options.id}'. ` +
             `Widget-type ids must be unique across the process.`
+        );
+    }
+    const perVisitor = options.perVisitor ?? false;
+    if (perVisitor && options.embeddable === true) {
+        throw new Error(
+            `Widget type '${options.id}' cannot be both per-visitor and embeddable: ` +
+            `embedded widgets are cached for every visitor alike.`
         );
     }
 
@@ -51,9 +64,11 @@ export function defineWidgetType(options: IDefineWidgetTypeOptions): IWidgetType
         category: options.category,
         defaultDataFetcher: options.defaultDataFetcher,
         configSchema: options.configSchema,
-        // Embeddable unless the type opts out, so a plugin widget written
-        // before embedding existed can be embedded without a code change.
-        embeddable: options.embeddable ?? true
+        // Embeddable unless the type opts out or is per-visitor, so a plugin
+        // widget written before embedding existed can be embedded without a
+        // code change.
+        embeddable: perVisitor ? false : (options.embeddable ?? true),
+        perVisitor
     });
 
     KNOWN_WIDGET_TYPES.set(options.id, descriptor);

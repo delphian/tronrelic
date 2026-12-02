@@ -58,6 +58,7 @@ import { ValuationModule } from './modules/valuation/index.js';
 import { AddressTagsModule } from './modules/address-tags/index.js';
 import { LocalizationModule, LocalizationService } from './modules/localization/index.js';
 import { ConsentModule } from './modules/consent/index.js';
+import { SanctionsModule } from './modules/sanctions/index.js';
 import { ToolsModule } from './modules/tools/index.js';
 import { AiToolsModule, createAccountEndUserResolver } from './modules/ai-tools/index.js';
 import { McpModule, McpClientAdmissionPolicy, MCP_ALLOWED_CLIENT_HOSTS } from './modules/mcp/index.js';
@@ -323,6 +324,7 @@ interface BootstrapContext {
         addressExplorer: AddressExplorerModule;
         localization: LocalizationModule;
         consent: ConsentModule;
+        sanctions: SanctionsModule;
         tools: ToolsModule;
         notifications: NotificationsModule;
         curation: CurationModule;
@@ -392,6 +394,13 @@ async function bootstrapInit(): Promise<BootstrapContext> {
     // invokes `http.sitemapEntries`); plugin handlers register later in init()
     // on this same instance and are resolved when the seam fires per request.
     const hookRegistry = new HookRegistry(logger);
+
+    // The sanctions request monitor must sit in front of the /api router to see
+    // its requests, and a middleware a module adds in run() would land behind
+    // it. So the module is constructed here and its middleware mounted now; the
+    // middleware passes every request straight on until the module's run().
+    const sanctionsModule = new SanctionsModule();
+    app.use('/api', sanctionsModule.requestMonitor());
 
     // Mount API routes now that coreDatabase and the hook registry exist.
     // Routers receive the shared instances via dependency injection.
@@ -554,6 +563,18 @@ async function bootstrapInit(): Promise<BootstrapContext> {
     const consentModule = new ConsentModule();
     await consentModule.init({ database: coreDatabase, serviceRegistry, menuService, app });
     await trafficModule.init({ ...sharedDeps, scheduler: schedulerService, clickhouse, consent: consentModule.getConsentService() });
+    // Sanctions publishes 'sanctions' for plugins to ask per request; nothing
+    // in core depends on it at init, so its position here is not significant.
+    // Its request monitor hashes visitor network ranges with the traffic
+    // module's salt, so no new secret is needed.
+    await sanctionsModule.init({
+        database: coreDatabase,
+        serviceRegistry,
+        menuService,
+        app,
+        redis,
+        sourceHashSalt: env.TRAFFIC_IP_HASH_SALT || env.SESSION_SECRET || ''
+    });
     // Account-history: pull-based per-account transaction backfill into ClickHouse.
     // Receives the scheduler service (for its bounded ingestion job) and clickhouse
     // (its store); no-ops ingestion when clickhouse is absent. Independent of block sync.
@@ -755,6 +776,7 @@ async function bootstrapInit(): Promise<BootstrapContext> {
             addressExplorer: addressExplorerModule,
             localization: localizationModule,
             consent: consentModule,
+            sanctions: sanctionsModule,
             tools: toolsModule,
             notifications: notificationsModule,
             curation: curationModule,
@@ -837,6 +859,9 @@ async function bootstrapRun(ctx: BootstrapContext): Promise<void> {
     // ordering constraint beyond menu having run. Traffic already holds its
     // service from init, so it does not need consent to have run first.
     await modules.consent.run();
+    // Sanctions publishes 'sanctions' and mounts its admin router; it runs
+    // before plugins load, so a plugin's init() can already resolve it.
+    await modules.sanctions.run();
     // ClickHouse accounts runs before scheduler (which runs last and starts
     // ticking), so its usage rollup job is registered before the scheduler activates.
     await modules.clickhouseAccounts.run();

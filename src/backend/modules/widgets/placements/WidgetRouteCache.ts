@@ -5,10 +5,14 @@
  * resolving them runs a MongoDB placement query plus every placed widget's
  * data fetcher. The frontend asks twice per render, and one client can
  * request pages several times a second, so without a cache that work is
- * repeated for output that is the same for every visitor — no fetcher
- * receives the requesting user. This cache keeps each route's result for a
- * few seconds and lets concurrent requests for the same route share one
- * resolution.
+ * repeated for output that is the same for every visitor. This cache keeps
+ * each route's result for a few seconds and lets concurrent requests for
+ * the same route share one resolution.
+ *
+ * Whatever is stored here is served to every visitor, so it must not depend
+ * on the visitor. The widgets service stores only the shared step of
+ * resolution and runs per-visitor fetchers after the cache, on every
+ * request.
  *
  * `WidgetsService` clears the cache on every write that changes what a
  * route resolves to, so operator edits appear immediately. The expiry only
@@ -37,8 +41,8 @@ export const WIDGET_ROUTE_CACHE_TTL_MS = 5000;
 export const WIDGET_ROUTE_CACHE_MAX_ENTRIES = 200;
 
 /** A resolved route result plus the moment it was stored. */
-interface ICachedRouteWidgets {
-    widgets: IWidgetData[];
+interface ICachedRouteValue<TValue> {
+    value: TValue;
     storedAt: number;
 }
 
@@ -47,12 +51,14 @@ interface ICachedRouteWidgets {
  *
  * A utility, not a service: `WidgetsModule.init()` constructs one and
  * injects it into `WidgetsService`, which is its only user. It holds no
- * knowledge of placements — the caller supplies the resolve function —
- * so it can be tested without MongoDB.
+ * knowledge of placements — the caller supplies the resolve function and
+ * decides what a route's value is — so it can be tested without MongoDB.
+ * Values must be plain data, because each caller receives a structured
+ * clone.
  */
-export class WidgetRouteCache {
-    private readonly entries = new Map<string, ICachedRouteWidgets>();
-    private readonly inFlight = new Map<string, Promise<IWidgetData[]>>();
+export class WidgetRouteCache<TValue = IWidgetData[]> {
+    private readonly entries = new Map<string, ICachedRouteValue<TValue>>();
+    private readonly inFlight = new Map<string, Promise<TValue>>();
 
     /**
      * Incremented by `clear()`. A resolution records the value it started
@@ -77,7 +83,7 @@ export class WidgetRouteCache {
     ) {}
 
     /**
-     * Return the widgets for a route, resolving them only when no fresh
+     * Return the value for a route, resolving it only when no fresh
      * result is stored and no resolution is already running.
      *
      * Each caller receives its own copy, so a consumer that modifies the
@@ -93,25 +99,25 @@ export class WidgetRouteCache {
      *   per key while a resolution is running.
      * @param language - Language of the page; part of the key because a
      *   fetcher may serve content in that language. Defaults to English.
-     * @returns The route's widget data, from the cache or freshly resolved.
+     * @returns The route's value, from the cache or freshly resolved.
      */
     async get(
         route: string,
         params: Record<string, string>,
-        resolve: () => Promise<IWidgetData[]>,
+        resolve: () => Promise<TValue>,
         language: string = DEFAULT_LANGUAGE
-    ): Promise<IWidgetData[]> {
+    ): Promise<TValue> {
         const key = WidgetRouteCache.keyFor(route, params, language);
         const cached = this.entries.get(key);
-        let widgets: IWidgetData[];
+        let value: TValue;
 
         if (cached && this.now() - cached.storedAt < this.ttlMs) {
-            widgets = cached.widgets;
+            value = cached.value;
         } else {
-            widgets = await (this.inFlight.get(key) ?? this.load(key, resolve));
+            value = await (this.inFlight.get(key) ?? this.load(key, resolve));
         }
 
-        return structuredClone(widgets);
+        return structuredClone(value);
     }
 
     /**
@@ -135,14 +141,14 @@ export class WidgetRouteCache {
      * @param resolve - Performs the uncached resolution.
      * @returns The pending resolution, shared by every caller for the key.
      */
-    private load(key: string, resolve: () => Promise<IWidgetData[]>): Promise<IWidgetData[]> {
+    private load(key: string, resolve: () => Promise<TValue>): Promise<TValue> {
         const startedUnder = this.generation;
-        const pending: Promise<IWidgetData[]> = resolve()
-            .then(widgets => {
+        const pending: Promise<TValue> = resolve()
+            .then(value => {
                 if (startedUnder === this.generation) {
-                    this.store(key, widgets);
+                    this.store(key, value);
                 }
-                return widgets;
+                return value;
             })
             .finally(() => {
                 if (this.inFlight.get(key) === pending) {
@@ -160,14 +166,14 @@ export class WidgetRouteCache {
      * order stays oldest-first, which `evict()` relies on.
      *
      * @param key - Cache key to store under.
-     * @param widgets - Resolved widget data to serve until it expires.
+     * @param value - Resolved value to serve until it expires.
      */
-    private store(key: string, widgets: IWidgetData[]): void {
+    private store(key: string, value: TValue): void {
         this.entries.delete(key);
         if (this.entries.size >= this.maxEntries) {
             this.evict();
         }
-        this.entries.set(key, { widgets, storedAt: this.now() });
+        this.entries.set(key, { value, storedAt: this.now() });
     }
 
     /**

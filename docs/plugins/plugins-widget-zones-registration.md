@@ -128,7 +128,7 @@ When two plugins target the same zone, set explicit `defaultOrder` to win determ
 
 ## Data Fetchers
 
-`defaultDataFetcher(route, params, placement?)` receives the resolved route, any params the host extracted (e.g. `{ slug }` on `/[...slug]`), and a per-placement `IWidgetPlacementContext` — `{ id, instanceConfig }` — that lets one widget type produce per-placement variation without shipping a type per permutation. The third argument is optional, so existing fetchers that ignore placement-scoped config remain valid. The resolver substitutes an empty object for `instanceConfig` when a placement carries no overrides, so fetchers can read keys unconditionally.
+`defaultDataFetcher(route, params, placement?, visitor?)` receives the resolved route, any params the host extracted (e.g. `{ slug }` on `/[...slug]`), and a per-placement `IWidgetPlacementContext` — `{ id, instanceConfig, language }` — that lets one widget type produce per-placement variation without shipping a type per permutation. The third argument is optional, so existing fetchers that ignore placement-scoped config remain valid. The resolver substitutes an empty object for `instanceConfig` when a placement carries no overrides, so fetchers can read keys unconditionally.
 
 Fetchers must return JSON-serialisable data quickly — heavy work belongs in a scheduled job that writes to a plugin-owned MongoDB collection that the fetcher then reads. A 5-second per-fetcher timeout is enforced by the SSR resolver via `Promise.race`. Failures should resolve to empty data, never throw — a throw is converted to an empty payload but logged as a fetcher error.
 
@@ -139,6 +139,20 @@ defaultDataFetcher: async (_route, _params, placement) => {
     return { posts: await service.recent(maxPosts) };
 }
 ```
+
+### Per-Visitor Widgets
+
+A fetcher's result is normally cached for five seconds per route and served to every visitor, so an ordinary fetcher never learns who is visiting. When the data depends on the visitor, such as whether a referral link may be shown in their country, register the type with `perVisitor: true`. The resolver then runs that fetcher on every request, outside the cache, and passes a fourth argument, an `IWidgetVisitor` holding the visitor's request headers (without cookies) and `ip`. It has the shape of `Pick<IHttpRequest, 'headers'>`, so it can go straight to a service that decides from a request:
+
+```typescript
+defaultDataFetcher: async (_route, _params, _placement, visitor) => {
+    const sanctions = context.services.get<ISanctionsService>('sanctions');
+    const state = sanctions && visitor ? await sanctions.resolveRequest(visitor) : null;
+    return { showReferral: !state?.restricted };
+}
+```
+
+`visitor` is undefined when widgets are resolved without a request, so return what an unknown visitor should see. A per-visitor type is never embeddable, because page bodies are cached for every visitor alike; registering one with `embeddable: true` throws. The fetcher runs on every page render, so keep it cheap.
 
 ## Per-Placement Configuration Schemas
 
