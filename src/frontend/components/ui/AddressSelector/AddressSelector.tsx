@@ -17,10 +17,10 @@
  * consumers never re-validate.
  *
  * Suggestions are an enhancement, never a requirement. The suggest endpoint is
- * `requireLogin`, so an anonymous visitor's lookup simply returns nothing and
- * the control degrades to a plain input that still validates and accepts a
- * pasted address. A failed lookup is swallowed for the same reason — a dead
- * dropdown must not block someone who already knows the address they want.
+ * public, so every visitor gets suggestions, but a failed lookup is swallowed
+ * and the control degrades to a plain input that still validates and accepts a
+ * pasted address — a dead dropdown must not block someone who already knows
+ * the address they want.
  *
  * This is a user-triggered search control, so its transient "Searching…" state
  * is a permitted loading case under the SSR rules, not primary page content.
@@ -209,7 +209,7 @@ export function AddressSelector({
     // does not flash on a single keystroke. The per-run `active` guard (cleared
     // on every query change and on unmount) drops a stale in-flight lookup so
     // only the latest term's results land. Failures fall back to an empty list
-    // rather than an error: an anonymous visitor gets a 401 here by design.
+    // rather than an error, because suggestions are only an enhancement.
     useEffect(() => {
         const term = query.trim();
         if (term.length < MIN_QUERY_LENGTH) {

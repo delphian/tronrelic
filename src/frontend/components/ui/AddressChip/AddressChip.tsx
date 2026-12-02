@@ -44,8 +44,8 @@ import { buildToolForwardUrl, type IForwardableTool } from './forwardableTools';
 import styles from './AddressChip.module.scss';
 
 /**
- * Group whose members may change tags. Address-tag reads are open to any
- * logged-in visitor, but every mutation route is `requireAdmin`, so the edit
+ * Group whose members may change tags. Address-tag reads are open to every
+ * visitor, but every mutation route is `requireAdmin`, so the edit
  * affordance is gated on the same membership the backend enforces — offering it
  * more widely would only produce a 403 after the operator typed.
  */

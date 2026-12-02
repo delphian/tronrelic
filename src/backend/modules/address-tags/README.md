@@ -10,7 +10,7 @@ Central CRUD authority for free-text tags on TRON wallet addresses. Every surfac
 | Service registry name | `'address-tags'` (`IAddressTagService`) |
 | Types | `@delphian/tronrelic-types` ≥ 6.15.0 (`IAddressTag`, `IAddressTagPair`, `IAddressTagGroup`, `IAddressTagRename`, `IAddressTagSource`, `IAddressTagAssertion`, `IAddressTagSyncResult`, `IAddressTagCount`, `IAddressTagSummary`, `IAddressTagService`) |
 | Collections | `module_address-tags_tags` (assignments) and `module_address-tags_definitions` (what each machine source says its tags mean), both MongoDB |
-| User API | `/api/address-tags/*` — `requireLogin` |
+| Public API | `/api/address-tags/*` — no login, 120 requests a minute per IP |
 | Admin API | `/api/admin/system/address-tags/*` — `requireAdmin` |
 | Admin UI | `/system/address-tags` — Submenu Pattern tab row (namespace `address-tags`), in this order: **Tags** (vocabulary summary panel over one row per address, server-grouped by `searchAddresses` so a page never splits an address), **Sources** (per-source ingestion status, run-now, and screen-one-address, whose form appears only once the Chainalysis switch is on and a key is saved; until then the panel points to Settings), **Schedules** (core `SchedulerMonitor` filtered to `address-tags:`), **Database** (core `CollectionBrowser` scoped to `module_address-tags_`), **Logs** (core `SystemLogsMonitor` scoped to `tronrelic:address-tags`), **Settings** (source switches, write-only Chainalysis key). Settings sits last because the five before it report state and Settings changes it |
 | Scheduler jobs | `address-tags:sync-ofac` (daily), `address-tags:sync-usdt-blacklist` (5 min), `address-tags:verify-frozen` (weekly), `address-tags:expire` (hourly at :25, withdraws source elements past their expiry; see [Observation Times and Expiry](#observation-times-and-expiry)) — all off when `ENABLE_SCHEDULER=false` |
@@ -81,7 +81,7 @@ A source may set `expiresAfterDays` (a whole number from 1 to 3650) on each asse
 
 ## REST Endpoints
 
-User surface (rate limit + `requireLogin`; registered users only):
+Public surface (per-IP rate limit of 120 requests a minute; no login). The reads are public so that a visitor without an account sees an address's sanctions or freeze warning before sending funds to it. Do not put a login gate back on them; the module lifecycle test asserts there is none.
 
 | Route | Purpose |
 |---|---|
@@ -95,7 +95,7 @@ Admin surface (`createAdminRateLimiter` + `requireAdmin`; admin-group session or
 | Route | Body | Purpose |
 |---|---|---|
 | `GET /tags?search=&limit=&skip=` | — | Paged assignment search |
-| `GET /summary?limit=` | — | Counted vocabulary and collection totals; response is `{ summary: IAddressTagSummary }`. Admin rather than user-facing on purpose: a count per tag describes the whole collection, and would tell any logged-in visitor how many addresses the deployment holds under `ofac:sdn` without their having to find one |
+| `GET /summary?limit=` | — | Counted vocabulary and collection totals; response is `{ summary: IAddressTagSummary }`. Admin rather than public on purpose: a count per tag describes the whole collection, and would tell any visitor how many addresses the deployment holds under `ofac:sdn` without their having to find one |
 | `GET /addresses?search=&limit=&skip=` | — | Paged address search; response is `{ addresses: IAddressTagGroup[] }` |
 | `POST /tags` | `{ tags: IAddressTagPair[] }` | Create |
 | `PATCH /tags` | `{ renames: IAddressTagRename[] }` | Rename |
@@ -159,9 +159,9 @@ opens `AddressTagsEditor` in the core modal. The underline is a text decoration
 rather than a badge or chip because tags resolve client-side after hydration,
 and any signal that changed the chip's box would reflow every dense table on the
 page a beat after it painted. Reads go through `useAddressTags`, one
-process-wide cache that coalesces a page's chips into a single request; tags are
-treated as an absent enhancement when the visitor is anonymous (reads are
-`requireLogin`) or the lookup fails. The edit item is gated on `admin` group
+process-wide cache that coalesces a page's chips into a single request. Reads are
+public, so anonymous visitors see tags and warning markers too; tags are treated
+as an absent enhancement only when the lookup fails. The edit item is gated on `admin` group
 membership because every mutation route is `requireAdmin` — widening it would
 only surface a 403 after the operator typed.
 
@@ -212,10 +212,9 @@ base58. It emits only checksum-verified addresses, so consumers never
 re-validate — note that bar is stricter than this service's own
 `requireAddress`, which is shape-only, so the API still accepts a
 checksum-invalid address from a non-selector caller.
-Because the lookup is `requireLogin`, an anonymous visitor simply gets no
-suggestions and the control degrades to a plain input that still accepts a
-pasted address — the same "tags are an absent enhancement" rule the chip
-follows.
+The lookup is public, so anonymous visitors get suggestions too. When it fails,
+the control degrades to a plain input that still accepts a pasted address — the
+same "tags are an absent enhancement" rule the chip follows.
 
 ## AI Tools
 

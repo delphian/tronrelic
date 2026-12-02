@@ -46,9 +46,9 @@ export class AddressTagsAdminController {
      * the collection-wide totals, backing the summary panel on the Tags tab.
      *
      * Admin-gated alongside the rest of this controller rather than sitting on
-     * the logged-in read surface, because a count per tag describes the whole
-     * collection: it would tell any registered user how many addresses the
-     * deployment holds under `ofac:sdn` without their needing to find one.
+     * the public read surface, because a count per tag describes the whole
+     * collection: it would tell any visitor how many addresses the deployment
+     * holds under `ofac:sdn` without their needing to find one.
      */
     getSummary = async (req: Request, res: Response): Promise<void> => {
         try {

@@ -8,16 +8,15 @@
  * tick into a single `/api/address-tags/by-address` call. Chips subscribe, so a
  * later save invalidates one address and every chip showing it re-reads.
  *
- * Tags are an enhancement, never load-bearing: reads require a login, so an
- * anonymous visitor resolves to no tags and the chip renders exactly as before.
- * Failures are swallowed for the same reason — a tag lookup must never break the
- * address it decorates.
+ * Reads are public, so every visitor, signed in or not, sees an address's
+ * tags, including the sanctions and freeze warnings. Tags are still an
+ * enhancement rather than load-bearing: failures are swallowed, because a tag
+ * lookup must never break the address it decorates.
  */
 'use client';
 
 import { useEffect, useState } from 'react';
 import { getTagsByAddresses } from '../api/client';
-import { useAuthSession } from '../../user/components/SessionProvider';
 
 /**
  * Addresses per outbound request. The backend caps a batch at 1000 items; this
@@ -50,8 +49,9 @@ const failures = new Map<string, number>();
 
 /**
  * Attempts before a failing address falls back to the cached empty answer. Small
- * on purpose: a persistent refusal (a session that expired mid-visit) should
- * settle in a few requests rather than re-ask for the page's lifetime.
+ * on purpose: a persistent refusal (the per-IP rate limit, or a backend that
+ * stays down) should settle in a few requests rather than re-ask for the
+ * page's lifetime.
  */
 const MAX_ATTEMPTS = 3;
 
@@ -102,7 +102,7 @@ async function flush(): Promise<void> {
         // Retry a transient failure a bounded number of times, then fall back to
         // the empty answer. Leaving the earlier attempts uncached is what lets a
         // 5xx or dropped request heal; the eventual fallback is what stops a
-        // standing refusal (an expired session's 401) from asking forever.
+        // standing refusal (a rate-limit 429) from asking forever.
         // Retries go back through `queued`, so they stay coalesced into one
         // batch rather than one request per chip.
         batch.forEach(address => {
@@ -165,15 +165,14 @@ export function invalidateAddressTags(address: string): void {
  *
  * @param address - Base58 address to read tags for. Falsy values are ignored so
  *        a caller need not branch before calling the hook.
- * @returns The address's tags, empty until they resolve (or if the visitor is
- *          not logged in, in which case they never do).
+ * @returns The address's tags, empty until they resolve, and empty for good if
+ *          the lookup keeps failing.
  */
 export function useAddressTags(address: string | undefined): string[] {
-    const { isLoggedIn } = useAuthSession();
     const [tags, setTags] = useState<string[]>(() => (address ? cache.get(address) ?? [] : []));
 
     useEffect(() => {
-        if (!address || !isLoggedIn) {
+        if (!address) {
             setTags([]);
             return undefined;
         }
@@ -198,7 +197,7 @@ export function useAddressTags(address: string | undefined): string[] {
                 subscribers.delete(key);
             }
         };
-    }, [address, isLoggedIn]);
+    }, [address]);
 
     return tags;
 }
