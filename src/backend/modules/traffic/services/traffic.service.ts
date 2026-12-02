@@ -35,6 +35,7 @@
 
 import type { Request } from 'express';
 import type { IAccountDirectoryService, IClickHouseService, ISystemLogService, ITrafficIgnoreSubject } from '@/types';
+import { REGION_HEADER, normalizeCountryCode, normalizeRegionCode } from '@/types';
 import { getClientIP, getCountryFromIP, getDeviceCategory } from './geo.service.js';
 import { getIpHash, getSubnetHash } from './ip-hash.js';
 import { classifyTrafficRequest, type BotClass } from './bot-classifier.js';
@@ -202,6 +203,15 @@ export interface ITrafficEvent {
      * before migration 021 adds the column. Additive column (migration 021).
      */
     bot_rule: string | null;
+
+    /**
+     * Cloudflare's first-level region as a full ISO 3166-2 code, such as
+     * `US-TX` or `UA-43`, built from `cf_ipcountry` and the `REGION_HEADER`
+     * value a zone Transform Rule sets, else `null`. Trusted only alongside
+     * `CF-Ray`, like `cf_ipcountry`. Left out of the insert when `null`, so
+     * ingestion keeps working before migration 026 adds the column.
+     */
+    cf_region: string | null;
 }
 
 /**
@@ -345,6 +355,8 @@ export interface ITrafficGoalEvent {
     bot_rule: string | null;
     /** Stored country: Cloudflare's when attested, else the local GeoIP lookup. */
     country: string | null;
+    /** Cloudflare's full region code when attested, else `null`; omitted from the insert when `null`. */
+    cf_region: string | null;
     /** Device category derived from the User-Agent. */
     device: string;
     /** Autonomous system number of the source network, else `null`. */
@@ -1593,7 +1605,8 @@ export class TrafficService {
      */
     async recordGoalEvent(event: ITrafficGoalEvent): Promise<void> {
         if (this.clickhouse) {
-            const row: Record<string, unknown> = { ...event, timestamp: formatClickHouseDateTime64Utc(event.timestamp) };
+            // `cf_region` is left out while null so goals keep recording before migration 026.
+            const row = omitNullColumns({ ...event, timestamp: formatClickHouseDateTime64Utc(event.timestamp) }, ['cf_region']);
             try {
                 await this.clickhouse.insert(TRAFFIC_GOAL_EVENTS_TABLE_NAME, [row]);
             } catch (error) {
@@ -4530,7 +4543,10 @@ export function buildTrafficEvent(
     // A direct-to-origin client can spoof both together, so this is row
     // consistency (cf columns populate as a set), not a security boundary —
     // the real enforcement is the origin firewall allow-listing Cloudflare.
-    const cfIpCountry = cfRay ? normalizeCfCountry(readSingleHeader(headers['cf-ipcountry'])) : null;
+    const cfIpCountry = cfRay ? normalizeCountryCode(readSingleHeader(headers['cf-ipcountry'])) : null;
+    // The region header carries only the region part, so it is combined with
+    // the attested country, and under the same CF-Ray rule.
+    const cfRegion = cfRay ? normalizeRegionCode(cfIpCountry, readSingleHeader(headers[REGION_HEADER])) : null;
     const asn = readCloudflareAsn(headers);
     // Written on every row, not only bootstrap rows, because the
     // session-scoped source reads attribute from `page` rows.
@@ -4625,7 +4641,8 @@ export function buildTrafficEvent(
 
         asn,
         source_app: sourceApp,
-        bot_rule: ruled.botRule
+        bot_rule: ruled.botRule,
+        cf_region: cfRegion
     };
 }
 
@@ -4696,26 +4713,6 @@ export function isStorableCountryCode(value: string): boolean {
 }
 
 /**
- * Normalize the `CF-IPCountry` header into a storable ISO-3166 alpha-2
- * code. Cloudflare emits `XX` (unknown) and `T1` (Tor) sentinels that are
- * not countries — collapsing them to `null` keeps the geo dimension clean
- * while the raw proxied/direct signal still lives in `cf_ray`.
- *
- * @param value - Raw `CF-IPCountry` header value.
- * @returns Uppercase alpha-2 code, or `null` for sentinels/malformed input.
- */
-function normalizeCfCountry(value: string | undefined): string | null {
-    let country: string | null = null;
-    if (value) {
-        const v = value.trim().toUpperCase();
-        if (isStorableCountryCode(v)) {
-            country = v;
-        }
-    }
-    return country;
-}
-
-/**
  * Express normalizes most headers to a single string but allows arrays
  * for ones that can repeat (e.g. `Set-Cookie`). For our forwarded set we
  * only care about the first occurrence; coercing the array form here
@@ -4744,9 +4741,10 @@ function parseSecChUaMobile(value: string | undefined): number | null {
  * native format under `JSONEachRow`); everything else lines up with
  * `ITrafficEvent` directly.
  */
-interface TrafficEventRow extends Omit<ITrafficEvent, 'timestamp' | 'bot_rule'> {
+interface TrafficEventRow extends Omit<ITrafficEvent, 'timestamp' | 'bot_rule' | 'cf_region'> {
     timestamp: string;
     bot_rule?: string | null;
+    cf_region?: string | null;
 }
 
 /**
@@ -4776,28 +4774,53 @@ function clickHouseDateToIso(value: string): string {
  * use it via the `serializeEvent` alias to keep the original name local
  * to this file.
  *
- * `bot_rule` is left out when it is `null`, so an insert names the column only
- * when a rule matched. ClickHouse fills an omitted column with NULL, so the
- * stored row is the same, and ingestion keeps working on a deployment that
- * has not yet run migration 021.
+ * `bot_rule` and `cf_region` are left out when they are `null`, so an insert
+ * names a column only when it has a value. ClickHouse fills an omitted column
+ * with NULL, so the stored row is the same, and ingestion keeps working on a
+ * deployment that has not yet run migration 021 or 026.
  */
 export function serializeTrafficEventForClickHouse(event: ITrafficEvent): Record<string, unknown> {
-    const { bot_rule: botRule, ...rest } = event;
-    const row: Record<string, unknown> = { ...rest, timestamp: formatClickHouseDateTime64Utc(event.timestamp) };
-    if (botRule !== null) {
-        row.bot_rule = botRule;
+    return omitNullColumns(
+        { ...event, timestamp: formatClickHouseDateTime64Utc(event.timestamp) },
+        ['bot_rule', 'cf_region']
+    );
+}
+
+/**
+ * Drop the named columns from an insert row while they are `null`.
+ *
+ * Used for columns that later migrations added, so a deployment that has not
+ * run the migration yet still records every row that has no value for them.
+ * Shared by the event and goal inserts so both treat these columns the same.
+ *
+ * @param row - The row about to be inserted.
+ * @param columns - Columns to drop when their value is `null`.
+ * @returns A copy of the row without those columns when they are `null`.
+ */
+function omitNullColumns(row: Record<string, unknown>, columns: readonly string[]): Record<string, unknown> {
+    const result: Record<string, unknown> = { ...row };
+    for (const column of columns) {
+        if (result[column] === null) {
+            delete result[column];
+        }
     }
-    return row;
+    return result;
 }
 
 const serializeEvent = serializeTrafficEventForClickHouse;
 
 /**
- * Inverse of `serializeEvent`. `bot_rule` is not selected by the per-visitor
- * read (it would fail before migration 021), so it is filled with `null`.
+ * Inverse of `serializeEvent`. `bot_rule` and `cf_region` are not selected by
+ * the per-visitor read (it would fail before migrations 021 and 026), so they
+ * are filled with `null`.
  */
 function deserializeEvent(row: TrafficEventRow): ITrafficEvent {
-    return { ...row, bot_rule: row.bot_rule ?? null, timestamp: parseClickHouseDateTime64Utc(row.timestamp) };
+    return {
+        ...row,
+        bot_rule: row.bot_rule ?? null,
+        cf_region: row.cf_region ?? null,
+        timestamp: parseClickHouseDateTime64Utc(row.timestamp)
+    };
 }
 
 /**

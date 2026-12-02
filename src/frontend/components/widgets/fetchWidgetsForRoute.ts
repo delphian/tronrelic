@@ -1,8 +1,19 @@
+/**
+ * @fileoverview Server-side fetch of the widgets placed on a route.
+ *
+ * Layouts and pages call this while rendering so widget data arrives in the
+ * first HTML. It calls the backend's `GET /api/widgets` over the Docker
+ * network with the page's language and the visitor's forwarded headers, and
+ * returns an empty bundle on any failure so a widget outage never breaks the
+ * page.
+ */
+
 import { headers } from 'next/headers';
 import type { IZoneLayoutConfig } from '@/types';
 import type { WidgetData } from './types';
 import { widgetsRequestPath } from './widgetsRequestPath';
 import { getServerSideApiUrl } from '../../lib/api-url';
+import { pickVisitorHeaders } from '../../lib/pickVisitorHeaders';
 import { LANGUAGE_REQUEST_HEADER } from '../../modules/localization';
 
 /**
@@ -28,7 +39,9 @@ export interface IWidgetBundle {
  * during SSR. The external apiUrl doesn't resolve from inside containers.
  *
  * The page's language is read from the request and forwarded, so each
- * widget's data fetcher receives it as `placement.language`.
+ * widget's data fetcher receives it as `placement.language`. The visitor's
+ * headers are forwarded too, so a per-visitor widget type's fetcher sees the
+ * same visitor the page does.
  *
  * @param route - URL path to fetch widgets for (e.g., '/', '/tools/energy-estimator')
  * @param params - Optional route parameters (e.g., { slug: 'about-us' })
@@ -78,11 +91,17 @@ export async function fetchWidgetsForRoute(
         // serves it in that language. Read from the header the middleware
         // sets on every request it routes (it always overwrites a value the
         // visitor sends), which spares every caller from passing it.
-        const language = (await headers()).get(LANGUAGE_REQUEST_HEADER);
+        const requestHeaders = await headers();
+        const language = requestHeaders.get(LANGUAGE_REQUEST_HEADER);
         const url = `${backendUrl}/api${widgetsRequestPath(route, params, language)}`;
 
         const response = await fetch(url, {
-            // Disable Next.js caching - widgets can have dynamic data
+            // The visitor's headers, so a widget type registered as
+            // per-visitor renders for this visitor's location and address
+            // rather than for this container.
+            headers: pickVisitorHeaders(requestHeaders),
+            // Disable Next.js caching - widgets can have dynamic data, and
+            // the forwarded headers would split the cache per visitor anyway.
             cache: 'no-store',
             signal: AbortSignal.timeout(6000) // 6 second timeout (backend has 5s, add 1s for network)
         });

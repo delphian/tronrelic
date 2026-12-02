@@ -53,26 +53,28 @@ serverDataFetcher?: (ctx: IServerDataContext) => Promise<unknown>;
 | `path` | The concrete URL being rendered (e.g. `/blog/my-post`) — essential for wildcard pages, whose registered path (`/blog/*`) doesn't identify the resource |
 | `translator` | An `ITranslator` for the language the request was routed to, with keys scoped to your plugin id — the same namespace `context.useTranslation()` uses. See [Translating Metadata](#translating-metadata) |
 | `localizeHref` | Turns an on-site link such as `/` into the address of its target in the request's language, but only where that target is published in it, so a link never points at a translated address that returns 404. The server-side counterpart of `context.useLocalizedHref()`. See [Translating Metadata](#translating-metadata) |
-| `forwardedHeaders` | Headers that identify the visitor to the backend, currently `x-forwarded-for`. Send them on a fetch whose backend route limits requests per IP, and leave them off a cached fetch, which Next keys by its headers. See [Forwarding the Visitor's Address](#forwarding-the-visitors-address) |
+| `forwardedHeaders` | The visitor's headers: the address chain, the Cloudflare location headers (`cf-ipcountry`, `x-client-region`, `cf-ray`), the user agent, and the other browser headers the frontend forwards. Never cookies. Leave them off a cached fetch, which Next keys by its headers. See [Forwarding the Visitor's Headers](#forwarding-the-visitors-headers) |
+| `fetchBackend` | `fetchBackend(path, init?)` fetches `apiBaseUrl + path` with `forwardedHeaders` attached, so the backend route sees the visitor as if the browser had called it |
 
 The returned data **must be JSON-serializable** because it crosses the React Server Components boundary. Functions, class instances, Maps, Sets, and component references will fail. Stick to plain objects, arrays, strings, numbers, booleans, and `null`.
 
-### Forwarding the Visitor's Address
+### Forwarding the Visitor's Headers
 
-A fetcher runs inside the frontend container, so its request reaches the backend from that container's address, not the visitor's. A backend route that rate-limits per IP then counts every visitor as one client. One person loading the page quickly can use up the limit, and the page breaks for everyone else. This happened to the trp-files upload-link page.
+A fetcher runs inside the frontend container, so its request reaches the backend from that container's address and without the browser's headers. A backend route that rate-limits per IP then counts every visitor as one client: one person loading the page quickly can use up the limit, and the page breaks for everyone else, which happened to the trp-files upload-link page. A route that decides from the visitor's location, such as one asking the `'sanctions'` service, sees no country at all.
 
-Spread `ctx.forwardedHeaders` into the headers of a fetch whose backend route limits requests per IP, so the backend resolves `req.ip` to the visitor:
+Call the backend through `ctx.fetchBackend`, which attaches the visitor's headers, so the backend resolves `req.ip` to the visitor and reads the same Cloudflare headers the browser's own request would carry:
 
 ```typescript
-const response = await fetch(`${ctx.apiBaseUrl}/plugins/my-plugin/data`, {
-    cache: 'no-store',
-    headers: { ...ctx.forwardedHeaders }
-});
+const response = ctx.fetchBackend
+    ? await ctx.fetchBackend('/plugins/my-plugin/data', { cache: 'no-store' })
+    : await fetch(`${ctx.apiBaseUrl}/plugins/my-plugin/data`, { cache: 'no-store', headers: { ...ctx.forwardedHeaders } });
 ```
 
-Leave the headers off a fetch that asks Next to cache the response, meaning one that sets `next: { revalidate }` or `cache: 'force-cache'`. Next includes the request headers in its data cache key, so a per-visitor address gives every visitor a cache entry of their own: one shared read becomes one backend call per address, and the number of cache entries grows with the number of visitors. A response that is the same for everyone does not need visitor attribution anyway, and a route serving one usually does not limit per IP — `trp-relics` exempts its server-rendered list fetch from its own limiter for that reason.
+Use plain `fetch` without the headers for a read that asks Next to cache the response, meaning one that sets `next: { revalidate }` or `cache: 'force-cache'`. Next includes the request headers in its data cache key, so per-visitor headers give every visitor a cache entry of their own: one shared read becomes one backend call per visitor, and the number of cache entries grows with the number of visitors. A response that is the same for everyone does not need the visitor anyway, and a route serving one usually does not limit per IP — `trp-relics` exempts its server-rendered list fetch from its own limiter for that reason.
 
-The field is optional because an older core does not supply it. Spreading `undefined` sends nothing, so the same code works on both.
+A backend route whose response now depends on the visitor must not send `Cache-Control: public`, or a shared cache between the browser and the backend can serve one visitor's answer to another.
+
+Both fields are optional because an older core does not supply them; the fallback above works on both.
 
 ## serverMetadataFetcher Pattern
 

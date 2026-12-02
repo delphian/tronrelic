@@ -21,7 +21,7 @@ import { WidgetsService } from '../widgets.service.js';
 import { ZoneRegistry } from '../zones/zone-registry.js';
 import { WidgetTypeRegistry } from '../widget-types/widget-type-registry.js';
 import { PlacementService } from '../placements/placement.service.js';
-import { PlacementResolver } from '../placements/placement-resolver.js';
+import { PlacementResolver, type IPreparedRoute } from '../placements/placement-resolver.js';
 import { WidgetRouteCache } from '../placements/WidgetRouteCache.js';
 import { EmbedResolver } from '../embeds/embed-resolver.js';
 import { InstanceConfigValidator } from '../widget-types/instance-config-validator.js';
@@ -78,7 +78,7 @@ function buildWidgetsService(): {
     const zoneLayouts = ZoneLayoutService.getInstance();
     WidgetsService.__resetForTests();
     const embeds = new EmbedResolver(types, new InstanceConfigValidator(logger), logger);
-    WidgetsService.setDependencies(zones, types, placements, resolver, new WidgetRouteCache(), zoneLayouts, embeds, logger);
+    WidgetsService.setDependencies(zones, types, placements, resolver, new WidgetRouteCache<IPreparedRoute>(), zoneLayouts, embeds, logger);
     return { widgets: WidgetsService.getInstance(), zones, types, placements, logger };
 }
 
@@ -983,6 +983,61 @@ describe('WidgetsService.fetchWidgetsForRoute', () => {
 
         await widgets.unregisterAllForOwner('p');
         expect(await widgets.fetchWidgetsForRoute('/')).toEqual([]);
+    });
+
+    /**
+     * Guards against one visitor's data being served to the next: a
+     * per-visitor fetcher must run on every request even while the route's
+     * shared result is cached.
+     */
+    it('runs a per-visitor fetcher on every request with that request\'s visitor', async () => {
+        const { widgets } = buildWidgetsService();
+        widgets.registerZone({ id: 'main-after', label: 'm', description: 'm', host: 'core' }, 'core');
+        const fetcher = vi.fn(async (_route: string, _params: Record<string, string>, _placement?: unknown, visitor?: { headers: Record<string, unknown> }) => ({
+            country: visitor?.headers['cf-ipcountry'] ?? null
+        }));
+        await widgets.registerWidget({
+            id: 'p:personal',
+            label: 'Personal',
+            description: 'Personal',
+            defaultZoneId: 'main-after',
+            defaultRoutes: ['/'],
+            defaultDataFetcher: fetcher,
+            perVisitor: true
+        }, 'p');
+
+        const first = await widgets.fetchWidgetsForRoute('/', {}, 'en', { headers: { 'cf-ipcountry': 'IR' } });
+        const second = await widgets.fetchWidgetsForRoute('/', {}, 'en', { headers: { 'cf-ipcountry': 'DE' } });
+
+        expect(fetcher).toHaveBeenCalledTimes(2);
+        expect(first[0].data).toEqual({ country: 'IR' });
+        expect(second[0].data).toEqual({ country: 'DE' });
+    });
+
+    it('refuses a type that is both per-visitor and embeddable', () => {
+        const { widgets } = buildWidgetsService();
+        expect(() => widgets.registerType({
+            id: 'p:both',
+            label: 'Both',
+            description: 'Both',
+            defaultDataFetcher: async () => ({}),
+            perVisitor: true,
+            embeddable: true
+        }, 'p')).toThrow(/per-visitor and embeddable/);
+    });
+
+    it('makes a per-visitor type non-embeddable by default', () => {
+        const { widgets } = buildWidgetsService();
+        widgets.registerType({
+            id: 'p:personal-default',
+            label: 'Personal',
+            description: 'Personal',
+            defaultDataFetcher: async () => ({}),
+            perVisitor: true
+        }, 'p');
+
+        const record = widgets.listTypes().groups.flatMap(g => g.types).find(t => t.id === 'p:personal-default');
+        expect(record?.embeddable).toBe(false);
     });
 });
 

@@ -162,6 +162,9 @@ export type { LanguageDirection, ILanguage, ILocalizedRoute, ITranslationKey, IT
 export { DEFAULT_LANGUAGE, MAX_TRANSLATION_SUGGESTION_KEYS, MAX_LANGUAGE_PROMPT_LENGTH, MAX_LANGUAGE_NAME_LENGTH, LANGUAGE_CODE_PATTERN, matchRoutePattern, isValidRoutePattern, localizePath, localizeHref, isOnSitePath, canNavigateInPage, findPublishedLanguages, resolveLocalizedPath, interpolateTranslation } from './localization/index.js';
 export type { IConsentPublicConfig, IConsentSettings, IConsentChoice, IConsentState, IConsentService, IConsentDailyCount, IConsentPageviewStats } from './consent/index.js';
 export { CONSENT_COOKIE_NAME, CONSENT_COOKIE_MAX_AGE_SECONDS, CONSENT_REGION_COUNTRIES, GOOGLE_ADS_ID_PATTERN, GOOGLE_ADS_CONVERSION_LABEL_PATTERN, isConsentRequiredCountry, parseConsentCookie, serializeConsentCookie, resolveConsentState } from './consent/index.js';
+export { REGION_HEADER, REGION_CODE_PATTERN, normalizeCountryCode, normalizeRegionCode } from './geo/index.js';
+export type { ISanctionsPublicConfig, ISanctionsSettings, ISanctionsState, ISanctionsService, SanctionsReason } from './sanctions/index.js';
+export { DEFAULT_SANCTIONED_COUNTRIES, DEFAULT_SANCTIONED_REGIONS, SANCTIONS_LOG_LIMITS, resolveSanctionsState } from './sanctions/index.js';
 export type { IAiTool, IAiToolInputSchema, IAiConversationMessage, IAiProvider, IAiStreamChunk, IAiQueryRecord, AiQueryMode, AiQueryOutcome, IAiQueryOptions, IAiQueryResult, AiStopReason, IModelInfo, ISavedPrompt, ISavedPromptTrigger, ISavedPromptTriggerBase, ISavedPromptCronTrigger, ISavedPromptHookTrigger, ISavedPromptProposal, SavedPromptProposalStatus, IPromptVariableProposal, PromptVariableProposalStatus, IAiTranscriptSegment, IAiThinkingSegment, IAiTextSegment, IAiToolUseSegment, IAiToolResultSegment } from './ai-tools/index.js';
 export { AI_TOOL_NAME_PATTERN } from './ai-tools/index.js';
 export { UNTRUSTED_CONTENT_NOTICE, UNTRUSTED_CONTENT_SYSTEM_CLAUSE, wrapUntrustedToolResult } from './ai-tools/index.js';
@@ -409,6 +412,7 @@ export { zoneAcceptsRouteFilter, SITE_ZONE_ROUTE_FILTER_REASON } from './widget-
 export type {
     IWidgetType,
     IWidgetPlacementContext,
+    IWidgetVisitor,
     WidgetDataFetcher,
     IWidgetTypeSnapshot,
     IWidgetTypeSnapshotRecord,

@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { IClickHouseService, ISystemLogService } from '@/types';
 import type { Request } from 'express';
+import { REGION_HEADER } from '@/types';
 import { TrafficService, buildTrafficEvent, parseAsn, ASN_HEADER, type ITrafficEvent } from '../services/traffic.service.js';
 
 /**
@@ -92,7 +93,8 @@ const sampleEvent: ITrafficEvent = {
     channel: 'referral',
     asn: null,
     source_app: null,
-    bot_rule: null
+    bot_rule: null,
+    cf_region: null
 };
 
 describe('TrafficService', () => {
@@ -167,6 +169,18 @@ describe('TrafficService', () => {
             await Promise.resolve();
 
             expect(ch.inserts[0].rows[0]).not.toHaveProperty('bot_rule');
+        });
+
+        it('leaves cf_region out of the insert when unknown, so it works before migration 026', async () => {
+            const ch = createMockClickHouse();
+            TrafficService.setDependencies(ch, createMockLogger());
+
+            TrafficService.getInstance().recordEvent(sampleEvent);
+            TrafficService.getInstance().recordEvent({ ...sampleEvent, cf_region: 'US-TX' });
+            await Promise.resolve();
+
+            expect(ch.inserts[0].rows[0]).not.toHaveProperty('cf_region');
+            expect((ch.inserts[1].rows[0] as Record<string, unknown>).cf_region).toBe('US-TX');
         });
 
         it('includes bot_rule in the insert when a rule matched', async () => {
@@ -258,6 +272,29 @@ describe('TrafficService', () => {
                 'cf-ray': '8f1a2b3c4d5e6f70-SIN'
             }));
             expect(event.asn).toBeNull();
+        });
+
+        it('stores the full region code from the region header, prefixed with the attested country', () => {
+            const event = buildTrafficEvent('page', sampleEvent.candidate_uid, requestWith({
+                'cf-ray': '8f1a2b3c4d5e6f70-KBP',
+                'cf-ipcountry': 'UA',
+                [REGION_HEADER]: '43'
+            }));
+            expect(event.cf_region).toBe('UA-43');
+        });
+
+        it('ignores the region header without CF-Ray or a known country', () => {
+            const direct = buildTrafficEvent('page', sampleEvent.candidate_uid, requestWith({
+                'cf-ipcountry': 'UA',
+                [REGION_HEADER]: '43'
+            }));
+            const unplaced = buildTrafficEvent('page', sampleEvent.candidate_uid, requestWith({
+                'cf-ray': '8f1a2b3c4d5e6f70-KBP',
+                'cf-ipcountry': 'XX',
+                [REGION_HEADER]: '43'
+            }));
+            expect(direct.cf_region).toBeNull();
+            expect(unplaced.cf_region).toBeNull();
         });
 
         it('accepts only a positive 32-bit decimal integer', () => {

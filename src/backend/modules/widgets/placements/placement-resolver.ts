@@ -8,6 +8,12 @@
  * Failed widgets are dropped silently with an error log, and results
  * are sorted by zone then order.
  *
+ * Resolution runs in two steps so the route cache can hold the part
+ * that is the same for every visitor. `prepareRoute` runs the
+ * placement query and every shared fetcher; its result is cached.
+ * `completeRoute` runs the per-visitor fetchers for one request and
+ * assembles the widget tree, and is never cached.
+ *
  * @module backend/modules/widgets/placements/placement-resolver
  */
 
@@ -16,16 +22,36 @@ import type {
     ISystemLogService,
     IWidgetData,
     IWidgetPlacement,
-    IWidgetTypeRegistry
+    IWidgetTypeRegistry,
+    IWidgetVisitor
 } from '@/types';
 import { DEFAULT_LANGUAGE } from '@/types';
 import { runWidgetFetcher } from './run-widget-fetcher.js';
 
+/** A placement whose shared fetcher succeeded, paired with its data. */
+export interface IResolvedPlacement {
+    placement: IWidgetPlacement;
+    widget: IWidgetData;
+}
+
+/**
+ * The part of a route's resolution that is the same for every visitor.
+ * Cached per route by `WidgetRouteCache`.
+ */
+export interface IPreparedRoute {
+    /** Placements of shared types whose fetchers returned data. */
+    resolved: IResolvedPlacement[];
+    /** Placements of per-visitor types, fetched again on every request. */
+    perVisitor: IWidgetPlacement[];
+    /** Placements the route query matched, for the debug log. */
+    placementCount: number;
+}
+
 /**
  * Pure resolver. No singleton — `WidgetsModule.init()` constructs one
  * with the bootstrap-owned widget-type registry plus the
- * module-owned placement service, and the compat-shim widget service
- * delegates to it.
+ * module-owned placement service, and the widgets service delegates to
+ * it.
  */
 export class PlacementResolver {
     constructor(
@@ -38,20 +64,9 @@ export class PlacementResolver {
      * Resolve every widget that should render at the given route,
      * with their SSR data already fetched.
      *
-     * Placements are joined to widget types in-memory, fetched in
-     * parallel with a 5-second timeout per fetch, JSON-serialisability
-     * is verified via a round-trip, failed fetches are dropped with an
-     * error log, and results are sorted by `(zoneId asc, order asc)`.
-     * Placements whose `typeId` is not currently registered (e.g. plugin
-     * disabled) are silently skipped.
-     *
-     * Single-level grouping: a placement with a `parentId` is a child of
-     * a `core:layout-group` container. After the flat fetch this method
-     * assembles a two-level tree — each child is nested under its
-     * container's `IWidgetData.children` (sorted by the child's `order`)
-     * and only top-level items are returned. A child whose container did
-     * not resolve (disabled, route-filtered out, or failed) is dropped
-     * as an orphan, mirroring the silent-skip of an unregistered type.
+     * Runs `prepareRoute` and `completeRoute` back to back. Callers that
+     * cache the prepared step, such as `WidgetsService`, call the two
+     * separately.
      *
      * @param route - Request path resolved by the host.
      * @param params - Route params extracted by the host (e.g.
@@ -59,45 +74,159 @@ export class PlacementResolver {
      *   type's data fetcher.
      * @param language - Language of the page, forwarded to each fetcher as
      *   `placement.language`. Defaults to English.
+     * @param visitor - The request rendered for, given to per-visitor
+     *   fetchers only.
      * @returns Top-level widget data ready for the frontend, in render
      *   order, with container children nested.
      */
     async resolveForRoute(
         route: string,
         params: Record<string, string> = {},
-        language: string = DEFAULT_LANGUAGE
+        language: string = DEFAULT_LANGUAGE,
+        visitor?: IWidgetVisitor
     ): Promise<IWidgetData[]> {
+        const prepared = await this.prepareRoute(route, params, language);
+        return this.completeRoute(prepared, route, params, language, visitor);
+    }
+
+    /**
+     * Run the part of a route's resolution that does not depend on the
+     * visitor: the placement query and every shared type's fetcher.
+     *
+     * Placements are joined to widget types in-memory and fetched in
+     * parallel with a 5-second timeout per fetch; failed fetches are
+     * dropped with an error log. Placements whose `typeId` is not
+     * currently registered (e.g. plugin disabled) are silently skipped.
+     * Per-visitor placements are set aside unfetched.
+     *
+     * @param route - Request path resolved by the host.
+     * @param params - Route params forwarded to each fetcher.
+     * @param language - Page language forwarded to each fetcher.
+     * @returns The shared results and the per-visitor placements still to fetch.
+     */
+    async prepareRoute(
+        route: string,
+        params: Record<string, string> = {},
+        language: string = DEFAULT_LANGUAGE
+    ): Promise<IPreparedRoute> {
         const placements = await this.placementService.findByRoute(route);
-        if (placements.length === 0) return [];
 
         // A child whose container is not in the route result is an orphan
-        // the tree assembly below would drop anyway. Children are stored
-        // with `routes: []` (forced by WidgetsService), so a route-scoped
+        // the tree assembly would drop anyway. Children are stored with
+        // `routes: []` (forced by WidgetsService), so a route-scoped
         // container that is filtered out for this path still returns its
         // children here. Skip those before fetching so an unrelated page
         // never runs a hidden grouped widget's (possibly expensive or
         // route-sensitive) data fetcher only to discard the result.
         // Parents that ARE present but fail to resolve are still handled
-        // by the post-fetch orphan check below.
+        // by the orphan check in `assemble`.
         const presentIds = new Set(placements.map(p => p.id));
         const fetchable = placements.filter(p => !p.parentId || presentIds.has(p.parentId));
 
-        // Fetch every placement in parallel, pairing each successful
-        // result with its source placement so the tree assembly below
-        // can read `parentId` (which `IWidgetData` does not carry).
-        const fetched = await Promise.all(
-            fetchable.map(async p => {
-                const widget = await this.fetchOne(p, route, params, language);
-                return widget ? { placement: p, widget } : null;
-            })
-        );
-        const resolved = fetched.filter(
-            (r): r is { placement: IWidgetPlacement; widget: IWidgetData } => r !== null
+        const shared: IWidgetPlacement[] = [];
+        const perVisitor: IWidgetPlacement[] = [];
+        for (const placement of fetchable) {
+            const type = this.widgetTypeRegistry.get(placement.typeId);
+            if (!type) {
+                // Common case: plugin disabled or type unregistered. The
+                // row re-joins when the type registers again.
+                continue;
+            }
+            if (type.perVisitor) {
+                perVisitor.push(placement);
+            } else {
+                shared.push(placement);
+            }
+        }
+
+        const resolved = await this.fetchAll(shared, route, params, language);
+        return { resolved, perVisitor, placementCount: placements.length };
+    }
+
+    /**
+     * Finish a prepared route for one request: run the per-visitor
+     * fetchers with the visitor, then assemble the widget tree.
+     *
+     * Single-level grouping: a placement with a `parentId` is a child of
+     * a `core:layout-group` container. Each child is nested under its
+     * container's `IWidgetData.children` (sorted by the child's `order`)
+     * and only top-level items are returned. A child whose container did
+     * not resolve (disabled, route-filtered out, or failed) is dropped
+     * as an orphan, mirroring the silent-skip of an unregistered type.
+     *
+     * @param prepared - The cached result of `prepareRoute`. Its widgets
+     *   are modified, so pass a copy when the value is shared.
+     * @param route - Request path, forwarded to per-visitor fetchers.
+     * @param params - Route params, forwarded to per-visitor fetchers.
+     * @param language - Page language, forwarded to per-visitor fetchers.
+     * @param visitor - The request rendered for, or undefined when there
+     *   is none, in which case per-visitor fetchers render for an unknown
+     *   visitor.
+     * @returns Top-level widget data in render order, children nested.
+     */
+    async completeRoute(
+        prepared: IPreparedRoute,
+        route: string,
+        params: Record<string, string> = {},
+        language: string = DEFAULT_LANGUAGE,
+        visitor?: IWidgetVisitor
+    ): Promise<IWidgetData[]> {
+        const visitorResolved = await this.fetchAll(prepared.perVisitor, route, params, language, visitor);
+        const resolved = [...prepared.resolved, ...visitorResolved];
+        const { topLevel, orphanCount } = this.assemble(resolved);
+
+        this.logger.debug(
+            {
+                route,
+                placementCount: prepared.placementCount,
+                successCount: resolved.length,
+                perVisitorCount: prepared.perVisitor.length,
+                topLevelCount: topLevel.length,
+                orphanCount,
+                failedCount: prepared.placementCount - resolved.length
+            },
+            'Resolved widgets for route'
         );
 
-        // A child only renders when its container also resolved. Index
-        // by placement id so orphan children (parent disabled / filtered
-        // / failed) can be detected and dropped.
+        return topLevel;
+    }
+
+    /**
+     * Fetch a list of placements in parallel, keeping the ones that
+     * returned data.
+     *
+     * @param placements - Placements whose types are registered.
+     * @param route - Request path.
+     * @param params - Route params for the fetchers.
+     * @param language - Page language for the fetchers.
+     * @param visitor - Passed on only to per-visitor types.
+     * @returns Each successful placement paired with its widget data.
+     */
+    private async fetchAll(
+        placements: IWidgetPlacement[],
+        route: string,
+        params: Record<string, string>,
+        language: string,
+        visitor?: IWidgetVisitor
+    ): Promise<IResolvedPlacement[]> {
+        const fetched = await Promise.all(
+            placements.map(async placement => {
+                const widget = await this.fetchOne(placement, route, params, language, visitor);
+                return widget ? { placement, widget } : null;
+            })
+        );
+        return fetched.filter((entry): entry is IResolvedPlacement => entry !== null);
+    }
+
+    /**
+     * Build the two-level widget tree from resolved placements and order
+     * it for rendering.
+     *
+     * @param resolved - Every placement that returned data for this request.
+     * @returns The top-level widgets with children attached, and how many
+     *   children were dropped because their container did not resolve.
+     */
+    private assemble(resolved: IResolvedPlacement[]): { topLevel: IWidgetData[]; orphanCount: number } {
         const resolvedIds = new Set(resolved.map(r => r.placement.id));
         const childrenByParent = new Map<string, IWidgetData[]>();
         const topLevel: IWidgetData[] = [];
@@ -122,7 +251,7 @@ export class PlacementResolver {
         }
 
         // Attach each container's children in their own `order`, then
-        // order the top-level items by `(zone, order)` as before.
+        // order the top-level items by `(zone, order)`.
         for (const { placement, widget } of resolved) {
             if (placement.parentId) continue;
             const children = childrenByParent.get(placement.id);
@@ -136,19 +265,7 @@ export class PlacementResolver {
             return a.order - b.order;
         });
 
-        this.logger.debug(
-            {
-                route,
-                placementCount: placements.length,
-                successCount: resolved.length,
-                topLevelCount: topLevel.length,
-                orphanCount,
-                failedCount: placements.length - resolved.length
-            },
-            'Resolved widgets for route'
-        );
-
-        return topLevel;
+        return { topLevel, orphanCount };
     }
 
     /**
@@ -161,19 +278,20 @@ export class PlacementResolver {
      * @param route - Request path.
      * @param params - Route params for the fetcher.
      * @param language - Page language for the fetcher.
+     * @param visitor - Passed on only when the type is per-visitor.
      * @returns The widget data, or null when the placement is skipped.
      */
     private async fetchOne(
         placement: IWidgetPlacement,
         route: string,
         params: Record<string, string>,
-        language: string
+        language: string,
+        visitor?: IWidgetVisitor
     ): Promise<IWidgetData | null> {
         const type = this.widgetTypeRegistry.get(placement.typeId);
         if (!type) {
-            // Common case: plugin disabled or type unregistered.
-            // Skip silently — the placement row will be re-joined
-            // when the type re-registers on the next enable.
+            // The type was disposed between preparing and completing the
+            // route; skip it as an unregistered type.
             return null;
         }
 
@@ -185,10 +303,15 @@ export class PlacementResolver {
             instanceConfig: placement.instanceConfig ?? {},
             language
         };
-        const data = await runWidgetFetcher(type, route, params, placementContext, this.logger, {
-            placementId: placement.id,
-            pluginId: placement.pluginId
-        });
+        const data = await runWidgetFetcher(
+            type,
+            route,
+            params,
+            placementContext,
+            this.logger,
+            { placementId: placement.id, pluginId: placement.pluginId },
+            visitor
+        );
         if (data === null) return null;
 
         // Resolve owning plugin id from the registry — the authoritative

@@ -40,7 +40,7 @@ import { createPlacementsAdminRouter } from './api/placements.routes.js';
 import { WidgetTypesController } from './api/widget-types.controller.js';
 import { createWidgetTypesAdminRouter } from './api/widget-types.routes.js';
 import { PlacementService } from './placements/placement.service.js';
-import { PlacementResolver } from './placements/placement-resolver.js';
+import { PlacementResolver, type IPreparedRoute } from './placements/placement-resolver.js';
 import { WidgetRouteCache } from './placements/WidgetRouteCache.js';
 import { ZoneRegistry } from './zones/zone-registry.js';
 import { ZoneLayoutService } from './zones/zone-layout.service.js';
@@ -142,7 +142,7 @@ export class WidgetsModule implements IModule<IWidgetsModuleDependencies> {
     private widgetTypeRegistry!: WidgetTypeRegistry;
     private placementService!: PlacementService;
     private placementResolver!: PlacementResolver;
-    private routeCache!: WidgetRouteCache;
+    private routeCache!: WidgetRouteCache<IPreparedRoute>;
     private widgetsService!: WidgetsService;
     private zonesController!: ZonesController;
     private placementsController!: PlacementsController;
@@ -244,7 +244,7 @@ export class WidgetsModule implements IModule<IWidgetsModuleDependencies> {
         // render resolves its route's widgets, so a burst of page requests
         // would otherwise repeat the placement query and every data fetcher.
         // WidgetsService clears it on every write.
-        this.routeCache = new WidgetRouteCache();
+        this.routeCache = new WidgetRouteCache<IPreparedRoute>();
 
         // One schema check for every path that hands a fetcher settings from
         // outside the code: placements saved by an operator, and widgets an

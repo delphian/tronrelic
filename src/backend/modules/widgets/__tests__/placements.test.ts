@@ -481,12 +481,17 @@ describe('PlacementResolver', () => {
     let placementService: IPlacementService;
     let resolver: PlacementResolver;
 
-    const buildType = (id: string, fetcher: IWidgetType['defaultDataFetcher']): IWidgetType => ({
+    /**
+     * Build a registered widget type for a test, shared unless the test asks
+     * for a per-visitor one.
+     */
+    const buildType = (id: string, fetcher: IWidgetType['defaultDataFetcher'], perVisitor = false): IWidgetType => ({
         id,
         label: id,
         description: '',
         defaultDataFetcher: fetcher,
-        embeddable: true
+        embeddable: !perVisitor,
+        perVisitor
     });
 
     const buildPlacement = (overrides: Partial<IWidgetPlacement> = {}): IWidgetPlacement => ({
@@ -617,6 +622,56 @@ describe('PlacementResolver', () => {
             { foo: 'bar' },
             { id: 'p-cfg', instanceConfig: { maxPosts: 3, theme: 'compact' }, language: 'zh' }
         );
+    });
+
+    /**
+     * Guards the route-cache invariant: a shared fetcher's result is served
+     * to every visitor, so it must never be handed one.
+     */
+    it('gives the visitor to per-visitor fetchers only', async () => {
+        const shared = vi.fn(async () => ({ shared: true }));
+        const personal = vi.fn(async () => ({ personal: true }));
+        (typeRegistry as any).__types.set('plugin:shared', buildType('plugin:shared', shared));
+        (typeRegistry as any).__types.set('plugin:personal', buildType('plugin:personal', personal, true));
+        (placementService.findByRoute as ReturnType<typeof vi.fn>).mockResolvedValue([
+            buildPlacement({ id: 'p-shared', typeId: 'plugin:shared', order: 1 }),
+            buildPlacement({ id: 'p-personal', typeId: 'plugin:personal', order: 2 })
+        ]);
+        const visitor = { headers: { 'cf-ipcountry': 'IR' }, ip: '203.0.113.9' };
+
+        const result = await resolver.resolveForRoute('/', {}, 'en', visitor);
+
+        expect(result.map(w => w.placementId)).toEqual(['p-shared', 'p-personal']);
+        expect(shared.mock.calls[0]).toHaveLength(3);
+        expect(personal).toHaveBeenCalledWith('/', {}, expect.objectContaining({ id: 'p-personal' }), visitor);
+    });
+
+    it('prepares a route without running per-visitor fetchers', async () => {
+        const personal = vi.fn(async () => ({ personal: true }));
+        (typeRegistry as any).__types.set('plugin:personal', buildType('plugin:personal', personal, true));
+        (placementService.findByRoute as ReturnType<typeof vi.fn>).mockResolvedValue([
+            buildPlacement({ id: 'p-personal', typeId: 'plugin:personal' })
+        ]);
+
+        const prepared = await resolver.prepareRoute('/', {});
+
+        expect(personal).not.toHaveBeenCalled();
+        expect(prepared.resolved).toEqual([]);
+        expect(prepared.perVisitor.map(p => p.id)).toEqual(['p-personal']);
+    });
+
+    it('nests a per-visitor child under a shared layout group', async () => {
+        (typeRegistry as any).__types.set('core:layout-group', buildType('core:layout-group', async () => ({})));
+        (typeRegistry as any).__types.set('plugin:personal', buildType('plugin:personal', async () => ({ ok: 1 }), true));
+        (placementService.findByRoute as ReturnType<typeof vi.fn>).mockResolvedValue([
+            buildPlacement({ id: 'group', typeId: 'core:layout-group' }),
+            buildPlacement({ id: 'child', typeId: 'plugin:personal', parentId: 'group' })
+        ]);
+
+        const result = await resolver.resolveForRoute('/', {});
+
+        expect(result).toHaveLength(1);
+        expect(result[0].children?.map(c => c.placementId)).toEqual(['child']);
     });
 
     it('substitutes an empty instanceConfig object when the placement carries none', async () => {

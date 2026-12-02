@@ -13,9 +13,10 @@
  *   fetcher that must still mount its component wraps an empty value, as the
  *   block ticker's `{ block: null }` does.
  * - Any failure is logged and skips the widget; nothing is thrown.
+ * - Only a per-visitor type's fetcher receives the visitor.
  */
 
-import type { ISystemLogService, IWidgetPlacementContext, IWidgetType } from '@/types';
+import type { ISystemLogService, IWidgetPlacementContext, IWidgetType, IWidgetVisitor } from '@/types';
 
 /** Per-fetch time limit, in milliseconds. */
 export const WIDGET_FETCH_TIMEOUT_MS = 5000;
@@ -30,6 +31,8 @@ export const WIDGET_FETCH_TIMEOUT_MS = 5000;
  * @param placement - Settings, id, and language, passed to the fetcher.
  * @param logger - Records a failed, timed-out, or non-serializable fetch.
  * @param logContext - Fields that identify the widget in the log entry.
+ * @param visitor - The request being rendered for. Passed on only when the
+ *   type is per-visitor, so a shared fetcher can never come to depend on it.
  * @returns The JSON-safe data, or null when the widget should not render.
  */
 export async function runWidgetFetcher(
@@ -38,7 +41,8 @@ export async function runWidgetFetcher(
     params: Record<string, string>,
     placement: IWidgetPlacementContext,
     logger: ISystemLogService,
-    logContext: Record<string, unknown>
+    logContext: Record<string, unknown>,
+    visitor?: IWidgetVisitor
 ): Promise<unknown> {
     let timerId: NodeJS.Timeout | undefined;
     let result: unknown = null;
@@ -46,7 +50,10 @@ export async function runWidgetFetcher(
         const timeoutPromise = new Promise<never>((_, reject) => {
             timerId = setTimeout(() => reject(new Error('Widget fetch timeout')), WIDGET_FETCH_TIMEOUT_MS);
         });
-        const raw = await Promise.race([type.defaultDataFetcher(route, params, placement), timeoutPromise]);
+        const pending = type.perVisitor
+            ? type.defaultDataFetcher(route, params, placement, visitor)
+            : type.defaultDataFetcher(route, params, placement);
+        const raw = await Promise.race([pending, timeoutPromise]);
         try {
             result = JSON.parse(JSON.stringify(raw));
         } catch (error) {

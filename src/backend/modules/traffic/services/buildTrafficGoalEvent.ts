@@ -116,6 +116,7 @@ export function buildTrafficGoalEvent(
         bot_class: event.bot_class,
         bot_rule: event.bot_rule,
         country: event.country,
+        cf_region: event.cf_region,
         device: event.device,
         asn: event.asn,
         ip_hash: identified ? event.ip_hash : null,
