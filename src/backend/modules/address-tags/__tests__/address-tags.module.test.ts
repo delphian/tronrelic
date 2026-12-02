@@ -96,12 +96,14 @@ describe('AddressTagsModule', () => {
         );
     });
 
-    it('run() puts requireAdmin in front of every admin route and requireLogin in front of every read', async () => {
+    it('run() puts requireAdmin in front of every admin route and leaves the reads public', async () => {
         // The mutating routes, including the tag-wide delete, rely on the
         // mount-time guard rather than checking the caller themselves, so the
         // guard has to sit in the middleware chain ahead of the router. A
         // route added to the admin router inherits it; a router mounted
-        // without it would be open to any caller.
+        // without it would be open to any caller. The reads are public on
+        // purpose, so an anonymous visitor sees a sanctions or freeze warning
+        // before sending funds; a login gate added back would hide it.
         const module = new AddressTagsModule();
         const deps = createDeps();
         await module.init(deps);
@@ -114,7 +116,7 @@ describe('AddressTagsModule', () => {
         expect(adminMount.indexOf(requireAdmin)).toBeGreaterThan(0);
         expect(adminMount.indexOf(requireAdmin)).toBeLessThan(adminMount.length - 1);
         expect(adminMount).not.toContain(requireLogin);
-        expect(userMount.indexOf(requireLogin)).toBeGreaterThan(0);
+        expect(userMount).not.toContain(requireLogin);
         expect(userMount).not.toContain(requireAdmin);
     });
 

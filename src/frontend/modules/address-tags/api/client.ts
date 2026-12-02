@@ -1,16 +1,16 @@
 /**
  * @fileoverview API client for the address-tags module.
  *
- * Thin fetch wrappers over the module's two HTTP surfaces: the read-only user
- * routes (`/api/address-tags/*`, `requireLogin`) and the mutation routes
+ * Thin fetch wrappers over the module's two HTTP surfaces: the public read
+ * routes (`/api/address-tags/*`) and the mutation routes
  * (`/api/admin/system/address-tags/*`, `requireAdmin`). Same-origin calls carry
- * the Better Auth session cookie automatically, which those gates consult — no
- * token plumbing here. Every function throws on a non-2xx response so callers
+ * the Better Auth session cookie automatically, which the admin gate consults —
+ * no token plumbing here. Every function throws on a non-2xx response so callers
  * surface the failure in the UI.
  *
- * The split matters to callers: any logged-in visitor may *read* an address's
- * tags, but only an admin may change them, so a UI offering an edit affordance
- * gates it on admin group membership rather than on login.
+ * The split matters to callers: any visitor, signed in or not, may *read* an
+ * address's tags, but only an admin may change them, so a UI offering an edit
+ * affordance gates it on admin group membership.
  */
 
 import type { IAddressTagDeleteByTagResult, IAddressTagPair, IAddressTagRename, IAddressTagSummary } from '@/types';
@@ -71,9 +71,8 @@ async function parse<T>(response: Response, what: string): Promise<T> {
  * Read every tag assigned to the given addresses.
  *
  * Batched by design: the caller passes as many addresses as it needs rendered,
- * so a table of a hundred chips costs one request instead of a hundred. Reads
- * are gated on `requireLogin`, so an anonymous visitor gets a 401 here — treat
- * tags as an absent enhancement in that case rather than an error to surface.
+ * so a table of a hundred chips costs one request instead of a hundred. The
+ * read is public, so it works for anonymous visitors too.
  *
  * @param addresses - Base58 addresses to look up; a single address is a
  *        one-element array.
@@ -109,9 +108,9 @@ export async function searchTags(query?: { search?: string; limit?: number; skip
  *
  * Matches the term against both address text and tag text and returns whole
  * addresses with their full tag lists, so the dropdown can show an address
- * alongside the tags that explain why it surfaced. Reads are `requireLogin`, so
- * an anonymous visitor gets a 401 — callers should treat suggestions as an
- * absent enhancement in that case, never as an error to surface.
+ * alongside the tags that explain why it surfaced. The read is public, so
+ * anonymous visitors get suggestions too. Callers should still treat a failed
+ * lookup as an absent enhancement, never as an error to surface.
  *
  * @param search - The partial address or tag text the user has typed.
  * @param limit - Maximum number of addresses to offer.

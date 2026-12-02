@@ -1,7 +1,7 @@
 /**
  * @fileoverview Router factories for the address-tags HTTP surfaces.
  *
- * Guards (rate limiting, `requireLogin` / `requireAdmin`) are applied at mount
+ * Guards (rate limiting, `requireAdmin`) are applied at mount
  * time by the module, mirroring the valuation/account-history convention, so
  * these factories only declare route shape.
  */
@@ -12,8 +12,8 @@ import type { AddressTagsAdminController } from './address-tags-admin.controller
 import type { AddressTagsSourcesController } from './address-tags-sources.controller.js';
 
 /**
- * Build the read-only router mounted at `/api/address-tags` for registered
- * users.
+ * Build the read-only router mounted at `/api/address-tags`, which anyone may
+ * call, signed in or not, within the per-IP rate limit.
  *
  * @param controller - The read controller backing each route.
  * @returns The configured router.

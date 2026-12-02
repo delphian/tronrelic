@@ -6,14 +6,14 @@
  * surfaces (UI, AI tools, sinks, plugins) read through one authority via the
  * service registry (`'address-tags'`), with no runtime toggle. All business
  * logic lives in `AddressTagService`; the routes here are envelope-thin.
- * Reads are gated to registered users (`requireLogin`), mutations to the
- * admin group (`requireAdmin`).
+ * Reads are public and rate limited per IP, so an anonymous visitor sees an
+ * address's sanctions or freeze warning before sending funds to it;
+ * mutations are gated to the admin group (`requireAdmin`).
  */
 
 import type { Express, Router } from 'express';
 import type { IDatabaseService, IMenuService, IModule, IModuleMetadata, ISchedulerService, IServiceRegistry, ServiceWatchDisposer } from '@/types';
 import { logger } from '../../lib/logger.js';
-import { requireLogin } from '../../api/middleware/require-login.js';
 import { requireAdmin } from '../../api/middleware/admin-auth.js';
 import { createAdminRateLimiter, createRateLimiter } from '../../api/middleware/rate-limit.js';
 import { MAIN_SYSTEM_CONTAINER_ID } from '../menu/index.js';
@@ -201,10 +201,12 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
 
         const userController = new AddressTagsUserController(this.service, this.logger);
         const userRouter: Router = createAddressTagsUserRouter(userController);
+        // No login gate: tags are public. A visitor about to send funds needs
+        // the sanctions and freeze warnings whether or not they have an
+        // account. The per-IP rate limit is the only guard on these reads.
         this.app.use(
             '/api/address-tags',
             createRateLimiter({ windowSeconds: 60, maxRequests: 120, keyPrefix: 'address-tags-user' }),
-            requireLogin,
             userRouter
         );
 

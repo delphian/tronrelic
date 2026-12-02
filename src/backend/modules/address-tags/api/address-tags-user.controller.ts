@@ -1,11 +1,12 @@
 /**
- * @fileoverview Read-only HTTP layer for address tags, gated to registered
- * users.
+ * @fileoverview Read-only HTTP layer for address tags, open to every visitor.
  *
  * Thin wrapper by design: parses array inputs off the query string, delegates
  * to the service (the single business-logic authority), and maps validation
- * errors to 400s. The `requireLogin` gate is applied at mount time by the
- * module, so handlers only see authenticated requests.
+ * errors to 400s. The reads are public, so a visitor without an account sees
+ * an address's sanctions or freeze warning before sending funds to it; the
+ * per-IP rate limit applied at mount time is the only guard, so handlers must
+ * never assume a session.
  */
 
 import type { Request, Response } from 'express';
@@ -87,9 +88,8 @@ export class AddressTagsUserController {
      *
      * Returns whole addresses with their full tag lists, so one keystroke
      * populates a dropdown that can show both the address and why it matched.
-     * Gated to registered users like every other read here, which is what lets
-     * the selector degrade to a plain validated input for anonymous visitors
-     * rather than exposing the tag vocabulary publicly.
+     * Public like every other read here, so anonymous visitors get the same
+     * suggestions as signed-in ones.
      *
      * A term shorter than `MIN_SUGGEST_QUERY_LENGTH` returns an empty list
      * without touching storage, so no caller can turn the typeahead into an
