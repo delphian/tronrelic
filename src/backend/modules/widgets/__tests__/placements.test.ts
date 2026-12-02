@@ -646,6 +646,42 @@ describe('PlacementResolver', () => {
         expect(personal).toHaveBeenCalledWith('/', {}, expect.objectContaining({ id: 'p-personal' }), visitor);
     });
 
+    /**
+     * Guards the request budget: the frontend abandons the whole widget
+     * request after 6 seconds, so the per-visitor step may only use what the
+     * shared step left of 5. Giving each step its own 5 seconds let a 4s
+     * shared fetch and a 3s per-visitor fetch blank every widget on the page.
+     */
+    it('limits per-visitor fetchers to what the shared step left of the budget', async () => {
+        const shared = () => new Promise(resolve => setTimeout(() => resolve({ shared: true }), 4000));
+        const personal = () => new Promise(resolve => setTimeout(() => resolve({ personal: true }), 3000));
+        (typeRegistry as any).__types.set('plugin:shared', buildType('plugin:shared', shared));
+        (typeRegistry as any).__types.set('plugin:personal', buildType('plugin:personal', personal, true));
+        (placementService.findByRoute as ReturnType<typeof vi.fn>).mockResolvedValue([
+            buildPlacement({ id: 'p-shared', typeId: 'plugin:shared', order: 1 }),
+            buildPlacement({ id: 'p-personal', typeId: 'plugin:personal', order: 2 })
+        ]);
+
+        vi.useFakeTimers();
+        let settled = false;
+        const pending = resolver.resolveForRoute('/', {}).then(result => {
+            settled = true;
+            return result;
+        });
+        await vi.advanceTimersByTimeAsync(5100);
+        const finishedInBudget = settled;
+        await vi.runAllTimersAsync();
+        const result = await pending;
+        vi.useRealTimers();
+
+        expect(finishedInBudget).toBe(true);
+        expect(result.map(w => w.placementId)).toEqual(['p-shared']);
+        expect(logger.error).toHaveBeenCalledWith(
+            expect.objectContaining({ typeId: 'plugin:personal', error: 'Widget fetch timeout' }),
+            'Widget data fetch failed'
+        );
+    });
+
     it('prepares a route without running per-visitor fetchers', async () => {
         const personal = vi.fn(async () => ({ personal: true }));
         (typeRegistry as any).__types.set('plugin:personal', buildType('plugin:personal', personal, true));

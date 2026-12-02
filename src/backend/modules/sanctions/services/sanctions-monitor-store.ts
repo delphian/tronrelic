@@ -19,7 +19,8 @@ const KEY_PREFIX = 'sanctions:monitor:';
 /**
  * Most markers held in memory during a Redis outage. Expired entries are
  * swept before this is reached; past it, the oldest entry is dropped, which
- * can only cause one extra warning, never a lost one.
+ * can only cause one extra warning, never a lost one. Counters are held
+ * separately, so only markers are ever dropped.
  */
 const MAX_MEMORY_ENTRIES = 10_000;
 
@@ -69,6 +70,9 @@ interface IMemoryEntry {
  */
 export class SanctionsMonitorStore implements ISanctionsMonitorStore {
     private readonly memory = new Map<string, IMemoryEntry>();
+
+    /** Counters, kept out of `memory` so eviction can never reset the hourly ceiling. */
+    private readonly counters = new Map<string, IMemoryEntry>();
 
     /**
      * @param redis - Shared Redis client, or null to keep everything in memory, as tests do.
@@ -131,16 +135,29 @@ export class SanctionsMonitorStore implements ISanctionsMonitorStore {
     /**
      * Memory version of `increment`, used when Redis is absent or failing.
      *
+     * Counters are held outside the bounded marker map. The hourly warning
+     * ceiling is measured against a counter, so evicting a live one restarts
+     * it at one and lets another hour's worth of warnings through, whereas
+     * dropping a marker costs only one extra warning. This map holds one key
+     * per clock hour and drops expired keys on every call, so it stays small
+     * without a size limit of its own.
+     *
      * @param key - The counter.
      * @param ttlSeconds - Lifetime set when the counter is created.
      * @returns The count after this call.
      */
     private incrementInMemory(key: string, ttlSeconds: number): number {
-        const live = this.liveEntry(key);
+        const now = this.now();
+        for (const [candidate, value] of this.counters) {
+            if (value.expiresAt <= now) {
+                this.counters.delete(candidate);
+            }
+        }
+        const live = this.counters.get(key);
         const entry = live
             ? { value: live.value + 1, expiresAt: live.expiresAt }
-            : { value: 1, expiresAt: this.now() + ttlSeconds * 1000 };
-        this.store(key, entry);
+            : { value: 1, expiresAt: now + ttlSeconds * 1000 };
+        this.counters.set(key, entry);
         return entry.value;
     }
 
@@ -154,7 +171,7 @@ export class SanctionsMonitorStore implements ISanctionsMonitorStore {
      * Save an entry, sweeping expired ones first when the map is full, then
      * dropping the oldest if it is still full.
      *
-     * @param key - The marker or counter.
+     * @param key - The marker.
      * @param entry - Its value and expiry.
      */
     private store(key: string, entry: IMemoryEntry): void {

@@ -172,9 +172,12 @@ export function SettingsTab() {
     const { windowMinutes: windowRange, maxPerHour: maxRange } = SANCTIONS_LOG_LIMITS;
     const logWindow = parseWholeNumber(logWindowText, windowRange);
     const logMax = parseWholeNumber(logMaxText, maxRange);
-    const logWindowError = logWindow === null ? `A whole number from ${windowRange.min} to ${windowRange.max}.` : undefined;
-    const logMaxError = logMax === null ? `A whole number from ${maxRange.min} to ${maxRange.max}.` : undefined;
-    const formInvalid = countriesError !== undefined || regionsError !== undefined || logWindow === null || logMax === null;
+    // The two number fields are disabled while logging is off, so an
+    // unusable value in one of them must not block Save. `handleSave` omits a
+    // null number from the patch and the backend keeps the value it has stored.
+    const logWindowError = logEnabled && logWindow === null ? `A whole number from ${windowRange.min} to ${windowRange.max}.` : undefined;
+    const logMaxError = logEnabled && logMax === null ? `A whole number from ${maxRange.min} to ${maxRange.max}.` : undefined;
+    const formInvalid = countriesError !== undefined || regionsError !== undefined || logWindowError !== undefined || logMaxError !== undefined;
 
     /** The settings as the form holds them, for the tester and the save. */
     const formConfig = useMemo<ISanctionsPublicConfig>(() => ({
@@ -197,8 +200,9 @@ export function SettingsTab() {
     /**
      * Save the switches, both lists, and the logging fields together, then
      * check this request again, because the decision shown there follows the
-     * saved settings. Only called while the form is valid, so both numbers
-     * are present.
+     * saved settings. While logging is off a number field is not validated, so
+     * it may be null here; omitting it from the patch leaves the stored value
+     * in place.
      */
     const handleSave = useCallback(async () => {
         setSaving(true);

@@ -112,6 +112,20 @@ describe('SanctionsRequestMonitor', () => {
 });
 
 describe('SanctionsMonitorStore', () => {
+    /**
+     * Guards the hourly ceiling during a Redis outage: the memory fallback
+     * evicts its oldest markers once full, and the hour counter must not be
+     * among them, or the count restarts and another hour of warnings is let through.
+     */
+    it('keeps the hourly counter when the memory fallback evicts markers', async () => {
+        const store = new SanctionsMonitorStore(null, { warn: vi.fn() } as any);
+        expect(await store.increment('hour:1', 3600)).toBe(1);
+        for (let index = 0; index < 10_050; index += 1) {
+            await store.claim(`seen:IR:${index}`, 3600);
+        }
+        expect(await store.increment('hour:1', 3600)).toBe(2);
+    });
+
     it('claims through Redis with SET NX and an expiry', async () => {
         const redis: ISanctionsMonitorRedis = {
             set: vi.fn(async () => 'OK' as const),
