@@ -75,6 +75,22 @@ describe('SanctionsService', () => {
         expect(await service.getLogSettings()).toEqual({ logRestrictedRequests: false, logWindowMinutes: 15, logMaxPerHour: 5 });
     });
 
+    /**
+     * Guards the main switch: a save writing the whole document carried the
+     * values it read back to the database, so an overlapping logging save
+     * could switch screening off again.
+     */
+    it('writes only the submitted fields, so a logging save cannot undo a concurrent switch save', async () => {
+        const { service } = createService();
+        await Promise.all([
+            service.updateSettings({ enabled: true }, 'admin-1'),
+            service.updateSettings({ logWindowMinutes: 15 }, 'admin-2')
+        ]);
+        const settings = await service.getSettings();
+        expect(settings.enabled).toBe(true);
+        expect(settings.logWindowMinutes).toBe(15);
+    });
+
     it('refuses a logging window or ceiling that is fractional, out of range, or not a number', async () => {
         const { service } = createService();
         await expect(service.updateSettings({ logWindowMinutes: 0 }, 'a')).rejects.toBeInstanceOf(SanctionsValidationError);

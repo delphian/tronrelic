@@ -14,6 +14,13 @@
  * `completeRoute` runs the per-visitor fetchers for one request and
  * assembles the widget tree, and is never cached.
  *
+ * The two steps share one 5-second budget per request. The per-visitor
+ * fetchers run after the shared ones, and the frontend gives up on the
+ * whole request after 6 seconds, so giving each step its own 5 seconds
+ * would let one slow fetcher in each step cost the page every widget.
+ * `completeRoute` therefore takes a deadline and limits each per-visitor
+ * fetch to the time left before it.
+ *
  * @module backend/modules/widgets/placements/placement-resolver
  */
 
@@ -26,7 +33,7 @@ import type {
     IWidgetVisitor
 } from '@/types';
 import { DEFAULT_LANGUAGE } from '@/types';
-import { runWidgetFetcher } from './run-widget-fetcher.js';
+import { runWidgetFetcher, WIDGET_FETCH_TIMEOUT_MS } from './run-widget-fetcher.js';
 
 /** A placement whose shared fetcher succeeded, paired with its data. */
 export interface IResolvedPlacement {
@@ -85,8 +92,9 @@ export class PlacementResolver {
         language: string = DEFAULT_LANGUAGE,
         visitor?: IWidgetVisitor
     ): Promise<IWidgetData[]> {
+        const deadline = Date.now() + WIDGET_FETCH_TIMEOUT_MS;
         const prepared = await this.prepareRoute(route, params, language);
-        return this.completeRoute(prepared, route, params, language, visitor);
+        return this.completeRoute(prepared, route, params, language, visitor, deadline);
     }
 
     /**
@@ -162,6 +170,11 @@ export class PlacementResolver {
      * @param visitor - The request rendered for, or undefined when there
      *   is none, in which case per-visitor fetchers render for an unknown
      *   visitor.
+     * @param deadline - Epoch milliseconds by which the request's widgets
+     *   must be resolved, set before the shared step started. Each
+     *   per-visitor fetch gets only the time left before it, so a slow
+     *   shared step costs the per-visitor widgets rather than the whole
+     *   bundle. Omitted, each fetch gets the full per-fetch limit.
      * @returns Top-level widget data in render order, children nested.
      */
     async completeRoute(
@@ -169,9 +182,11 @@ export class PlacementResolver {
         route: string,
         params: Record<string, string> = {},
         language: string = DEFAULT_LANGUAGE,
-        visitor?: IWidgetVisitor
+        visitor?: IWidgetVisitor,
+        deadline?: number
     ): Promise<IWidgetData[]> {
-        const visitorResolved = await this.fetchAll(prepared.perVisitor, route, params, language, visitor);
+        const timeoutMs = deadline === undefined ? WIDGET_FETCH_TIMEOUT_MS : deadline - Date.now();
+        const visitorResolved = await this.fetchAll(prepared.perVisitor, route, params, language, visitor, timeoutMs);
         const resolved = [...prepared.resolved, ...visitorResolved];
         const { topLevel, orphanCount } = this.assemble(resolved);
 
@@ -200,6 +215,7 @@ export class PlacementResolver {
      * @param params - Route params for the fetchers.
      * @param language - Page language for the fetchers.
      * @param visitor - Passed on only to per-visitor types.
+     * @param timeoutMs - The time limit for each fetch in the list.
      * @returns Each successful placement paired with its widget data.
      */
     private async fetchAll(
@@ -207,11 +223,12 @@ export class PlacementResolver {
         route: string,
         params: Record<string, string>,
         language: string,
-        visitor?: IWidgetVisitor
+        visitor?: IWidgetVisitor,
+        timeoutMs: number = WIDGET_FETCH_TIMEOUT_MS
     ): Promise<IResolvedPlacement[]> {
         const fetched = await Promise.all(
             placements.map(async placement => {
-                const widget = await this.fetchOne(placement, route, params, language, visitor);
+                const widget = await this.fetchOne(placement, route, params, language, visitor, timeoutMs);
                 return widget ? { placement, widget } : null;
             })
         );
@@ -279,6 +296,7 @@ export class PlacementResolver {
      * @param params - Route params for the fetcher.
      * @param language - Page language for the fetcher.
      * @param visitor - Passed on only when the type is per-visitor.
+     * @param timeoutMs - The time limit for this fetch.
      * @returns The widget data, or null when the placement is skipped.
      */
     private async fetchOne(
@@ -286,7 +304,8 @@ export class PlacementResolver {
         route: string,
         params: Record<string, string>,
         language: string,
-        visitor?: IWidgetVisitor
+        visitor: IWidgetVisitor | undefined,
+        timeoutMs: number
     ): Promise<IWidgetData | null> {
         const type = this.widgetTypeRegistry.get(placement.typeId);
         if (!type) {
@@ -310,7 +329,8 @@ export class PlacementResolver {
             placementContext,
             this.logger,
             { placementId: placement.id, pluginId: placement.pluginId },
-            visitor
+            visitor,
+            timeoutMs
         );
         if (data === null) return null;
 

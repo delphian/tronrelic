@@ -244,6 +244,11 @@ export class SanctionsService implements ISanctionsService {
      * Change the main switch, the unknown-location rule, either list, or the
      * logging settings.
      *
+     * Only the fields the request submitted are written. Writing the whole
+     * document would carry the values read a moment earlier back to the
+     * database, so a save of the logging window that overlapped a save of the
+     * main switch would switch screening off again.
+     *
      * Every save is logged as a warning naming the actor and the codes added
      * and removed. Those entries are the record of who changed the list and
      * when, which is what an operator needs to show that the control was
@@ -256,42 +261,48 @@ export class SanctionsService implements ISanctionsService {
      */
     public async updateSettings(patch: ISanctionsSettingsPatch, actor: string): Promise<ISanctionsSettings> {
         const current = await this.getSettings();
-        const next: ISanctionsSettingsDocument = {
-            key: 'settings',
-            enabled: current.enabled,
-            restrictUnknownLocation: current.restrictUnknownLocation,
-            countries: current.countries,
-            regions: current.regions,
-            logRestrictedRequests: current.logRestrictedRequests,
-            logWindowMinutes: current.logWindowMinutes,
-            logMaxPerHour: current.logMaxPerHour,
-            updatedAt: new Date(),
-            updatedBy: actor
-        };
+        const changes: Partial<typeof DEFAULT_SETTINGS> = {};
 
         if (patch.enabled !== undefined) {
-            next.enabled = this.requireBoolean(patch.enabled, 'enabled flag');
+            changes.enabled = this.requireBoolean(patch.enabled, 'enabled flag');
         }
         if (patch.restrictUnknownLocation !== undefined) {
-            next.restrictUnknownLocation = this.requireBoolean(patch.restrictUnknownLocation, 'unknown-location flag');
+            changes.restrictUnknownLocation = this.requireBoolean(patch.restrictUnknownLocation, 'unknown-location flag');
         }
         if (patch.countries !== undefined) {
-            next.countries = this.normalizeList(patch.countries, 'country', code => normalizeCountryCode(code) === code, 'two letters, such as IR');
+            changes.countries = this.normalizeList(patch.countries, 'country', code => normalizeCountryCode(code) === code, 'two letters, such as IR');
         }
         if (patch.regions !== undefined) {
-            next.regions = this.normalizeList(patch.regions, 'region', code => REGION_CODE_PATTERN.test(code), 'a country code, a hyphen, and the region, such as UA-43');
+            changes.regions = this.normalizeList(patch.regions, 'region', code => REGION_CODE_PATTERN.test(code), 'a country code, a hyphen, and the region, such as UA-43');
         }
         if (patch.logRestrictedRequests !== undefined) {
-            next.logRestrictedRequests = this.requireBoolean(patch.logRestrictedRequests, 'logging flag');
+            changes.logRestrictedRequests = this.requireBoolean(patch.logRestrictedRequests, 'logging flag');
         }
         if (patch.logWindowMinutes !== undefined) {
-            next.logWindowMinutes = this.requireWholeNumber(patch.logWindowMinutes, 'quiet window in minutes', SANCTIONS_LOG_LIMITS.windowMinutes);
+            changes.logWindowMinutes = this.requireWholeNumber(patch.logWindowMinutes, 'quiet window in minutes', SANCTIONS_LOG_LIMITS.windowMinutes);
         }
         if (patch.logMaxPerHour !== undefined) {
-            next.logMaxPerHour = this.requireWholeNumber(patch.logMaxPerHour, 'warnings per hour', SANCTIONS_LOG_LIMITS.maxPerHour);
+            changes.logMaxPerHour = this.requireWholeNumber(patch.logMaxPerHour, 'warnings per hour', SANCTIONS_LOG_LIMITS.maxPerHour);
         }
 
-        await this.collection().updateOne({ key: 'settings' }, { $set: next }, { upsert: true });
+        const next: ISanctionsSettings = { ...current, ...changes };
+
+        // The defaults seed the fields this save left out, but only when no
+        // document exists yet. Mongo refuses an update naming one field in
+        // both operators, so the seed drops whatever `$set` already carries.
+        const seed: Partial<typeof DEFAULT_SETTINGS> = { ...DEFAULT_SETTINGS };
+        for (const field of Object.keys(changes) as (keyof typeof DEFAULT_SETTINGS)[]) {
+            delete seed[field];
+        }
+
+        await this.collection().updateOne(
+            { key: 'settings' },
+            {
+                $set: { ...changes, updatedAt: new Date(), updatedBy: actor },
+                $setOnInsert: { ...seed, key: 'settings' }
+            },
+            { upsert: true }
+        );
         this.invalidate();
 
         this.logger.warn({

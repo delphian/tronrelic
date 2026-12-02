@@ -51,6 +51,7 @@ import type {
 import { DEFAULT_LANGUAGE, zoneAcceptsRouteFilter } from '@/types';
 import type { IPreparedRoute, PlacementResolver } from './placements/placement-resolver.js';
 import type { WidgetRouteCache } from './placements/WidgetRouteCache.js';
+import { WIDGET_FETCH_TIMEOUT_MS } from './placements/run-widget-fetcher.js';
 import type { EmbedResolver } from './embeds/embed-resolver.js';
 import { ZoneLayoutService } from './zones/zone-layout.service.js';
 import { defineZone } from './zones/define-zone.js';
@@ -219,14 +220,17 @@ export class WidgetsService implements IWidgetsService {
         // for a few seconds per route and language. Writes below clear the
         // cache, so only live fetcher data can be that stale, never placement
         // changes. Per-visitor fetchers run after the cache on every call, so
-        // one visitor's data is never served to another.
+        // one visitor's data is never served to another. Both steps share
+        // one per-fetch budget, measured from here, because the frontend
+        // abandons the whole request soon after it.
+        const deadline = Date.now() + WIDGET_FETCH_TIMEOUT_MS;
         const prepared = await this.routeCache.get(
             route,
             params,
             () => this.resolver.prepareRoute(route, params, language),
             language
         );
-        return this.resolver.completeRoute(prepared, route, params, language, visitor);
+        return this.resolver.completeRoute(prepared, route, params, language, visitor, deadline);
     }
 
     /**
