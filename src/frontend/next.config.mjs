@@ -237,6 +237,16 @@ const nextConfig = {
     experimental: {
         externalDir: true,
         webpackBuildWorker: true,
+        // Production builds write the page's CSS into a `<style>` tag in the
+        // HTML instead of linking separate stylesheet files. Next splits CSS
+        // into one file per route segment and module group, and the browser
+        // cannot paint until every linked file has arrived, so on a slow mobile
+        // connection each extra file adds a round trip before first paint.
+        // The cost is that the CSS travels inside every full HTML response and
+        // is not cached as a file; client-side navigation is unaffected. The
+        // site CSP already allows inline styles (`style-src 'unsafe-inline'`
+        // in lib/buildContentSecurityPolicy.ts), which this depends on.
+        inlineCss: true,
     },
     // The built-in image optimizer is switched off deliberately. It previously
     // ran with `remotePatterns: [{ protocol: 'https', hostname: '**' }]`, which
