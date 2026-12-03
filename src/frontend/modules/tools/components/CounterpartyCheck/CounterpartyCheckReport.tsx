@@ -74,8 +74,10 @@ function SignalDetail({ signal }: ISignalDetailProps) {
                         <span className={styles.detail_note}>
                             {contact.warnings.map(w => w.label).join('; ')}
                             {' · '}
-                            {contact.valueTransfers > 0
-                                ? t('tools.counterpartyCheck.detail.contactValue', '{received} received, {sent} sent', { received: contact.received, sent: contact.sent })
+                            {/* Value counts, not all transfers, so the line
+                                matches the grade, which ignores dust. */}
+                            {contact.valueSent + contact.valueReceived > 0
+                                ? t('tools.counterpartyCheck.detail.contactPayments', 'payments of 1 TRX or 1 USDT or more: {received} received, {sent} sent', { received: contact.valueReceived, sent: contact.valueSent })
                                 : t('tools.counterpartyCheck.detail.contactDust', 'worthless transfers only')}
                         </span>
                     </li>
@@ -103,11 +105,14 @@ function SignalDetail({ signal }: ISignalDetailProps) {
                 {signal.detail.matches.map(match => (
                     <li key={match.contact} className={styles.detail_item}>
                         <span className={styles.detail_note}>
-                            {match.role === 'imitator'
-                                ? t('tools.counterpartyCheck.detail.realAddress', 'Real address used by the same contact:')
-                                : t('tools.counterpartyCheck.detail.imitator', 'Lookalike sent to the same contact:')}
+                            {match.role === 'imitator' && t('tools.counterpartyCheck.detail.realAddress', 'Real address used by the same contact:')}
+                            {match.role === 'imitated' && t('tools.counterpartyCheck.detail.imitator', 'Lookalike sent to the same contact:')}
+                            {match.role === 'unproven' && t('tools.counterpartyCheck.detail.unproven', 'Lookalike the same contact also dealt with:')}
                         </span>
-                        {match.lookalikes.map(lookalike => <TronAddress key={lookalike} address={lookalike} />)}
+                        {/* For an imitator, only the lookalikes that moved real
+                            money are evidence of the address being copied. */}
+                        {(match.role === 'imitator' ? match.valueLookalikes : match.lookalikes)
+                            .map(lookalike => <TronAddress key={lookalike} address={lookalike} />)}
                         <span className={styles.detail_note}>{t('tools.counterpartyCheck.detail.sharedContact', 'Contact:')}</span>
                         <TronAddress address={match.contact} />
                     </li>

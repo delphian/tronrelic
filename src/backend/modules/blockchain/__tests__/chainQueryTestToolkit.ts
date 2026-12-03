@@ -51,9 +51,10 @@ export interface IRecordedRead {
  * USDT a $1 close on the day before NOW.
  *
  * @param onQuery - The test's answer to its own queries.
+ * @param coverageRows - Replaces the complete-window answer, so a test can describe a window with no stored blocks.
  * @returns The toolkit and the list of reads it recorded.
  */
-export function buildToolkit(onQuery: QueryHandler): { toolkit: IChainQueryToolkit; reads: IRecordedRead[] } {
+export function buildToolkit(onQuery: QueryHandler, coverageRows?: unknown[]): { toolkit: IChainQueryToolkit; reads: IRecordedRead[] } {
     const reads: IRecordedRead[] = [];
     const reader: IClickHouseReader = {
         accountId: 'ai-agent',
@@ -61,7 +62,7 @@ export function buildToolkit(onQuery: QueryHandler): { toolkit: IChainQueryToolk
             reads.push({ sql, params: params ?? {}, quotaKey: options?.quotaKey });
             let rows: unknown[];
             if (sql.includes('tron.block FINAL') && sql.includes('min(block_number)')) {
-                rows = [{
+                rows = coverageRows ?? [{
                     first_block: '1000',
                     last_block: '29799',
                     present: '28800',

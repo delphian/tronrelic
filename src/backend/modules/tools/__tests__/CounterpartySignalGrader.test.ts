@@ -157,20 +157,27 @@ describe('CounterpartySignalGrader', () => {
         const tags = { [FLAGGED]: ['ofac:sdn'] };
 
         it('stops when the address received value from a flagged address', () => {
-            const read = contactsRead([{ address: FLAGGED, sent: 0, received: 3, valueTransfers: 3 }]);
+            const read = contactsRead([{ address: FLAGGED, sent: 0, received: 3, valueSent: 0, valueReceived: 3 }]);
 
             expect(grader.directExposure(read, tags).level).toBe('stop');
         });
 
         it('asks for a check when the address only sent value to a flagged address', () => {
-            const read = contactsRead([{ address: FLAGGED, sent: 2, received: 0, valueTransfers: 2 }]);
+            const read = contactsRead([{ address: FLAGGED, sent: 2, received: 0, valueSent: 2, valueReceived: 0 }]);
+
+            expect(grader.directExposure(read, tags).level).toBe('check');
+        });
+
+        /** A value payment out plus a dust reply once graded `stop`, claiming money was received. */
+        it('asks for a check, not a stop, when value went out and only dust came back', () => {
+            const read = contactsRead([{ address: FLAGGED, sent: 2, received: 1, valueSent: 2, valueReceived: 0 }]);
 
             expect(grader.directExposure(read, tags).level).toBe('check');
         });
 
         /** Flagged addresses send worthless transfers to thousands of strangers, who did nothing. */
         it('lists but does not escalate contact that never carried value', () => {
-            const read = contactsRead([{ address: FLAGGED, sent: 0, received: 5, valueTransfers: 0 }]);
+            const read = contactsRead([{ address: FLAGGED, sent: 0, received: 5, valueSent: 0, valueReceived: 0 }]);
             const signal = grader.directExposure(read, tags);
 
             expect(signal.level).toBe('clear');
@@ -182,7 +189,7 @@ describe('CounterpartySignalGrader', () => {
         });
 
         it('is not checked when the tags could not be read, rather than clear', () => {
-            const read = contactsRead([{ address: FLAGGED, sent: 0, received: 3, valueTransfers: 3 }]);
+            const read = contactsRead([{ address: FLAGGED, sent: 0, received: 3, valueSent: 0, valueReceived: 3 }]);
 
             expect(grader.directExposure(read, null).notCheckedReason).toBe('unavailable');
         });
@@ -210,16 +217,29 @@ describe('CounterpartySignalGrader', () => {
 
     describe('impersonation', () => {
         it('stops when the address imitates a contact\'s real counterparty and never moved value with that contact', () => {
-            const contacts = contactsRead([{ address: 'TVictim', sent: 0, received: 1, valueTransfers: 0 }]);
-            const signal = grader.impersonation(contacts, { status: 'ok', data: [{ contact: 'TVictim', lookalikes: ['TReal'] }] });
+            const contacts = contactsRead([{ address: 'TVictim', sent: 0, received: 1, valueSent: 0, valueReceived: 0 }]);
+            const signal = grader.impersonation(contacts, { status: 'ok', data: [{ contact: 'TVictim', lookalikes: ['TReal'], valueLookalikes: ['TReal'] }] });
 
             expect(signal.level).toBe('stop');
             expect(signal.detail).toEqual(expect.objectContaining({ matches: [expect.objectContaining({ role: 'imitator' })] }));
         });
 
+        /**
+         * Spam on both sides once graded `stop`, which named a genuine wallet
+         * the imitator whenever its real business was in a token other than
+         * TRX or USDT.
+         */
+        it('asks for a check, not a stop, when neither side moved value with the contact', () => {
+            const contacts = contactsRead([{ address: 'TVictim', sent: 0, received: 1, valueSent: 0, valueReceived: 0 }]);
+            const signal = grader.impersonation(contacts, { status: 'ok', data: [{ contact: 'TVictim', lookalikes: ['TOther'], valueLookalikes: [] }] });
+
+            expect(signal.level).toBe('check');
+            expect(signal.detail).toEqual(expect.objectContaining({ matches: [expect.objectContaining({ role: 'unproven' })] }));
+        });
+
         it('clears when the address is the one being imitated', () => {
-            const contacts = contactsRead([{ address: 'TPartner', sent: 4, received: 2, valueTransfers: 6 }]);
-            const signal = grader.impersonation(contacts, { status: 'ok', data: [{ contact: 'TPartner', lookalikes: ['TFake'] }] });
+            const contacts = contactsRead([{ address: 'TPartner', sent: 4, received: 2, valueSent: 4, valueReceived: 2 }]);
+            const signal = grader.impersonation(contacts, { status: 'ok', data: [{ contact: 'TPartner', lookalikes: ['TFake'], valueLookalikes: [] }] });
 
             expect(signal.level).toBe('clear');
             expect(signal.detail).toEqual(expect.objectContaining({ matches: [expect.objectContaining({ role: 'imitated' })] }));

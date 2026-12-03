@@ -40,6 +40,7 @@ import type {
 import { formatClickHouseDateTime64Utc } from '../../../lib/formatClickHouseDateTime64Utc.js';
 import { CHAIN_DATA_DATABASE, CHAIN_DATA_RETENTION_DAYS, TRANSFER_TABLE } from '../chain-data/buildChainDataSchema.js';
 import { logger } from '../logger.js';
+import type { IChainCoverage } from './ChainCoverageReader.js';
 import { parseWindow, type IChainWindow, type IWindowRules } from './chainQueryInput.js';
 import { runChainQueryTool } from './chainQueryResponse.js';
 import { createChainQueryToolkit, type IChainQueryToolkit } from './ChainQueryToolkit.js';
@@ -96,14 +97,16 @@ interface IContactRow {
     counterparty: string;
     sent: string | number;
     received: string | number;
-    value_transfers: string | number;
+    value_sent: string | number;
+    value_received: string | number;
     total: string | number;
 }
 
-/** One row of the lookalikes query. */
+/** One row of the lookalikes query: one contact and one lookalike it traded with. */
 interface ILookalikeRow {
     contact: string;
-    lookalikes: string[];
+    lookalike: string;
+    value_transfers: string | number;
 }
 
 /**
@@ -114,7 +117,15 @@ interface ILookalikeRow {
  * failure the visitor cannot act on is logged, because it means this code
  * sent arguments the query refused.
  *
- * @param response - The envelope.
+ * A successful envelope whose window holds no stored block is reported as a
+ * failed read. Every chain signal grades the absence of a finding as `clear`,
+ * so an empty answer over history ClickHouse never stored would tell the
+ * visitor an address is clean when nothing was looked at. The test is
+ * deliberately "no blocks at all" rather than "every block": the window is
+ * the whole retention, and one ingest gap anywhere in it would otherwise
+ * switch every chain signal off.
+ *
+ * @param response - The envelope, which carries the coverage of its window.
  * @param pick - Copies the read's own data out of a successful envelope.
  * @returns The data, or the reason the read failed.
  */
@@ -122,7 +133,11 @@ function toChainRead<T>(response: unknown, pick: (payload: Record<string, unknow
     const payload = (response ?? {}) as Record<string, unknown>;
     let read: CounterpartyChainRead<T>;
     if (payload.success === true) {
-        read = { status: 'ok', data: pick(payload) };
+        // A missing coverage field fails closed for the same reason.
+        const coverage = payload.coverage as IChainCoverage | undefined;
+        read = coverage === undefined || coverage.presentBlocks === 0
+            ? { status: 'error', reason: 'incomplete-history' }
+            : { status: 'ok', data: pick(payload) };
     } else {
         const reason = toChainReadErrorReason(payload.errorKind, payload.errorReason);
         if (reason === 'failed') {
@@ -131,6 +146,38 @@ function toChainRead<T>(response: unknown, pick: (payload: Record<string, unknow
         read = { status: 'error', reason };
     }
     return read;
+}
+
+/**
+ * Group the lookalikes query's pair rows into one match per contact.
+ *
+ * The query returns one row per contact and lookalike, ordered with the
+ * lookalikes that moved value first, so keeping the first few per contact
+ * never drops the evidence the grader decides the role from.
+ *
+ * @param rows - The query's rows, ordered by contact, then value transfers descending.
+ * @returns One match per contact, with both lists sorted for a stable display.
+ */
+function groupLookalikeRows(rows: readonly ILookalikeRow[]): ICounterpartyLookalikeMatch[] {
+    const byContact = new Map<string, ICounterpartyLookalikeMatch>();
+    for (const row of rows) {
+        let match = byContact.get(row.contact);
+        if (!match) {
+            match = { contact: row.contact, lookalikes: [], valueLookalikes: [] };
+            byContact.set(row.contact, match);
+        }
+        if (match.lookalikes.length < LOOKALIKES_PER_CONTACT) {
+            match.lookalikes.push(row.lookalike);
+            if (Number(row.value_transfers) > 0) {
+                match.valueLookalikes.push(row.lookalike);
+            }
+        }
+    }
+    return [...byContact.values()].map(match => ({
+        contact: match.contact,
+        lookalikes: [...match.lookalikes].sort(),
+        valueLookalikes: [...match.valueLookalikes].sort()
+    }));
 }
 
 /**
@@ -181,6 +228,12 @@ export class CounterpartyChainReader implements ICounterpartyChainReader {
             );
             // A hop stopped by a read limit still answers success with the graph
             // so far and a stoppedReason, so completeness is read from that field.
+            // The trace's own branch cap is deliberately not read as incomplete.
+            // Each node carries branchesAvailable, which exceeds FLOW_BRANCHES
+            // for nearly any active address, so treating it as incomplete would
+            // make this signal not-checked on almost every check and lose the
+            // hits the largest branches do find. The visitor-facing wording says
+            // the trace follows the largest flows instead.
             return toChainRead(response, (payload) => ({
                 complete: payload.stoppedReason === undefined,
                 nodes: ((payload.nodes ?? []) as Array<{ address: string; hop: number }>)
@@ -219,7 +272,8 @@ export class CounterpartyChainReader implements ICounterpartyChainReader {
      * The poisoning pattern is two addresses with the same first and last four
      * characters trading with the same wallet. Whether the checked address is
      * the imitator or the imitated one is decided by the caller, from which of
-     * the two moved real value with that contact.
+     * the two moved real value with that contact, so each match also lists
+     * which lookalikes moved value with the contact.
      *
      * @param query - The address and quota key.
      * @param contacts - The contacts to search, busiest first; only the first 200 are used.
@@ -294,8 +348,10 @@ export class CounterpartyChainReader implements ICounterpartyChainReader {
     counterparty,
     countIf(direction = 'out') AS sent,
     countIf(direction = 'in') AS received,
-    countIf((asset_type = 'trx' AND amount >= {threshold:UInt64})
-        OR (asset_type = 'trc20' AND token = {usdt:String} AND amount >= {threshold:UInt64})) AS value_transfers,
+    countIf(direction = 'out' AND amount >= {threshold:UInt64}
+        AND (asset_type = 'trx' OR (asset_type = 'trc20' AND token = {usdt:String}))) AS value_sent,
+    countIf(direction = 'in' AND amount >= {threshold:UInt64}
+        AND (asset_type = 'trx' OR (asset_type = 'trc20' AND token = {usdt:String}))) AS value_received,
     count() OVER () AS total
 FROM ${CHAIN_DATA_DATABASE}.${TRANSFER_TABLE} FINAL
 WHERE address = {address:String}
@@ -314,7 +370,10 @@ LIMIT {limit:UInt32}`,
                     limit: CONTACT_LIMIT
                 }
             );
-            return { rows };
+            // Coverage last: a contacts query ClickHouse refuses as too large
+            // is retried over a shorter window, and reading coverage first
+            // would spend a read on a window the retry abandons.
+            return { rows, coverage: await this.toolkit.coverage.read(session, window) };
         });
         return toChainRead(response, (payload): ICounterpartyContactsRead => {
             const rows = (payload.rows ?? []) as IContactRow[];
@@ -323,7 +382,8 @@ LIMIT {limit:UInt32}`,
                     address: row.counterparty,
                     sent: Number(row.sent),
                     received: Number(row.received),
-                    valueTransfers: Number(row.value_transfers)
+                    valueSent: Number(row.value_sent),
+                    valueReceived: Number(row.value_received)
                 })),
                 total: Number(rows[0]?.total ?? 0),
                 windowDays: days
@@ -348,29 +408,30 @@ LIMIT {limit:UInt32}`,
             const rows = await session.query<ILookalikeRow>(
                 `SELECT
     address AS contact,
-    groupUniqArray(${LOOKALIKES_PER_CONTACT})(counterparty) AS lookalikes
+    counterparty AS lookalike,
+    countIf(amount >= {threshold:UInt64}
+        AND (asset_type = 'trx' OR (asset_type = 'trc20' AND token = {usdt:String}))) AS value_transfers
 FROM ${CHAIN_DATA_DATABASE}.${TRANSFER_TABLE} FINAL
 WHERE address IN {contacts:Array(String)}
   AND counterparty != {address:String}
   AND ${lookalikePatternSql('counterparty')} = {pattern:String}
   AND block_timestamp >= {from:DateTime64(3, 'UTC')}
   AND block_timestamp < {to:DateTime64(3, 'UTC')}
-GROUP BY address
-ORDER BY address`,
+GROUP BY address, counterparty
+ORDER BY address, value_transfers DESC, counterparty`,
                 {
                     contacts: [...contacts],
                     address: query.address,
                     pattern: lookalikePattern(query.address),
+                    usdt: USDT_CONTRACT,
+                    threshold: VALUE_THRESHOLD_RAW,
                     from: formatClickHouseDateTime64Utc(window.from),
                     to: formatClickHouseDateTime64Utc(window.to)
                 }
             );
-            return { rows };
+            return { rows, coverage: await this.toolkit.coverage.read(session, window) };
         });
-        return toChainRead(response, (payload) => ((payload.rows ?? []) as ILookalikeRow[]).map((row): ICounterpartyLookalikeMatch => ({
-            contact: row.contact,
-            lookalikes: [...row.lookalikes].sort()
-        })));
+        return toChainRead(response, (payload) => groupLookalikeRows((payload.rows ?? []) as ILookalikeRow[]));
     }
 
     /**

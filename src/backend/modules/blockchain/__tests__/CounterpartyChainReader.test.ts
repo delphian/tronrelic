@@ -6,8 +6,9 @@
  * retried over a week rather than reported as nothing found, a quota or busy
  * failure must not be retried, a fund trace cut short by a limit must say so,
  * and one asset's trace failing must fail the whole flow read rather than let
- * the other asset's result stand in for both. Every read must be charged to
- * the visitor's quota key.
+ * the other asset's result stand in for both. A read over a window with no
+ * stored blocks must fail rather than come back empty, since empty is graded
+ * clear. Every read must be charged to the visitor's quota key.
  */
 import { describe, it, expect } from 'vitest';
 import { CounterpartyChainReader } from '../chain-query/CounterpartyChainReader.js';
@@ -70,9 +71,9 @@ function traceHandler(edges: Record<string, Record<string, string>>): QueryHandl
 }
 
 describe('CounterpartyChainReader.contacts', () => {
-    it('returns one row per counterparty with both directions and the value count, charged to the visitor', async () => {
-        const { toolkit, reads } = buildToolkit((sql) => (sql.includes('value_transfers')
-            ? [{ counterparty: PEER, sent: '3', received: '1', value_transfers: '2', total: '2' }, { counterparty: OTHER, sent: '0', received: '4', value_transfers: '0', total: '2' }]
+    it('returns one row per counterparty with both directions and a value count per direction, charged to the visitor', async () => {
+        const { toolkit, reads } = buildToolkit((sql) => (sql.includes('value_received')
+            ? [{ counterparty: PEER, sent: '3', received: '1', value_sent: '2', value_received: '1', total: '2' }, { counterparty: OTHER, sent: '0', received: '4', value_sent: '0', value_received: '0', total: '2' }]
             : []));
 
         const read = await buildReader(toolkit).contacts(QUERY);
@@ -81,27 +82,27 @@ describe('CounterpartyChainReader.contacts', () => {
             status: 'ok',
             data: {
                 contacts: [
-                    { address: PEER, sent: 3, received: 1, valueTransfers: 2 },
-                    { address: OTHER, sent: 0, received: 4, valueTransfers: 0 }
+                    { address: PEER, sent: 3, received: 1, valueSent: 2, valueReceived: 1 },
+                    { address: OTHER, sent: 0, received: 4, valueSent: 0, valueReceived: 0 }
                 ],
                 total: 2,
                 windowDays: 21
             }
         });
         expect(reads.every(entry => entry.quotaKey === 'user-1')).toBe(true);
-        expect(reads.find(entry => entry.sql.includes('value_transfers'))?.params).toEqual(expect.objectContaining({ usdt: USDT, threshold: 1_000_000 }));
+        expect(reads.find(entry => entry.sql.includes('value_received'))?.params).toEqual(expect.objectContaining({ usdt: USDT, threshold: 1_000_000 }));
     });
 
     it('retries over the last week when the full history is too large', async () => {
         let calls = 0;
         const { toolkit, reads } = buildToolkit((sql) => {
             let rows: unknown[] = [];
-            if (sql.includes('value_transfers')) {
+            if (sql.includes('value_received')) {
                 calls += 1;
                 if (calls === 1) {
                     throw clickHouseError('158');
                 }
-                rows = [{ counterparty: PEER, sent: '1', received: '0', value_transfers: '1', total: '1' }];
+                rows = [{ counterparty: PEER, sent: '1', received: '0', value_sent: '1', value_received: '0', total: '1' }];
             }
             return rows;
         });
@@ -112,14 +113,14 @@ describe('CounterpartyChainReader.contacts', () => {
         if (read.status === 'ok') {
             expect(read.data.windowDays).toBe(7);
         }
-        const starts = reads.filter(entry => entry.sql.includes('value_transfers')).map(entry => String(entry.params.from));
+        const starts = reads.filter(entry => entry.sql.includes('value_received')).map(entry => String(entry.params.from));
         expect(starts).toHaveLength(2);
         expect(starts[1] > starts[0]).toBe(true);
     });
 
     it('does not retry a used-up quota, which a shorter read would not fix', async () => {
         const { toolkit, reads } = buildToolkit((sql) => {
-            if (sql.includes('value_transfers')) {
+            if (sql.includes('value_received')) {
                 throw clickHouseError('201');
             }
             return [];
@@ -128,24 +129,29 @@ describe('CounterpartyChainReader.contacts', () => {
         const read = await buildReader(toolkit).contacts(QUERY);
 
         expect(read).toEqual({ status: 'error', reason: 'quota' });
-        expect(reads.filter(entry => entry.sql.includes('value_transfers'))).toHaveLength(1);
+        expect(reads.filter(entry => entry.sql.includes('value_received'))).toHaveLength(1);
     });
 });
 
 describe('CounterpartyChainReader.lookalikes', () => {
-    it('searches the contacts for the checked address\'s pattern and sorts each match', async () => {
-        const { toolkit, reads } = buildToolkit((sql) => (sql.includes('groupUniqArray')
-            ? [{ contact: PEER, lookalikes: ['TXFBzzz2', 'TXFBaaa1'] }]
+    it('searches the contacts for the checked address\'s pattern and reports which lookalikes moved value', async () => {
+        const { toolkit, reads } = buildToolkit((sql) => (sql.includes('AS lookalike')
+            ? [
+                { contact: PEER, lookalike: 'TXFBaaa1', value_transfers: '3' },
+                { contact: PEER, lookalike: 'TXFBzzz2', value_transfers: '0' }
+            ]
             : []));
 
         const read = await buildReader(toolkit).lookalikes(QUERY, [PEER, OTHER]);
 
-        expect(read).toEqual({ status: 'ok', data: [{ contact: PEER, lookalikes: ['TXFBaaa1', 'TXFBzzz2'] }] });
-        const params = reads.find(entry => entry.sql.includes('groupUniqArray'))?.params;
+        expect(read).toEqual({ status: 'ok', data: [{ contact: PEER, lookalikes: ['TXFBaaa1', 'TXFBzzz2'], valueLookalikes: ['TXFBaaa1'] }] });
+        const params = reads.find(entry => entry.sql.includes('AS lookalike'))?.params;
         expect(params).toEqual(expect.objectContaining({
             contacts: [PEER, OTHER],
             address: WALLET,
-            pattern: `${WALLET.slice(0, 4)}${WALLET.slice(-4)}`
+            pattern: `${WALLET.slice(0, 4)}${WALLET.slice(-4)}`,
+            usdt: USDT,
+            threshold: 1_000_000
         }));
     });
 
@@ -196,6 +202,44 @@ describe('CounterpartyChainReader.flow', () => {
             expect(read.data.complete).toBe(false);
             expect(read.data.nodes).toEqual([{ address: PEER, hops: 1, asset: 'trx' }]);
         }
+    });
+
+    // Guards the decision that the trace's branch cap is sampling rather than
+    // an incomplete read: it applies to nearly every active address, so
+    // counting it would leave the flow signal never running.
+    it('reports a trace the branch cap sampled as complete', async () => {
+        const base = traceHandler({ trx: { [WALLET]: PEER }, trc20: {} });
+        const { toolkit } = buildToolkit((sql, params) => (base(sql, params) as Array<Record<string, unknown>>)
+            .map(row => ({ ...row, branches_available: '40' })));
+
+        const read = await buildReader(toolkit).flow(QUERY, 'forward');
+
+        expect(read.status).toBe('ok');
+        if (read.status === 'ok') {
+            expect(read.data.complete).toBe(true);
+        }
+    });
+});
+
+describe('CounterpartyChainReader coverage', () => {
+    // Guards the rule that absence of evidence is never graded clear. With no
+    // block stored for the window, each read used to answer success with an
+    // empty list, which the grader reads as `clear`.
+    it('reports every read as incomplete history when the window holds no stored blocks', async () => {
+        const { toolkit } = buildToolkit(() => [], []);
+        const reader = buildReader(toolkit);
+
+        const [contacts, flow, permissions, lookalikes] = await Promise.all([
+            reader.contacts(QUERY),
+            reader.flow(QUERY, 'forward'),
+            reader.permissionChanges(QUERY),
+            reader.lookalikes(QUERY, [PEER])
+        ]);
+
+        expect(contacts).toEqual({ status: 'error', reason: 'incomplete-history' });
+        expect(flow).toEqual({ status: 'error', reason: 'incomplete-history' });
+        expect(permissions).toEqual({ status: 'error', reason: 'incomplete-history' });
+        expect(lookalikes).toEqual({ status: 'error', reason: 'incomplete-history' });
     });
 });
 

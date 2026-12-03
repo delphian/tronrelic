@@ -1,8 +1,8 @@
 /**
  * @fileoverview One address the checked address traded with directly.
  *
- * The counts say which way funds moved and whether any transfer carried
- * real value, because a flagged address that sent dust to the checked one
+ * The counts say which way funds moved and which direction carried real
+ * value, because a flagged address that sent dust to the checked one
  * says nothing about it, while one that paid it does.
  */
 
@@ -16,6 +16,12 @@ export interface ICounterpartyContact {
     sent: number;
     /** Transfers the checked address received from this counterparty. */
     received: number;
-    /** Transfers either way of at least 1 TRX or 1 USDT. */
-    valueTransfers: number;
+    /**
+     * Transfers sent of at least 1 TRX or 1 USDT. Kept apart from the received
+     * count so a value payment out and a dust reply back cannot add up to
+     * "received value".
+     */
+    valueSent: number;
+    /** Transfers received of at least 1 TRX or 1 USDT. */
+    valueReceived: number;
 }

@@ -16,6 +16,13 @@ export interface ICounterpartyFlowRead {
      * False when a read limit stopped either trace before its last hop. The
      * nodes found so far are still real, but an empty result then does not
      * mean the funds never reached a flagged address.
+     *
+     * True does not mean every path was walked. The trace always follows only
+     * the largest branches out of each address and expands only the largest
+     * addresses at each hop, so a flagged address on a smaller branch is
+     * outside the search either way. Reading that sampling as incomplete
+     * would mark almost every active address not checked and throw away the
+     * hits the trace does find, so completeness here covers read limits only.
      */
     complete: boolean;
 }

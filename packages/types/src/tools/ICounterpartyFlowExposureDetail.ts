@@ -20,6 +20,11 @@ export interface ICounterpartyFlowExposureDetail {
     reached: number;
     /** How many hours of history the trace read. */
     windowHours: number;
-    /** False when a read limit stopped the trace early, so addresses past that point were not checked. */
+    /**
+     * False when a read limit stopped the trace early, so addresses past that
+     * point were not checked. True still means the largest flows only: the
+     * trace samples the biggest transfers at each address rather than
+     * walking every path.
+     */
     complete: boolean;
 }

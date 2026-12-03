@@ -213,9 +213,9 @@ export class CounterpartySignalGrader {
                 .map(contact => ({ ...contact, warnings: getAddressTagWarnings(tags[contact.address] ?? []) }))
                 .filter(contact => contact.warnings.length > 0);
             let level: CounterpartySignalLevel = 'clear';
-            if (flagged.some(contact => contact.valueTransfers > 0 && contact.received > 0)) {
+            if (flagged.some(contact => contact.valueReceived > 0)) {
                 level = 'stop';
-            } else if (flagged.some(contact => contact.valueTransfers > 0)) {
+            } else if (flagged.some(contact => contact.valueSent > 0)) {
                 level = 'check';
             }
             signal = {
@@ -232,7 +232,9 @@ export class CounterpartySignalGrader {
      *
      * Two hops away is a lead, not proof, so a hit asks for a check rather
      * than stopping. A trace a read limit cut short with no hits is reported
-     * as not checked, because the hops it did not read may hold one.
+     * as not checked, because the hops it did not read may hold one. `clear`
+     * means no hit on the largest money flows, which is all the trace follows,
+     * and is not a statement about every path out of the address.
      *
      * @param read - The traced addresses, or why the trace failed.
      * @param tags - Active tags by address, or null when the tag service could not be read.
@@ -267,11 +269,15 @@ export class CounterpartySignalGrader {
      *
      * Address poisoning works by sending a worthless transfer from an address
      * that shares the first and last characters of one a victim really uses,
-     * hoping the victim copies it from their history. So when the checked
-     * address shares that pattern with another of a contact's counterparties
-     * and never moved value with that contact, it is the imitator and the
-     * transfer stops. When it did move value, it is the address being
-     * imitated, which is a warning for the contact rather than for this check.
+     * hoping the victim copies it from their history. The role needs evidence
+     * from both sides. When the checked address moved value with the contact,
+     * it is the address being imitated, which is a warning for the contact
+     * rather than for this check. When it moved none but a lookalike did, it
+     * is the imitator and the transfer stops. When neither moved value, both
+     * have only exchanged spam with the contact, so which is genuine is
+     * unproven and the signal asks for a check. Value counts only TRX and
+     * USDT, so a real wallet whose business with the contact was in another
+     * token would otherwise be called the imitator of its own copy.
      *
      * @param contacts - The address's counterparties, or why they could not be read.
      * @param read - The lookalike matches, or why they could not be read; null when contacts failed.
@@ -287,13 +293,26 @@ export class CounterpartySignalGrader {
             signal = notChecked('impersonation', read.reason);
         } else {
             const byAddress = new Map(contacts.data.contacts.map(contact => [contact.address, contact]));
-            const matches: ICounterpartyLookalike[] = read.data.map(match => ({
-                ...match,
-                role: (byAddress.get(match.contact)?.valueTransfers ?? 0) > 0 ? 'imitated' : 'imitator'
-            }));
+            const matches: ICounterpartyLookalike[] = read.data.map((match) => {
+                const contact = byAddress.get(match.contact);
+                const movedValue = (contact?.valueSent ?? 0) + (contact?.valueReceived ?? 0) > 0;
+                let role: ICounterpartyLookalike['role'] = 'unproven';
+                if (movedValue) {
+                    role = 'imitated';
+                } else if (match.valueLookalikes.length > 0) {
+                    role = 'imitator';
+                }
+                return { ...match, role };
+            });
+            let level: CounterpartySignalLevel = 'clear';
+            if (matches.some(match => match.role === 'imitator')) {
+                level = 'stop';
+            } else if (matches.some(match => match.role === 'unproven')) {
+                level = 'check';
+            }
             signal = {
                 id: 'impersonation',
-                level: matches.some(match => match.role === 'imitator') ? 'stop' : 'clear',
+                level,
                 detail: { matches, checked: Math.min(contacts.data.contacts.length, COUNTERPARTY_LOOKALIKE_CONTACT_LIMIT) }
             };
         }
