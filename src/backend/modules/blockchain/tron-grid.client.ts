@@ -480,6 +480,8 @@ export interface TronGridAccountPermission {
 
 export interface TronGridAccountResponse {
     address?: string;
+    /** `'Contract'` for a deployed smart contract; absent for an ordinary account. */
+    type?: string;
     balance?: number;
     create_time?: number;
     active_permission?: TronGridAccountPermission[];

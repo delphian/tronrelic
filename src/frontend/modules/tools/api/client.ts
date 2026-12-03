@@ -6,6 +6,7 @@
  */
 
 import { apiClient } from '../../../lib/api';
+import type { CounterpartyDirection, ICounterpartyCheckResult } from '@/types';
 import type {
     IAddressConversionResult,
     IEnergyEstimate,
@@ -92,6 +93,23 @@ export async function verifySignature(wallet: string, message: string, signature
  */
 export async function checkApprovals(address: string): Promise<IApprovalCheckResult> {
     const response = await apiClient.post('/tools/approval/check', { address }, { timeout: 30000 });
+    return response.data.result;
+}
+
+/**
+ * Run the counterparty check on an address before sending to it or receiving from it.
+ *
+ * The server decides from the session cookie whether the caller gets the
+ * full check or the reduced one, so the call is the same either way. The
+ * 30-second timeout covers a signed-in check, which waits on several
+ * ClickHouse reads, a TronScan call, and a TronGrid call.
+ *
+ * @param address - The address to check, base58 or hex.
+ * @param direction - Whether the visitor is about to send to it or receive from it.
+ * @returns The graded signals and the verdict.
+ */
+export async function checkCounterparty(address: string, direction: CounterpartyDirection): Promise<ICounterpartyCheckResult> {
+    const response = await apiClient.post('/tools/counterparty/check', { address, direction }, { timeout: 30000 });
     return response.data.result;
 }
 

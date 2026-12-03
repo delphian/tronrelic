@@ -22,6 +22,7 @@ import {
     ADDRESS_GENERATOR_WIDGET_TYPE_ID,
     ADDRESS_ORIGINS_WIDGET_TYPE_ID,
     APPROVAL_CHECKER_WIDGET_TYPE_ID,
+    COUNTERPARTY_CHECK_WIDGET_TYPE_ID,
     ENERGY_ESTIMATOR_WIDGET_TYPE_ID,
     SIGNATURE_VERIFIER_WIDGET_TYPE_ID,
     STAKE_CALCULATOR_WIDGET_TYPE_ID,
@@ -40,6 +41,7 @@ import { AddressGeneratorWidget } from '../../modules/tools/components/AddressGe
 import { SignatureVerifierWidget } from '../../modules/tools/components/SignatureVerifier/SignatureVerifierWidget';
 import { ApprovalCheckerWidget } from '../../modules/tools/components/ApprovalChecker/ApprovalCheckerWidget';
 import { AddressOriginsWidget } from '../../modules/tools/components/AddressOrigins/AddressOriginsWidget';
+import { CounterpartyCheckWidget } from '../../modules/tools/components/CounterpartyCheck/CounterpartyCheckWidget';
 import { RawHtmlWidget } from './RawHtmlWidget';
 import { WorldClocksWidget } from './WorldClocksWidget';
 import { BlockTickerWidget } from './BlockTickerWidget';
@@ -78,5 +80,6 @@ export const coreWidgetComponents: Record<string, WidgetComponent> = {
     [ADDRESS_GENERATOR_WIDGET_TYPE_ID]: AddressGeneratorWidget,
     [SIGNATURE_VERIFIER_WIDGET_TYPE_ID]: SignatureVerifierWidget,
     [APPROVAL_CHECKER_WIDGET_TYPE_ID]: ApprovalCheckerWidget,
-    [ADDRESS_ORIGINS_WIDGET_TYPE_ID]: AddressOriginsWidget
+    [ADDRESS_ORIGINS_WIDGET_TYPE_ID]: AddressOriginsWidget,
+    [COUNTERPARTY_CHECK_WIDGET_TYPE_ID]: CounterpartyCheckWidget
 };

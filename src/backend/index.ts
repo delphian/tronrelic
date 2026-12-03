@@ -44,7 +44,7 @@ import { MenuModule, MAIN_SYSTEM_CONTAINER_ID } from './modules/menu/index.js';
 import { LogsModule } from './modules/logs/index.js';
 import { DatabaseModule } from './modules/database/index.js';
 import { ClickHouseModule } from './modules/clickhouse/index.js';
-import { ClickHouseAccountsModule, ADDRESS_EXPLORER_ACCOUNT_ID } from './modules/clickhouse-accounts/index.js';
+import { ClickHouseAccountsModule, ADDRESS_EXPLORER_ACCOUNT_ID, COUNTERPARTY_CHECK_ACCOUNT_ID } from './modules/clickhouse-accounts/index.js';
 import { AddressExplorerModule } from './modules/address-explorer/index.js';
 import { MarkdownModule } from './modules/markdown/index.js';
 import { PagesModule, PageService } from './modules/pages/index.js';
@@ -53,7 +53,7 @@ import { IdentityModule } from './modules/identity/index.js';
 import { TrafficModule } from './modules/traffic/index.js';
 import { AccountHistoryModule } from './modules/account-history/index.js';
 import { PriceHistoryModule } from './modules/price-history/index.js';
-import { ProvidersModule } from './modules/providers/index.js';
+import { ProvidersModule, ProviderConfigService, TronScanClient } from './modules/providers/index.js';
 import { ValuationModule } from './modules/valuation/index.js';
 import { AddressTagsModule } from './modules/address-tags/index.js';
 import { LocalizationModule, LocalizationService } from './modules/localization/index.js';
@@ -75,6 +75,8 @@ import { TransactionDetailService } from './modules/blockchain/transaction-detai
 import { registerTransactionAiTools } from './modules/blockchain/transaction-ai-tools.js';
 import { registerChainQueryAiTools } from './modules/blockchain/chain-query/registerChainQueryAiTools.js';
 import { createAddressActivityReader } from './modules/blockchain/chain-query/AddressActivityReader.js';
+import { createCounterpartyChainReader } from './modules/blockchain/chain-query/CounterpartyChainReader.js';
+import { TronScanCounterpartySecuritySource } from './modules/tools/services/TronScanCounterpartySecuritySource.js';
 import { TronGridClient } from './modules/blockchain/tron-grid.client.js';
 import { BlockEmitter } from './modules/blockchain/block-emitter.js';
 import { UsdtParametersFetcher } from './modules/usdt-parameters/usdt-parameters-fetcher.js';
@@ -646,12 +648,17 @@ async function bootstrapInit(): Promise<BootstrapContext> {
     // as 'page-bootstrap'), and the widgets service to register its calculators
     // as embeddable widgets. Both modules finished init() above.
     // The scheduler drives the staking rewards refresh (nullable, so
-    // ENABLE_SCHEDULER=false switches it off).
+    // ENABLE_SCHEDULER=false switches it off). The counterparty check's chain
+    // reads run as their own ClickHouse account, like the address explorer's,
+    // and its TronScan flags come from the providers module, which finished
+    // init() above.
     await toolsModule.init({
         ...sharedDeps,
         pageBootstrap: pagesModule.getPageBootstrapService(),
         widgetsService: widgetsModule.getWidgetsService(),
-        scheduler: schedulerService
+        scheduler: schedulerService,
+        counterpartyChainReader: createCounterpartyChainReader(serviceRegistry, COUNTERPARTY_CHECK_ACCOUNT_ID),
+        counterpartySecuritySource: new TronScanCounterpartySecuritySource(TronScanClient.getInstance(), ProviderConfigService.getInstance())
     });
     // Notifications module: builds the category/channel registries, preference,
     // policy, and audit stores. Inits before ai-tools so its run() (which

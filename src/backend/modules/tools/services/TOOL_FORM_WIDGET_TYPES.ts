@@ -3,8 +3,8 @@
  *
  * Each tool here is the widget its CMS page embeds: the stake calculator, the
  * energy estimator, the timestamp converter, the address converter, the
- * address generator, the signature verifier, the approval checker, and
- * Address Origins. None of them needs server data, so they share one
+ * address generator, the signature verifier, the approval checker, Address
+ * Origins, and the counterparty check. None of them needs server data, so they share one
  * registration shape from `createToolFormWidgetType`.
  * The staking rewards calculator is not here, because its fetcher reads the
  * stored rewards snapshot. Add a form tool to this list to register it; the
@@ -17,6 +17,7 @@ import {
     ADDRESS_GENERATOR_WIDGET_TYPE_ID,
     ADDRESS_ORIGINS_WIDGET_TYPE_ID,
     APPROVAL_CHECKER_WIDGET_TYPE_ID,
+    COUNTERPARTY_CHECK_WIDGET_TYPE_ID,
     ENERGY_ESTIMATOR_WIDGET_TYPE_ID,
     SIGNATURE_VERIFIER_WIDGET_TYPE_ID,
     STAKE_CALCULATOR_WIDGET_TYPE_ID,
@@ -67,5 +68,10 @@ export const TOOL_FORM_WIDGET_TYPES: ReadonlyArray<IRegisterWidgetTypeInput> = [
         ADDRESS_ORIGINS_WIDGET_TYPE_ID,
         'Address Origins',
         'The interactive activation tracer: follows wallets back through the accounts that activated them, with a reading guide beside the results. Pre-fills from an ?address= value in the page link.'
+    ),
+    createToolFormWidgetType(
+        COUNTERPARTY_CHECK_WIDGET_TYPE_ID,
+        'Counterparty Check',
+        'The interactive counterparty check: risk signals about a TRON address before sending money to it or receiving money from it. Signed-out visitors get a reduced check. Pre-fills from an ?address= value in the page link.'
     )
 ];

@@ -12,6 +12,7 @@ import { asyncHandler } from '../../../api/middleware/async-handler.js';
 import { createRateLimiter } from '../../../api/middleware/rate-limit.js';
 import { requireLogin } from '../../../api/middleware/require-login.js';
 import type { ToolsController } from './tools.controller.js';
+import type { CounterpartyCheckController } from './CounterpartyCheckController.js';
 
 /**
  * Create the tools router with all public endpoints.
@@ -20,9 +21,10 @@ import type { ToolsController } from './tools.controller.js';
  * all async handlers so rejected promises reach the global error middleware.
  *
  * @param controller - Initialized tools controller with all dependencies
+ * @param counterparty - The counterparty check's controller
  * @returns Express router ready for mounting
  */
-export function createToolsRouter(controller: ToolsController): Router {
+export function createToolsRouter(controller: ToolsController, counterparty: CounterpartyCheckController): Router {
     const router = Router();
 
     const rateLimiter = createRateLimiter({
@@ -69,6 +71,17 @@ export function createToolsRouter(controller: ToolsController): Router {
     // the handler from the session, so the route itself stays public — anonymous
     // callers still get a single one-hop lookup.
     router.get('/origins/stream', originsRateLimiter, asyncHandler(controller.streamAddressOrigins));
+
+    // A signed-in counterparty check runs about seven ClickHouse reads and a
+    // TronScan call, and even a signed-out one makes a TronGrid call on the
+    // queue block sync shares, so it gets the tighter limit the approval
+    // checker uses. Public: the handler gives a signed-out caller the reduced check.
+    const counterpartyRateLimiter = createRateLimiter({
+        windowSeconds: 60,
+        maxRequests: 10,
+        keyPrefix: 'tools:counterparty'
+    });
+    router.post('/counterparty/check', counterpartyRateLimiter, asyncHandler(counterparty.check));
 
     return router;
 }

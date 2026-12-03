@@ -15,7 +15,12 @@ export type {
 export type { IPriceHistoryProvider, ISourcedPricePoint } from './capabilities/IPriceHistoryProvider.js';
 export { ProviderDisabledError } from './capabilities/ProviderDisabledError.js';
 export { TronScanClient } from './clients/tron-scan.client.js';
-export type { ITronScanTrxVolumePoint, ITronScanTestResult } from './clients/tron-scan.client.js';
+export type {
+    ITronScanAccountSecurity,
+    ITronScanTestResult,
+    ITronScanTrxVolumePoint,
+    TronScanAccountSecurityResult
+} from './clients/tron-scan.client.js';
 export { TronGridProviderClient } from './clients/tron-grid.client.js';
 export type { ITronGridTestResult, ITronGridKeyTestResult } from './clients/tron-grid.client.js';
 export { CoinGeckoClient } from './clients/coin-gecko.client.js';

@@ -37,3 +37,4 @@ export type { IAddressActivityTransfersQuery } from './IAddressActivityTransfers
 export type { IAddressActivityTransfersPage } from './IAddressActivityTransfersPage.js';
 export type { IAddressActivityReader } from './IAddressActivityReader.js';
 export { mergeAddressExplorerCoverage } from './mergeAddressExplorerCoverage.js';
+export { classifyOwnerControl } from './classifyOwnerControl.js';

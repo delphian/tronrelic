@@ -22,6 +22,7 @@ import { ADDRESS_GENERATOR_PAGE_PROPOSAL } from './ADDRESS_GENERATOR_PAGE_PROPOS
 import { SIGNATURE_VERIFIER_PAGE_PROPOSAL } from './SIGNATURE_VERIFIER_PAGE_PROPOSAL.js';
 import { APPROVAL_CHECKER_PAGE_PROPOSAL } from './APPROVAL_CHECKER_PAGE_PROPOSAL.js';
 import { ADDRESS_ORIGINS_PAGE_PROPOSAL } from './ADDRESS_ORIGINS_PAGE_PROPOSAL.js';
+import { COUNTERPARTY_CHECK_PAGE_PROPOSAL } from './COUNTERPARTY_CHECK_PAGE_PROPOSAL.js';
 
 /**
  * The tool pages in display order, as each tool describes its own page. The
@@ -81,6 +82,12 @@ const TOOL_PAGE_ENTRIES: ReadonlyArray<IPageBootstrapItem> = [
         label: 'Address Origins page',
         description: 'The page at Address Origins\' address, with the tracer embedded as a required widget. No built-in page serves this address, so it answers 404 until this page is approved.',
         proposal: ADDRESS_ORIGINS_PAGE_PROPOSAL
+    },
+    {
+        id: 'counterparty-check',
+        label: 'Counterparty Check page',
+        description: 'The page at the counterparty check\'s address, with the check embedded as a required widget. No built-in page serves this address, so it answers 404 until this page is approved.',
+        proposal: COUNTERPARTY_CHECK_PAGE_PROPOSAL
     }
 ];
 

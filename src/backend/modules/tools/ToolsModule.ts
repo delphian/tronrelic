@@ -19,6 +19,7 @@ import type { Express } from 'express';
 import type {
     ICacheService,
     IChainParametersService,
+    ICounterpartyChainReader,
     IDatabaseService,
     IHookRegistry,
     IMenuService,
@@ -55,21 +56,29 @@ import { StakingRewardsService } from './services/StakingRewardsService.js';
 import { createStakingRewardsWidgetType } from './services/createStakingRewardsWidgetType.js';
 import { TOOL_PAGES, TOOLS_CATEGORY_PATH } from './services/TOOL_PAGES.js';
 import { buildToolsSitemapEntries } from './services/buildToolsSitemapEntries.js';
+import type { ICounterpartySecuritySource } from './services/ICounterpartySecuritySource.js';
+import { TronGridCounterpartyAccountSource } from './services/TronGridCounterpartyAccountSource.js';
+import { RegistryCounterpartyTagSource } from './services/RegistryCounterpartyTagSource.js';
+import { CounterpartyCheckSettingsStore } from './services/CounterpartyCheckSettingsStore.js';
+import { CounterpartySignalGrader } from './services/CounterpartySignalGrader.js';
+import { CounterpartyCheckService } from './services/CounterpartyCheckService.js';
+import { CounterpartyCheckController } from './api/CounterpartyCheckController.js';
 
 /** Collection name for transaction lookups used by the calculator service. */
 const TRANSACTIONS_COLLECTION = 'transactions';
 
 /**
- * The `/system/tools` tabs. Schedules and Database surface the staking rewards
- * refresh job and the collection it writes, so an operator checking why the
- * rewards look stale stays on this page; every module with an admin page has
- * a Logs tab.
+ * The `/system/tools` tabs. Settings holds the counterparty check's TronScan
+ * switch. Schedules and Database surface the staking rewards refresh job and
+ * the collection it writes, so an operator checking why the rewards look
+ * stale stays on this page; every module with an admin page has a Logs tab.
  */
 const TOOLS_ADMIN_SUBMENU_TABS: ReadonlyArray<{ label: string; tab: string; icon: string; order: number }> = [
     { label: 'Bootstrap', tab: 'bootstrap', icon: 'Sprout', order: 0 },
-    { label: 'Schedules', tab: 'schedules', icon: 'Clock', order: 1 },
-    { label: 'Database', tab: 'database', icon: 'Database', order: 2 },
-    { label: 'Logs', tab: 'logs', icon: 'ScrollText', order: 3 }
+    { label: 'Settings', tab: 'settings', icon: 'Settings', order: 1 },
+    { label: 'Schedules', tab: 'schedules', icon: 'Clock', order: 2 },
+    { label: 'Database', tab: 'database', icon: 'Database', order: 3 },
+    { label: 'Logs', tab: 'logs', icon: 'ScrollText', order: 4 }
 ];
 
 /** Scheduler job that recomputes every Super Representative's voter reward. */
@@ -121,6 +130,18 @@ export interface IToolsModuleDependencies {
      * snapshot is never refreshed and the calculator says so.
      */
     scheduler?: ISchedulerService | null;
+    /**
+     * The counterparty check's chain reads over ClickHouse, bound by bootstrap
+     * to the check's own ClickHouse account. The blockchain module owns the
+     * queries; the tools module only grades their results.
+     */
+    counterpartyChainReader: ICounterpartyChainReader;
+    /**
+     * TronScan's account flags and the vendor's on/off and key state, from the
+     * providers module. Passed in so the tools module does not reach into the
+     * providers module's singletons itself.
+     */
+    counterpartySecuritySource: ICounterpartySecuritySource;
 }
 
 /**
@@ -159,8 +180,8 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
     readonly metadata: IModuleMetadata = {
         id: 'tools',
         name: 'Tools',
-        version: '1.5.0',
-        description: 'User-facing TRON utility tools: address converter, address generator, energy estimator, stake calculator, staking rewards calculator, signature verifier, approval checker, timestamp converter'
+        version: '1.6.0',
+        description: 'User-facing TRON utility tools: address converter, address generator, energy estimator, stake calculator, staking rewards calculator, signature verifier, approval checker, counterparty check, timestamp converter'
     };
 
     /** Stored dependencies from init() phase. */
@@ -177,6 +198,7 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
     private toolsService!: ToolsService;
     private adminController!: ToolsAdminController;
     private stakingRewardsService!: StakingRewardsService;
+    private counterpartyController!: CounterpartyCheckController;
 
     /** Logger instance for this module. */
     private readonly logger = logger.child({ module: 'tools' });
@@ -243,6 +265,17 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
             this.stakingRewardsService
         );
 
+        const counterpartyService = new CounterpartyCheckService({
+            accounts: new TronGridCounterpartyAccountSource(tronGridClient),
+            security: dependencies.counterpartySecuritySource,
+            tags: new RegistryCounterpartyTagSource(dependencies.serviceRegistry, this.logger),
+            chain: dependencies.counterpartyChainReader,
+            settings: new CounterpartyCheckSettingsStore(this.database),
+            grader: new CounterpartySignalGrader(),
+            logger: this.logger
+        });
+        this.counterpartyController = new CounterpartyCheckController(counterpartyService, addressService);
+
         const bootstrapCatalog = dependencies.pageBootstrap.createCatalog(TOOLS_BOOTSTRAP_PAGES, this.logger);
         this.adminController = new ToolsAdminController(bootstrapCatalog, this.logger);
 
@@ -266,11 +299,16 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
         await this.registerMenuItems();
         this.registerSitemapEntries();
 
-        const router = createToolsRouter(this.controller);
+        const router = createToolsRouter(this.controller, this.counterpartyController);
         this.app.use('/api/tools', router);
         this.logger.info('Tools router mounted at /api/tools');
 
-        this.app.use('/api/admin/tools', createAdminRateLimiter('tools-admin'), requireAdmin, createToolsAdminRouter(this.adminController));
+        this.app.use(
+            '/api/admin/tools',
+            createAdminRateLimiter('tools-admin'),
+            requireAdmin,
+            createToolsAdminRouter(this.adminController, this.counterpartyController)
+        );
         this.logger.info('Tools admin router mounted at /api/admin/tools');
 
         for (const widgetType of TOOL_FORM_WIDGET_TYPES) {

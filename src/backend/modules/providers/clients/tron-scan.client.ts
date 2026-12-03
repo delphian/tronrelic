@@ -4,8 +4,8 @@
  *
  * Why a dedicated client: TronScan is a distinct provider with its own base URL,
  * its own API-key header, and its own response shapes. Centralizing them here
- * keeps callers (currently the price-history TronScan provider) free of wire
- * details and gives the provider a single place to grow more TronScan methods.
+ * keeps callers (the price-history TronScan provider and the tools module's
+ * counterparty check) free of wire details.
  *
  * Configuration is read from {@link ProviderConfigService} on every call rather
  * than captured at construction, so an operator's edit on the admin Configuration tab
@@ -22,6 +22,9 @@ import type { TronScanPriceSource } from '../database/index.js';
 
 /** Path of the historical TRX price/volume endpoint. */
 const TRX_VOLUME_PATH = '/api/trx/volume';
+
+/** Path of the account security endpoint; TronScan answers 401 to it without an API key. */
+const ACCOUNT_SECURITY_PATH = '/api/security/account/data';
 
 /** Header TronScan uses for an API key (shared TRON-ecosystem convention). */
 const API_KEY_HEADER = 'TRON-PRO-API-KEY';
@@ -59,6 +62,39 @@ interface ITronScanTrxVolumeResponse {
     code?: number;
     total?: number;
     data?: ITronScanTrxVolumePoint[];
+}
+
+/** TronScan's own risk flags for one account, from its security endpoint. */
+export interface ITronScanAccountSecurity {
+    /** On a stablecoin issuer's blacklist (`is_black_list`). */
+    blacklisted: boolean;
+    /** TronScan has recorded fraudulent transactions by the account (`has_fraud_transaction`). */
+    fraudTransactions: boolean;
+    /** The account created tokens TronScan marks as fraudulent (`fraud_token_creator`). */
+    fraudTokenCreator: boolean;
+    /** The account often sends advertising in transfer memos (`send_ad_by_memo`). */
+    spamMemos: boolean;
+}
+
+/**
+ * What an account security lookup produced. The two non-`ok` outcomes are
+ * operator settings rather than failures, so a caller can say which setting
+ * to change; a transport failure is thrown instead.
+ */
+export type TronScanAccountSecurityResult =
+    | { status: 'ok'; security: ITronScanAccountSecurity }
+    | { status: 'disabled' }
+    | { status: 'not-configured' };
+
+/**
+ * Read one of TronScan's boolean flags, which its responses have carried as
+ * `true`, `1`, and `"true"` at different times.
+ *
+ * @param value - The raw field.
+ * @returns True only for those three forms (and `"1"`).
+ */
+function readFlag(value: unknown): boolean {
+    return value === true || value === 1 || value === 'true' || value === '1';
 }
 
 /** Outcome of a connectivity/credential test, surfaced to the admin UI. */
@@ -172,6 +208,57 @@ export class TronScanClient {
             }
         );
         return rows;
+    }
+
+    /**
+     * Ask TronScan what it knows against one account: stablecoin blacklisting,
+     * fraudulent transactions, fraud token creation, and memo spam.
+     *
+     * The counterparty check uses this as a second opinion beside the platform's
+     * own address tags. The endpoint refuses keyless calls, so with no key saved
+     * this answers `not-configured` without calling, and with the vendor
+     * switched off it answers `disabled`. Retries transient failures once; any
+     * other failure is thrown for the caller to report.
+     *
+     * @param address - The base58 address to look up.
+     * @returns The flags, or which setting stopped the lookup.
+     */
+    public async getAccountSecurity(address: string): Promise<TronScanAccountSecurityResult> {
+        const config = await ProviderConfigService.getInstance().getTronScanConfig();
+        let result: TronScanAccountSecurityResult;
+        if (!config.enabled) {
+            result = { status: 'disabled' };
+        } else if (!config.apiKey) {
+            result = { status: 'not-configured' };
+        } else {
+            const url = `${config.baseUrl}${ACCOUNT_SECURITY_PATH}`;
+            const data = await retry(
+                async () => {
+                    const response = await httpClient.get<Record<string, unknown>>(url, {
+                        params: { address },
+                        headers: TronScanClient.buildHeaders(config.apiKey),
+                        timeout: REQUEST_TIMEOUT_MS
+                    });
+                    return response.data ?? {};
+                },
+                {
+                    retries: 1,
+                    delayMs: 500,
+                    factor: 2,
+                    onRetry: (attempt, error) => this.logger.warn({ attempt, error }, 'Retrying TronScan getAccountSecurity')
+                }
+            );
+            result = {
+                status: 'ok',
+                security: {
+                    blacklisted: readFlag(data.is_black_list),
+                    fraudTransactions: readFlag(data.has_fraud_transaction),
+                    fraudTokenCreator: readFlag(data.fraud_token_creator),
+                    spamMemos: readFlag(data.send_ad_by_memo)
+                }
+            };
+        }
+        return result;
     }
 
     /**

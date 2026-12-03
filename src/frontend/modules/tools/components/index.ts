@@ -9,5 +9,6 @@ export { StakeCalculatorForm } from './StakeCalculator';
 export { StakingRewardsCalculator } from './StakingRewards';
 export { SignatureVerifierForm } from './SignatureVerifier';
 export { ApprovalCheckerForm } from './ApprovalChecker';
+export { CounterpartyCheckForm } from './CounterpartyCheck';
 export { AddressOriginsTool } from './AddressOrigins';
 export { TimestampConverterForm } from './TimestampConverter';

@@ -23,3 +23,8 @@ export type { IAddressTagDefinition } from './IAddressTagDefinition.js';
 export type { IAddressTagSourceDefinition } from './IAddressTagSourceDefinition.js';
 export type { IAddressTagDefinitionSyncResult } from './IAddressTagDefinitionSyncResult.js';
 export type { IAddressTagPrefixQuery } from './IAddressTagPrefixQuery.js';
+export type { AddressTagSeverity } from './AddressTagSeverity.js';
+export type { IAddressTagSeverityEntry } from './IAddressTagSeverityEntry.js';
+export { ADDRESS_TAG_SEVERITIES } from './ADDRESS_TAG_SEVERITIES.js';
+export { getAddressTagSeverity } from './getAddressTagSeverity.js';
+export { getAddressTagWarnings } from './getAddressTagWarnings.js';

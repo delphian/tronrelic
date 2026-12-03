@@ -106,7 +106,7 @@ Canonical definitions every dashboard, query, and AI tool must conform to. Metri
 
 Every `traffic_events` row carries `asn`, the autonomous system number (ASN) of the network the request came from, such as a cloud provider or a mobile carrier. It answers "who operates this source", which the address hashes cannot, because the address itself is never stored. Without it, naming the network behind a burst of automated traffic meant reading raw addresses out of the Nginx access log.
 
-Cloudflare knows the ASN of every request but sends no header for it, so a zone Transform Rule (Rules → Transform Rules → Modify Request Header) sets one:
+Cloudflare knows the ASN of every request but sends no header for it, so a zone Transform Rule sets one. Create it from **Rules → Overview → Create rule → Request Header Transform Rule**, fill in the settings below, and select **Deploy**:
 
 | Setting | Value |
 |---------|-------|
@@ -122,6 +122,8 @@ NULL therefore means "not recorded", never "no network": rows before migration 0
 ## Recording the Region
 
 Every `traffic_events` and `traffic_goal_events` row carries `cf_region`, the visitor's first-level region (a state, province, or oblast) as a full ISO 3166-2 code such as `US-TX` or `UA-43`, recorded the same way as `cf_ipcountry`. Some sanctions apply to regions rather than whole countries, so the region shows whether visitors from those places reach the site and which codes they arrive with. The [Sanctions README](../sanctions/README.md) uses the same header to decide each request.
+
+Create its Transform Rule the same way as the ASN rule above, with these settings:
 
 | Setting | Value |
 |---------|-------|

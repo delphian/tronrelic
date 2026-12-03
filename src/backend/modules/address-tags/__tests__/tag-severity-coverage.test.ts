@@ -1,26 +1,24 @@
 /**
- * @fileoverview Keeps the frontend's warning classification in step with the
+ * @fileoverview Keeps the shared warning classification in step with the
  * tags this module's ingestion sources actually assert.
  *
  * The `TronAddress` chip marks a sanctioned or frozen address with a warning
- * icon. It decides which tags earn that icon from an explicit list in
- * `src/frontend/modules/address-tags/lib/tagSeverity.ts`, because frontend code
- * cannot import backend code and there is no severity field on a stored tag to
- * read instead. That leaves two copies of the same knowledge, and the dangerous
- * direction of drift is silent: a source that starts asserting a new tag, with
- * nobody adding it to the frontend list, renders a flagged address exactly like
- * a safe one. This test is what turns that into a failing build.
+ * icon, and the counterparty check counts a counterparty as flagged. Both
+ * decide which tags qualify from the explicit list `ADDRESS_TAG_SEVERITIES` in
+ * `@/types`, because there is no severity field on a stored tag to read
+ * instead. That leaves the sources and the list as two copies of the same
+ * knowledge, and the dangerous direction of drift is silent: a source that
+ * starts asserting a new tag, with nobody adding it to the list, renders a
+ * flagged address exactly like a safe one. This test is what turns that into
+ * a failing build.
  *
  * When a new ingestion source is added, import its exported tag constant here
- * and add it to `SOURCE_TAGS`. The test then fails until the frontend list
- * classifies it, which is the intended prompt rather than an obstacle.
+ * and add it to `SOURCE_TAGS`. The test then fails until the list classifies
+ * it, which is the intended prompt rather than an obstacle.
  */
 
 import { describe, it, expect } from 'vitest';
-import {
-    ADDRESS_TAG_SEVERITIES,
-    getAddressTagSeverity
-} from '@/frontend/modules/address-tags/lib/tagSeverity';
+import { ADDRESS_TAG_SEVERITIES, getAddressTagSeverity } from '@/types';
 import { OFAC_TAG } from '../sources/ofac-sdn.source.js';
 import { USDT_TAG } from '../sources/usdt-blacklist.source.js';
 import { CHAINALYSIS_TAG } from '../sources/chainalysis.source.js';

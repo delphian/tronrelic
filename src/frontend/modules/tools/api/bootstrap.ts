@@ -7,26 +7,9 @@
  * tab renders with data.
  */
 
-import { isAxiosError } from 'axios';
 import type { IPageBootstrapRow } from '@/types';
 import { apiClient } from '../../../lib/api';
-
-/**
- * Turn a failed bootstrap call into the message the admin should read,
- * preferring the backend's own explanation, which says which page holds the
- * address or why the content service refused.
- *
- * @param error - What the call threw.
- * @returns The message to show.
- */
-function bootstrapErrorMessage(error: unknown): string {
-    let message = error instanceof Error ? error.message : 'The request failed.';
-    if (isAxiosError<{ message?: string; error?: string }>(error)) {
-        message = error.response?.data?.message || error.response?.data?.error || 'The request failed.';
-    }
-
-    return message;
-}
+import { apiErrorMessage } from './apiErrorMessage';
 
 /**
  * Create one bootstrap page; the backend proposes it into the curation queue.
@@ -45,7 +28,9 @@ export async function createBootstrapPage(id: string): Promise<IPageBootstrapRow
         const response = await apiClient.post(`/admin/tools/bootstrap/${encodeURIComponent(id)}`);
         row = response.data.page as IPageBootstrapRow;
     } catch (error) {
-        throw new Error(bootstrapErrorMessage(error));
+        // The backend's message says which page holds the address or why the
+        // content service refused.
+        throw new Error(apiErrorMessage(error, 'The request failed.'));
     }
 
     return row;

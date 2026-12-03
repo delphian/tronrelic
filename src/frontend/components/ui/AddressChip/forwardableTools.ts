@@ -4,7 +4,7 @@
  * The address chip lets a user hand an address off to a public tool page that
  * can act on it. Only tools that actually consume a single address belong here
  * (converting it, checking its approvals, tracing its origin, verifying a
- * signature by it) — calculators and the timestamp converter take no address
+ * signature by it, checking it before paying it) — calculators and the timestamp converter take no address
  * and are deliberately excluded, so the menu never offers a dead end.
  *
  * Wallets and contracts get separate lists because most of those tools only
@@ -50,17 +50,20 @@ export const FORWARDABLE_TOOLS: readonly IForwardableTool[] = [
     { slug: 'address-converter', label: 'Address Converter' },
     { slug: 'address-origins', label: 'Address Origins' },
     { slug: 'approval-checker', label: 'Approval Checker' },
+    { slug: 'counterparty-check', label: 'Counterparty Check' },
     { slug: 'signature-verifier', label: 'Signature Verifier' }
 ] as const;
 
 /**
- * Tool pages offered for a smart contract address. Only the converter applies;
- * the file overview explains why the other wallet tools are left out. Add a
- * row here when a tool page gains contract support, such as a contract
+ * Tool pages offered for a smart contract address. The converter applies, and
+ * so does the counterparty check, which grades sending to a contract on its
+ * own; the file overview explains why the other wallet tools are left out.
+ * Add a row here when a tool page gains contract support, such as a contract
  * inspector.
  */
 export const CONTRACT_FORWARDABLE_TOOLS: readonly IForwardableTool[] = [
-    { slug: 'address-converter', label: 'Address Converter' }
+    { slug: 'address-converter', label: 'Address Converter' },
+    { slug: 'counterparty-check', label: 'Counterparty Check' }
 ] as const;
 
 /**

@@ -1,8 +1,9 @@
 /**
  * @fileoverview Client shell for `/system/tools`.
  *
- * Holds the tab row and the four panels: Bootstrap, where an admin creates the
- * CMS pages the tools module ships; Schedules and Database, the core scheduler
+ * Holds the tab row and the five panels: Bootstrap, where an admin creates the
+ * CMS pages the tools module ships; Settings, the counterparty check's TronScan
+ * switch and the vendor state behind it; Schedules and Database, the core scheduler
  * and collection browsers scoped to this module, which surface the staking
  * rewards refresh job and the collection it writes; and Logs, the core log
  * monitor scoped to this module. The tab row is the menu module's Submenu
@@ -14,7 +15,7 @@
 
 import { useCallback, useState } from 'react';
 import type { MenuNodeSerialized } from '@/shared';
-import type { IPageBootstrapRow } from '@/types';
+import type { ICounterpartyCheckAdminStatus, IPageBootstrapRow } from '@/types';
 import { TOOLS_ADMIN_SUBMENU_NAMESPACE, TOOLS_JOB_PREFIX } from '@/types';
 import { AdminPage } from '../../../../components/layout';
 import { MenuNavClient } from '../../../../components/layout/MenuNav/MenuNavClient';
@@ -22,12 +23,13 @@ import { SystemLogsMonitor } from '../../../logs';
 import { CollectionBrowser } from '../../../database';
 import { SchedulerMonitor, type SchedulerJob } from '../../../scheduler';
 import { BootstrapTab } from './BootstrapTab';
+import { SettingsTab } from './SettingsTab';
 
 /** The page's tab ids; the `?tab=` value carried by each submenu node. */
-type ToolsAdminTabId = 'bootstrap' | 'schedules' | 'database' | 'logs';
+type ToolsAdminTabId = 'bootstrap' | 'settings' | 'schedules' | 'database' | 'logs';
 
 /** Every valid tab, so the deep link and the click routing share one list. */
-const TOOLS_ADMIN_TAB_IDS: ReadonlyArray<ToolsAdminTabId> = ['bootstrap', 'schedules', 'database', 'logs'];
+const TOOLS_ADMIN_TAB_IDS: ReadonlyArray<ToolsAdminTabId> = ['bootstrap', 'settings', 'schedules', 'database', 'logs'];
 
 /** Prefix of the module's MongoDB collections, under the `module_<id>_` convention. */
 const COLLECTION_PREFIX = 'module_tools_';
@@ -83,6 +85,8 @@ interface IToolsAdminClientProps {
     submenuGeneratedAt: string;
     /** The bootstrap rows read on the server, so the Bootstrap tab opens with data; null when the read failed. */
     initialBootstrapPages: IPageBootstrapRow[] | null;
+    /** The counterparty check's settings and vendor state read on the server; null when the read failed. */
+    initialCounterpartyStatus: ICounterpartyCheckAdminStatus | null;
     /** The `?tab=` value from the request; an unknown or absent value opens Bootstrap. */
     initialTab?: string;
 }
@@ -90,12 +94,15 @@ interface IToolsAdminClientProps {
 /**
  * Tools admin page shell.
  *
- * @param props - The server-read tab row, bootstrap rows, and deep-linked tab.
+ * @param props - The server-read tab row, bootstrap rows, counterparty status, and deep-linked tab.
  * @returns The page.
  */
-export function ToolsAdminClient({ submenuTree, submenuGeneratedAt, initialBootstrapPages, initialTab }: IToolsAdminClientProps) {
+export function ToolsAdminClient({ submenuTree, submenuGeneratedAt, initialBootstrapPages, initialCounterpartyStatus, initialTab }: IToolsAdminClientProps) {
     const [activeTab, setActiveTab] = useState<ToolsAdminTabId>(isToolsAdminTabId(initialTab) ? initialTab : 'bootstrap');
     const [bootstrapPages, setBootstrapPages] = useState<IPageBootstrapRow[] | null>(initialBootstrapPages);
+    // Held here rather than in the Settings tab, for the same reason as the
+    // bootstrap rows: switching tabs unmounts the panel and would lose a save.
+    const [counterpartyStatus, setCounterpartyStatus] = useState<ICounterpartyCheckAdminStatus | null>(initialCounterpartyStatus);
 
     /**
      * Switch panels and rewrite the address in place, because `MenuNavClient`
@@ -124,7 +131,7 @@ export function ToolsAdminClient({ submenuTree, submenuGeneratedAt, initialBoots
     return (
         <AdminPage
             title="Tools"
-            subtitle="The public TRON tools: create the editable pages this module ships, check the staking rewards refresh, and read its logs."
+            subtitle="The public TRON tools: create the editable pages this module ships, set up the counterparty check, check the staking rewards refresh, and read its logs."
         >
             <MenuNavClient
                 namespace={TOOLS_ADMIN_SUBMENU_NAMESPACE}
@@ -136,6 +143,7 @@ export function ToolsAdminClient({ submenuTree, submenuGeneratedAt, initialBoots
             />
 
             {activeTab === 'bootstrap' && <BootstrapTab pages={bootstrapPages} onPageUpdated={handleBootstrapPageUpdated} />}
+            {activeTab === 'settings' && <SettingsTab status={counterpartyStatus} onStatusUpdated={setCounterpartyStatus} />}
             {activeTab === 'schedules' && <SchedulerMonitor jobFilter={isToolsJob} title="Tools Schedules" hideStats />}
             {activeTab === 'database' && <CollectionBrowser prefix={COLLECTION_PREFIX} title="Tools Collections" />}
             {activeTab === 'logs' && <SystemLogsMonitor service={LOG_SERVICE} title="Tools Logs" />}
