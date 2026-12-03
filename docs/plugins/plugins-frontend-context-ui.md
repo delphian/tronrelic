@@ -14,7 +14,7 @@ Layout components carry typed props — `<layout.Stack gap="md">` fails compilat
 interface IFrontendPluginContext {
     pluginId: string;              // Used internally for namespacing events and API routes
     layout: ILayoutComponents;     // Page, PageHeader, AdminPage, Stack, Grid, Section, SubMenu
-    ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Field, Skeleton, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, IconPickerModal, Table family, Link, Pagination
+    ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Field, Skeleton, Spinner, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, IconPickerModal, Table family, Link, Pagination
     charts: IChartComponents;      // LineChart, BarChart, PriceRail
     system: ISystemComponents;     // SchedulerMonitor, CollectionBrowser, ClickHouseTableBrowser, SystemLogsMonitor, AiToolSchemaView (admin)
     api: IApiClient;               // get/post/put/patch/delete
@@ -94,6 +94,7 @@ const [tab, setTab] = useState('query');
 | `FigureList` | `rows: IFigureListRow[]` (required; each `{ key, label, value, unit?, note?, tone?: 'default'\|'success'\|'warning' }`), `label?`, `columns?: 'auto'\|'single'`, `className?` |
 | `Badge` | `tone?: 'neutral'\|'info'\|'success'\|'warning'\|'danger'`, `title?`, `className?`, `children?` |
 | `Skeleton` | `width?`, `height?`, `className?`, `style?` |
+| `Spinner` | `size?` (px, default 18), `label?` (announced to screen readers; omit inside a control that already says it is busy), `className?`. `Button` with `loading` shows one already |
 | `Button` | `variant?: 'primary'\|'secondary'\|'ghost'\|'danger'\|'warning'`, `size?: 'xs'\|'sm'\|'md'\|'lg'`, `loading?`, `icon?: ReactNode`, `disabled?`, `onClick?`, `type?`, `aria-label?`, `className?`, `children?` |
 | `CopyButton` | `value: string` (required), `label?`, `copiedLabel?`, `resetMs?`, `variant?`, `size?`, `disabled?`, `type?`, `aria-label?`, `className?` |
 | `IconButton` | `variant?: 'ghost'\|'primary'\|'danger'\|'success'`, `size?: 'sm'\|'md'\|'lg'`, `onClick?: (event) => void`, `disabled?`, `title?`, `type?`, **`aria-label` (required)**, `className?`, `children?` |

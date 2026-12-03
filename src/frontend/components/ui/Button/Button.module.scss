@@ -126,7 +126,35 @@
     cursor: not-allowed;
 }
 
+/* A loading button is also disabled, and `.btn:disabled` is the more specific
+   rule, so without this the busy button looked unavailable: dimmed to the
+   disabled step with a "not allowed" cursor. */
+.btn--loading:disabled {
+    opacity: var(--button-loading-opacity);
+    cursor: progress;
+}
+
+/* A busy button does not lift on hover, since it cannot be pressed. */
+.btn--loading:hover {
+    transform: none;
+}
+
 /* Icon Container */
 .btn__icon {
     display: inline-flex;
+}
+
+/* Holds the "Working" announcement for screen readers. It is always in the
+   page, empty until the button is loading, because a status region added at
+   the same moment as its text is often not announced. */
+.btn__status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }

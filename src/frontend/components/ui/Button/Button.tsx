@@ -1,7 +1,9 @@
 'use client';
 
-import type { ButtonHTMLAttributes, PropsWithChildren, ReactNode } from 'react';
+import { isValidElement, type ButtonHTMLAttributes, type PropsWithChildren, type ReactNode } from 'react';
 import { cn } from '../../../lib/cn';
+import { useTranslation } from '../../../modules/localization/hooks/useTranslation';
+import { Spinner } from '../Spinner';
 import styles from './Button.module.scss';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warning';
@@ -31,7 +33,10 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
      */
     icon?: ReactNode;
     /**
-     * Loading state that disables interaction and shows loading text
+     * Marks work the user started as in progress. The button is disabled, a
+     * turning spinner takes the icon's place (or sits before the label when
+     * there is no icon), the label stays as it is, and screen readers hear
+     * "Working".
      * @default false
      */
     loading?: boolean;
@@ -63,6 +68,32 @@ const sizeClass: Record<ButtonSize, string> = {
 };
 
 /**
+ * Spinner size for each size step, used when the button has no icon whose
+ * size can be read. Matches the icon sizes callers pass at each step, so the
+ * spinner sits in the line the way an icon would.
+ */
+const spinnerSizeForStep: Record<ButtonSize, number> = {
+    xs: 14,
+    sm: 16,
+    md: 18,
+    lg: 18
+};
+
+/**
+ * Pick the spinner size for a loading button. The spinner takes the icon's
+ * place, so it copies the icon's declared `size` when there is one, which
+ * keeps the button the same width while it is busy.
+ *
+ * @param icon - The icon the caller passed, if any.
+ * @param size - The button's size step, if the caller set one.
+ * @returns The spinner's width and height in pixels.
+ */
+function spinnerSize(icon: ReactNode, size: ButtonSize | undefined): number {
+    const declared = isValidElement<{ size?: unknown }>(icon) ? icon.props.size : undefined;
+    return typeof declared === 'number' ? declared : spinnerSizeForStep[size ?? 'md'];
+}
+
+/**
  * Button Component
  *
  * A versatile interactive button component that provides consistent styling,
@@ -70,15 +101,19 @@ const sizeClass: Record<ButtonSize, string> = {
  * icon integration and follows accessibility best practices with proper focus
  * management and disabled state handling.
  *
- * The loading state automatically disables the button and displays "Working…"
- * text to prevent duplicate submissions and provide user feedback during
- * asynchronous operations.
+ * The loading state disables the button so a second press cannot start the
+ * work again, and swaps the icon for the shared `Spinner` so the visitor can
+ * see the work is still running. The label stays unchanged: replacing it with
+ * fixed text made the button change width and put untranslated English on
+ * translated pages. Screen readers get "Working" through a status region that
+ * is always present and filled only while loading, plus `aria-busy`.
  *
  * An icon with no children is a supported shape — a toolbar or table-row control
- * labelled by `aria-label` alone. Such a button renders the icon and nothing
- * else: emitting the label span unconditionally would leave an empty element
- * behind, and because `.btn` sets `gap`, that empty span pushes the glyph off
- * centre and widens the control for no visible reason.
+ * labelled by `aria-label` alone. Such a button renders no label span:
+ * emitting it unconditionally would leave an empty element behind, and because
+ * `.btn` sets `gap`, that empty span pushes the glyph off centre and widens the
+ * control for no visible reason. The status span is exempt, because it is
+ * positioned absolutely and so takes no part in the flex layout or its gap.
  *
  * @example
  * ```tsx
@@ -107,14 +142,19 @@ export function Button({
     disabled,
     ...props
 }: PropsWithChildren<ButtonProps>) {
+    const { t } = useTranslation();
     const isDisabled = disabled || loading;
+    // Looked up on every render, not only while loading: translators see the
+    // keys the server reports while rendering, and no server render has a
+    // button in its loading state.
+    const workingText = t('ui.button.working', 'Working…');
 
-    // What the label span would contain, and whether that amounts to anything
-    // worth rendering. A conditional child (`{cond && <span/>}`) arrives as
-    // `false` and an absent one as `undefined`; both would otherwise produce an
-    // empty span that `gap` still spaces away from the icon.
-    const label = loading ? 'Working…' : children;
-    const hasLabel = label !== undefined && label !== null && label !== false && label !== '';
+    // Whether the label span would contain anything worth rendering. A
+    // conditional child (`{cond && <span/>}`) arrives as `false` and an absent
+    // one as `undefined`; both would otherwise produce an empty span that `gap`
+    // still spaces away from the icon.
+    const hasLabel = children !== undefined && children !== null && children !== false && children !== '';
+    const leading = loading ? <Spinner size={spinnerSize(icon, size)} /> : icon;
 
     return (
         <button
@@ -125,10 +165,12 @@ export function Button({
                 className
             )}
             disabled={isDisabled || undefined}
+            aria-busy={loading || undefined}
             {...props}
         >
-            {icon && <span className={styles.btn__icon}>{icon}</span>}
-            {hasLabel && <span>{label}</span>}
+            {leading && <span className={styles.btn__icon}>{leading}</span>}
+            {hasLabel && <span>{children}</span>}
+            <span className={styles.btn__status} role="status">{loading ? workingText : ''}</span>
         </button>
     );
 }

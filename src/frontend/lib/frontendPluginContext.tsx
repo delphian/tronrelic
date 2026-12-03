@@ -19,6 +19,7 @@ import { FigureList } from '../components/ui/FigureList';
 import { PriceRail } from '../components/ui/PriceRail';
 import { Badge } from '../components/ui/Badge';
 import { Skeleton } from '../components/ui/Skeleton';
+import { Spinner } from '../components/ui/Spinner';
 import { StatTile, StatGrid } from '../components/ui/StatTile';
 import { Button } from '../components/ui/Button';
 import { CopyButton } from '../components/ui/CopyButton';
@@ -394,6 +395,7 @@ export function FrontendPluginContextProvider({ children }: { children: React.Re
             FigureList,
             Badge,
             Skeleton,
+            Spinner,
             StatTile,
             StatGrid,
             Button,
@@ -535,6 +537,7 @@ export function createPluginContext(pluginId: string): IFrontendPluginContext {
         FigureList,
         Badge,
         Skeleton,
+        Spinner,
         StatTile,
         StatGrid,
         Button,

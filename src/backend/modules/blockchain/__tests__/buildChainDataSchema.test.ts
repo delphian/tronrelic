@@ -13,7 +13,9 @@ import { describe, it, expect } from 'vitest';
 import {
     buildChainDataRetentionStatements,
     buildChainDataSchema,
-    chainDataExpiringTables
+    chainDataExpiringTables,
+    TRANSFER_TABLE,
+    transferPatternIndexSql
 } from '../chain-data/buildChainDataSchema.js';
 
 /**
@@ -49,6 +51,12 @@ describe('chain data retention', () => {
             const statement = statements.find(candidate => createdTableName(candidate) === entry.table);
             expect(statement, entry.table).toContain('materialize_ttl_recalculate_only = 1');
         }
+    });
+
+    it('creates _transfer with the lookalike pattern index', () => {
+        const statement = buildChainDataSchema(11).find(candidate => createdTableName(candidate) === TRANSFER_TABLE);
+
+        expect(statement).toContain(`INDEX ${transferPatternIndexSql()}`);
     });
 
     it('sets recalculate-only before it changes the TTL', () => {

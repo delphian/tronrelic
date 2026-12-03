@@ -28,3 +28,5 @@ export type { IAddressTagSeverityEntry } from './IAddressTagSeverityEntry.js';
 export { ADDRESS_TAG_SEVERITIES } from './ADDRESS_TAG_SEVERITIES.js';
 export { getAddressTagSeverity } from './getAddressTagSeverity.js';
 export { getAddressTagWarnings } from './getAddressTagWarnings.js';
+export { ADDRESS_TAG_BATCH_LIMIT } from './ADDRESS_TAG_BATCH_LIMIT.js';
+export { getTagsByAddressesInBatches } from './getTagsByAddressesInBatches.js';

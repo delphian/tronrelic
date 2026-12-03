@@ -129,6 +129,11 @@
     --duration-flash: 2.4s;
     --duration-pulse: 2s;
     --duration-slide: 0.25s;
+    /* One turn of the shared Spinner. The reduced step is for visitors whose
+       system asks for less motion: it keeps turning, because a still spinner
+       reads as a hang, but slowly enough not to draw the eye. */
+    --duration-spin: 0.9s;
+    --duration-spin-reduced: 2.4s;
 
     /* Icon Sizes
      *

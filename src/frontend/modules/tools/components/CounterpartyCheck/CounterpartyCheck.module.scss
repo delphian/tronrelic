@@ -23,6 +23,14 @@
     gap: var(--gap-sm);
 }
 
+/* Says what the check is doing while it runs, since a full check takes
+   several seconds and a spinner alone does not say that is expected. */
+.progress {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-body-sm);
+}
+
 .error {
     margin: 0;
     color: var(--color-danger);

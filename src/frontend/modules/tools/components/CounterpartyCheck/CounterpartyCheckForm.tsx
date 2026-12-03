@@ -162,11 +162,18 @@ export function CounterpartyCheckForm({ initialAddress = '', initialDirection = 
                                     { id: 'receive', label: t('tools.counterpartyCheck.direction.receive', 'Receive from it') }
                                 ]}
                             />
-                            <Button type="submit" variant="primary" loading={loading} disabled={loading} icon={<ShieldCheck size={18} />}>
+                            <Button type="submit" variant="primary" loading={loading} icon={<ShieldCheck size={18} />}>
                                 {t('tools.counterpartyCheck.submit', 'Check address')}
                             </Button>
                         </div>
                     </form>
+
+                    {/* Not a live region: the button already announces that it is working. */}
+                    {loading && (
+                        <p className={styles.progress}>
+                            {t('tools.counterpartyCheck.progress', 'Checking the address and its recent history. This can take a few seconds.')}
+                        </p>
+                    )}
 
                     {requestError && <p className={styles.error} role="alert">{requestError}</p>}
 

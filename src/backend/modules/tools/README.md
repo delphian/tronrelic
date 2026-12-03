@@ -136,10 +136,10 @@ Contact that never carried value, meaning no transfer of at least 1 TRX or 1 USD
 
 | Part | Where | What it does |
 |---|---|---|
-| Service | `services/CounterpartyCheckService.ts` | Reads the account, TronScan, and the chain at the same time, then tags the target, its contacts, and the traced addresses in one lookup, grades, and sorts. Runs at most four ClickHouse reads at once, the account's concurrency limit: contacts, flow, and permission changes together, then the lookalike search over the contacts |
+| Service | `services/CounterpartyCheckService.ts` | Reads the account, TronScan, and the chain at the same time, then tags the target, its contacts, and the traced addresses together, grades, and sorts. Runs at most four ClickHouse reads at once, the account's concurrency limit: contacts, flow, and permission changes together, then the lookalike search over the contacts |
 | Grading | `services/CounterpartySignalGrader.ts` | Every rule in the table above, as plain functions of the reads |
 | Account source | `services/TronGridCounterpartyAccountSource.ts` | `{}` means never activated; `type: 'Contract'` marks a contract; `create_time` gives the age |
-| Tag source | `services/RegistryCounterpartyTagSource.ts` | Resolves `'address-tags'` per call and keeps active tags only; null when the service is missing or throws |
+| Tag source | `services/RegistryCounterpartyTagSource.ts` | Resolves `'address-tags'` per call and keeps active tags only; null when the service is missing or throws. Looks up through `getTagsByAddressesInBatches` from `@/types`, because up to 2,000 contacts plus the traced addresses is more than the service's limit of `ADDRESS_TAG_BATCH_LIMIT` (1,000) per call, and an oversized call is refused whole |
 | TronScan source | `services/TronScanCounterpartySecuritySource.ts` | Wraps `TronScanClient.getAccountSecurity` and reports whether the vendor is on and has a key |
 | Chain reads | `blockchain/chain-query/CounterpartyChainReader.ts` | Owned by the blockchain module; see its [README](../blockchain/README.md) |
 | Settings | `services/CounterpartyCheckSettingsStore.ts` | `{ tronScanEnabled }` under the `_kv` key `tools.counterpartyCheck.settings`, default on |

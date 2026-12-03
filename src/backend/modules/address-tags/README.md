@@ -27,7 +27,7 @@ Tags are a mutable CRUD entity set — renamed, deleted, re-created — not an a
 
 ## Service Contract (`IAddressTagService`)
 
-All methods take and return arrays; single-item calls are one-element arrays. The service validates shape (base58 TRON address, 1–64 char trimmed tag, no commas, ≤1000 items per batch) and trusts caller authorization — gating lives in the HTTP layer.
+All methods take and return arrays; single-item calls are one-element arrays. The service validates shape (base58 TRON address, 1–64 char trimmed tag, no commas, at most `ADDRESS_TAG_BATCH_LIMIT` items per batch, 1,000, counted before duplicates are dropped) and trusts caller authorization — gating lives in the HTTP layer. The limit bounds the public `/by-address` read, so it stays on the service. An in-process caller that can name more addresses than that, such as the counterparty check or a chain query tool, calls `getTagsByAddressesInBatches(service, addresses)` from `@/types`, which drops duplicates and sends one call per batch. One oversized call is refused whole, so the caller would get no tags at all.
 
 **Tags may not contain a comma.** The comma is the array delimiter in `?tags=x,y`, so a stored comma-bearing tag would be write-only — `/by-tag` could never return it. `requireTag` rejects it at the one chokepoint every write crosses (create, both sides of rename, delete), so no downstream encoding change is needed.
 

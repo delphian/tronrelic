@@ -1,0 +1,41 @@
+/**
+ * Spinner Component CSS Module
+ *
+ * The site's one turning animation for work in progress. Components that show
+ * a busy state use the Spinner component rather than declaring their own
+ * keyframes, so the speed and the reduced-motion behaviour stay the same
+ * everywhere.
+ */
+
+.spinner {
+    display: inline-flex;
+    flex-shrink: 0;
+    animation: spinner-turn var(--duration-spin) linear infinite;
+}
+
+/* A visitor who asks for less motion still sees the spinner turn, because a
+   still one looks like the page has stopped, but at a slower pace. */
+@media (prefers-reduced-motion: reduce) {
+    .spinner {
+        animation-duration: var(--duration-spin-reduced);
+    }
+}
+
+/* Keeps the label readable by screen readers while taking no space on screen. */
+.sr_only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+@keyframes spinner-turn {
+    to {
+        transform: rotate(360deg);
+    }
+}

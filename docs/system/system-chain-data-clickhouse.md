@@ -244,6 +244,8 @@ Movements of value between two accounts, from the sources listed below, written 
 
 Ordered by `(address, token, block_timestamp, tx_id, source, event_index, direction)`, with a bloom-filter skip index on `tx_id`. The key ends in the movement's identity plus `direction`, so a wallet paying itself keeps both of its rows.
 
+A second bloom-filter skip index, `idx_counterparty_pattern`, covers the first and last four characters of `counterparty`, one index granule per 8,192 rows. It exists for the counterparty check's lookalike search, which asks whether any of an address's busiest contacts traded with a counterparty sharing that address's ends. Sorting by `address` finds each contact's rows, but without the index the search reads all of them, and an exchange among the contacts puts the read over the `counterparty-check` account's row limit. The index lets ClickHouse skip the granules with no such counterparty. A query gets the index only by filtering on the same expression, `lookalikePatternSql('counterparty')` from `chain-data/lookalikePatternSql.ts`, and under `FINAL` only with `use_skip_indexes_if_final`. A table created before the index existed gets it from migration `module:blockchain:004_transfer_counterparty_pattern_index`, which an operator runs from `/system/database`. That migration builds the index for the stored days in a background mutation, whose progress shows in `system.mutations`.
+
 Only value that moved is written. A top-level TRX or TRC-10 movement counts only when `contractRet` is `SUCCESS`. The `contract` rows come from five contract types:
 
 | Contract type | Movement recorded |

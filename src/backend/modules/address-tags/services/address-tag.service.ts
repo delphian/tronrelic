@@ -38,6 +38,7 @@ import type {
     IDatabaseService,
     ISystemLogService
 } from '@/types';
+import { ADDRESS_TAG_BATCH_LIMIT } from '@/types';
 import { AddressTagDefinitionStore } from './AddressTagDefinitionStore.js';
 
 /** Physical collection name, following the `module_{id}_{collection}` convention. */
@@ -75,8 +76,13 @@ const MAX_TAG_LENGTH = 64;
  */
 const UNATTRIBUTED_ACTOR = 'unattributed';
 
-/** Hard ceiling on batch sizes so one request cannot stall the collection. */
-const MAX_BATCH = 1000;
+/**
+ * Hard ceiling on batch sizes so one request cannot stall the collection.
+ * Shared through `@/types` so in-process callers that look up more addresses
+ * than this split their calls with `getTagsByAddressesInBatches` instead of
+ * being refused.
+ */
+const MAX_BATCH = ADDRESS_TAG_BATCH_LIMIT;
 
 /**
  * Longest tag meaning accepted. A meaning is returned beside every tag an AI

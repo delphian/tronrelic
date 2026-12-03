@@ -11,37 +11,14 @@
  * is why responses call it a resemblance rather than a verdict, and name both
  * addresses so the model can compare their amounts and timing.
  *
+ * The pattern rule itself lives in `chain-data/lookalikePatternSql.ts`,
+ * because `tron._transfer` indexes that exact expression; it is re-exported
+ * here for the query code.
+ *
  * @module backend/modules/blockchain/chain-query/lookalikes
  */
 
-/** Characters compared at each end. Four at the start includes the leading `T`. */
-const EDGE_CHARACTERS = 4;
-
-/**
- * The ClickHouse expression grouping addresses by their first and last
- * characters, for use inside a query over one wallet's counterparties.
- *
- * @param column - The column holding the counterparty address. Always a
- *                 constant in the calling code, never caller input.
- * @returns The SQL expression.
- */
-export function lookalikePatternSql(column: string): string {
-    return `concat(substring(${column}, 1, ${EDGE_CHARACTERS}), right(${column}, ${EDGE_CHARACTERS}))`;
-}
-
-/**
- * The lookalike pattern of one address, computed in code.
- *
- * Gives the same text {@link lookalikePatternSql} computes in ClickHouse, so a
- * query can compare a column's pattern with a known address's pattern passed
- * as a parameter.
- *
- * @param address - A base58 address.
- * @returns Its first and last characters, joined.
- */
-export function lookalikePattern(address: string): string {
-    return address.slice(0, EDGE_CHARACTERS) + address.slice(-EDGE_CHARACTERS);
-}
+export { lookalikePattern, lookalikePatternSql } from '../chain-data/lookalikePatternSql.js';
 
 /**
  * The other addresses in a lookalike group, leaving out the address itself.
