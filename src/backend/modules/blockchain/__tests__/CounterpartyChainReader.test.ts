@@ -11,7 +11,10 @@
  * clear. Every read must be charged to the visitor's quota key.
  */
 import { describe, it, expect } from 'vitest';
+import { transferPatternIndexSql } from '../chain-data/buildChainDataSchema.js';
+import { lookalikePatternSql } from '../chain-data/lookalikePatternSql.js';
 import { CounterpartyChainReader } from '../chain-query/CounterpartyChainReader.js';
+import { FINAL_READ_SETTINGS } from '../chain-query/tools/chainQueryToolShared.js';
 import type { IChainQueryToolkit } from '../chain-query/ChainQueryToolkit.js';
 import { buildPermissionChangesTool } from '../chain-query/tools/buildPermissionChangesTool.js';
 import { buildTraceFlowTool } from '../chain-query/tools/buildTraceFlowTool.js';
@@ -153,6 +156,21 @@ describe('CounterpartyChainReader.lookalikes', () => {
             usdt: USDT,
             threshold: 1_000_000
         }));
+    });
+
+    it('filters on the indexed pattern expression and lets FINAL use the skip index', async () => {
+        const { toolkit, reads } = buildToolkit(() => []);
+
+        await buildReader(toolkit).lookalikes(QUERY, [PEER]);
+
+        // ClickHouse matches a skip index to a filter by expression, and ignores
+        // skip indexes under FINAL without the setting. Losing either sends the
+        // search back to reading every transfer of every contact, which a busy
+        // address's exchange contacts put over the account's row limit.
+        const sql = reads.find(entry => entry.sql.includes('AS lookalike'))?.sql ?? '';
+        expect(sql).toContain(`${lookalikePatternSql('counterparty')} = {pattern:String}`);
+        expect(transferPatternIndexSql()).toContain(lookalikePatternSql('counterparty'));
+        expect(sql.trimEnd().endsWith(FINAL_READ_SETTINGS)).toBe(true);
     });
 
     it('runs no query when there are no contacts to search', async () => {

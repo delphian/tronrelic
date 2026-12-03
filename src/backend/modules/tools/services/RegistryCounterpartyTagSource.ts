@@ -4,9 +4,14 @@
  * Resolved on each call because the address-tags module publishes after the
  * tools module initializes. Only active assignments count: a tag whose every
  * source has withdrawn it no longer says anything about the address.
+ *
+ * A busy address names more contacts and traced addresses than the service
+ * accepts in one call, so the lookup goes through `getTagsByAddressesInBatches`.
+ * One oversized call is refused whole, and every signal that reads tags would
+ * then report `not-checked` for the busiest addresses.
  */
 
-import type { IAddressTagService, IServiceRegistry, ISystemLogService } from '@/types';
+import { getTagsByAddressesInBatches, type IAddressTagService, type IServiceRegistry, type ISystemLogService } from '@/types';
 import type { ICounterpartyTagSource } from './ICounterpartyTagSource.js';
 
 /**
@@ -23,9 +28,9 @@ export class RegistryCounterpartyTagSource implements ICounterpartyTagSource {
     ) {}
 
     /**
-     * Look the addresses up in one query.
+     * Look the addresses up, in as many batches as the service's limit needs.
      *
-     * @param addresses - Base58 addresses; duplicates are dropped before the query.
+     * @param addresses - Base58 addresses; duplicates are dropped before the lookup.
      * @returns Tags by address, or null when the service is missing or failed.
      */
     async getActiveTags(addresses: readonly string[]): Promise<Record<string, string[]> | null> {
@@ -36,7 +41,7 @@ export class RegistryCounterpartyTagSource implements ICounterpartyTagSource {
             try {
                 const tags: Record<string, string[]> = {};
                 if (unique.length > 0) {
-                    for (const record of await service.getTagsByAddresses(unique)) {
+                    for (const record of await getTagsByAddressesInBatches(service, unique)) {
                         if (record.active) {
                             (tags[record.address] ??= []).push(record.tag);
                         }

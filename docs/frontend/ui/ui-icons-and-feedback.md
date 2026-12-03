@@ -87,11 +87,15 @@ Always feed state changes back to the user. Most patterns ship as React componen
 
 ### Loading
 
-Buttons expose a built-in loading state via a prop — they disable themselves and swap the label automatically:
+Set `loading` on a `<Button>` while work the user started is running. The button disables itself so a second press cannot start the work again, swaps its icon for a turning spinner (or adds one before the label when it has no icon), keeps its label, and announces "Working" to screen readers. Do not also pass `disabled={isSubmitting}`; `loading` already covers it.
 
 ```tsx
-<Button variant="primary" loading={isSubmitting}>Save</Button>
+<Button variant="primary" loading={isSubmitting} icon={<Save size={18} />}>Save</Button>
 ```
+
+Outside a button, use the shared `<Spinner>` from `components/ui/Spinner` (plugins: `context.ui.Spinner`). Give it a `label` when nothing else on screen says what is loading, so screen readers announce it. Do not declare a spin animation of your own: the shared one sets the speed in `--duration-spin` and slows to `--duration-spin-reduced` for visitors who ask their system for less motion. When the wait can last several seconds, add a short line of text saying what is happening, as the counterparty check does, because a spinner alone does not tell the visitor a long wait is expected.
+
+A spinner is for work the user triggered. The main content of a page arrives with the server-rendered HTML and never shows one on first render; see [react.md](../react/react.md#ssr--live-updates-pattern).
 
 For content placeholders during fetch, use the `<Skeleton>` primitive (see [ui-components.md](./ui-components.md)):
 

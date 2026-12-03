@@ -11,7 +11,7 @@
  * @module backend/modules/blockchain/chain-query/AddressTagLookup
  */
 
-import type { IAddressTagService } from '@/types';
+import { getTagsByAddressesInBatches, type IAddressTagService } from '@/types';
 import { logger } from '../logger.js';
 
 /** The tags found for a set of addresses. */
@@ -77,6 +77,10 @@ export class AddressTagLookup {
      * Find the active tags on a set of addresses, with what their sources say
      * they mean.
      *
+     * The lookup is split into batches the service accepts, because a
+     * response can name more addresses than one service call allows, and an
+     * oversized call is refused whole.
+     *
      * @param addresses - Every address a response names; duplicates are fine.
      * @returns The tags, their meanings when any are stored, and whether the lookup could be made at all.
      */
@@ -87,7 +91,7 @@ export class AddressTagLookup {
         if (service && unique.length > 0) {
             const liveSources = new Map<string, Set<string>>();
             try {
-                for (const record of await service.getTagsByAddresses(unique)) {
+                for (const record of await getTagsByAddressesInBatches(service, unique)) {
                     if (record.active) {
                         (result.tags[record.address] ??= []).push(record.tag);
                         // Kept as the sources asserting the tag on every address

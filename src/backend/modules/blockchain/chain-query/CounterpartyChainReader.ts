@@ -48,7 +48,7 @@ import { lookalikePattern, lookalikePatternSql } from './lookalikes.js';
 import { toChainReadErrorReason } from './toChainReadErrorReason.js';
 import { buildPermissionChangesTool } from './tools/buildPermissionChangesTool.js';
 import { buildTraceFlowTool } from './tools/buildTraceFlowTool.js';
-import { USDT_CONTRACT } from './tools/chainQueryToolShared.js';
+import { FINAL_READ_SETTINGS, USDT_CONTRACT } from './tools/chainQueryToolShared.js';
 
 /** Days read when a full-history read is too large for a busy address. */
 const FALLBACK_DAYS = 7;
@@ -395,7 +395,14 @@ LIMIT {limit:UInt32}`,
      * Query the contacts' counterparties that share the checked address's pattern.
      *
      * The filter on `address` uses the table's sort key, so the scan is
-     * limited to the listed contacts' own rows.
+     * limited to the listed contacts' own rows. The pattern filter is written
+     * with `lookalikePatternSql('counterparty')`, the expression
+     * `_transfer`'s `idx_counterparty_pattern` skip index is built on, so
+     * within those rows ClickHouse skips every granule holding no
+     * counterparty with the pattern. Without that, an exchange among the
+     * contacts puts the read over the account's row limit. The index is used
+     * under `FINAL` only with `FINAL_READ_SETTINGS`, which also keeps the
+     * merge to one daily partition at a time.
      *
      * @param query - The address and quota key.
      * @param contacts - The contacts to search.
@@ -418,7 +425,8 @@ WHERE address IN {contacts:Array(String)}
   AND block_timestamp >= {from:DateTime64(3, 'UTC')}
   AND block_timestamp < {to:DateTime64(3, 'UTC')}
 GROUP BY address, counterparty
-ORDER BY address, value_transfers DESC, counterparty`,
+ORDER BY address, value_transfers DESC, counterparty
+${FINAL_READ_SETTINGS}`,
                 {
                     contacts: [...contacts],
                     address: query.address,

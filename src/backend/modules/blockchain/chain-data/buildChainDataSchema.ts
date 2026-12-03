@@ -17,6 +17,8 @@
  * @module backend/modules/blockchain/chain-data/buildChainDataSchema
  */
 
+import { lookalikePatternSql } from './lookalikePatternSql.js';
+
 /** The ClickHouse database that holds the chain data, apart from the application's own. */
 export const CHAIN_DATA_DATABASE = 'tron';
 
@@ -39,6 +41,35 @@ export const CHAIN_DATA_RETENTION_DAYS = 21;
  * covers. Not a java-tron message, hence the leading underscore.
  */
 export const TRANSFER_TABLE = '_transfer';
+
+/** The skip index on the lookalike pattern of `_transfer.counterparty`. */
+export const TRANSFER_PATTERN_INDEX = 'idx_counterparty_pattern';
+
+/**
+ * The definition of {@link TRANSFER_PATTERN_INDEX}, shared by the `CREATE
+ * TABLE` statement and the migration that adds it to an existing table.
+ *
+ * The counterparty check's lookalike search asks which of up to 200 contacts
+ * traded with a counterparty sharing the checked address's first and last four
+ * characters. Rows are sorted by `address`, so without this index the search
+ * reads every transfer of every contact, and an exchange contact alone has
+ * millions. A bloom filter per 8,192-row granule lets ClickHouse skip the
+ * granules that hold no counterparty with the pattern, which for a busy
+ * contact is nearly all of them. ClickHouse 24.3 applies skip indexes while
+ * planning the read, so the account's `max_rows_to_read` limit counts only
+ * the granules left after skipping.
+ *
+ * ClickHouse uses the index only for a filter written as the same expression,
+ * so both sides build it with `lookalikePatternSql('counterparty')`. A query
+ * that uses `FINAL` also needs `use_skip_indexes_if_final`.
+ *
+ * @returns The name, expression, type, and granularity, without the leading
+ *          `INDEX` keyword, which `CREATE TABLE` and `ALTER TABLE … ADD INDEX
+ *          IF NOT EXISTS` each place differently.
+ */
+export function transferPatternIndexSql(): string {
+    return `${TRANSFER_PATTERN_INDEX} ${lookalikePatternSql('counterparty')} TYPE bloom_filter(0.01) GRANULARITY 1`;
+}
 
 /**
  * Token metadata read from the token contracts themselves. Not a java-tron
@@ -345,7 +376,8 @@ export function buildChainDataSchema(retentionDays: number = CHAIN_DATA_RETENTIO
     asset_type LowCardinality(String),
     token String,
     amount UInt256,${BOOKKEEPING_COLUMNS},
-    INDEX idx_tx_id tx_id TYPE bloom_filter(0.01) GRANULARITY 4
+    INDEX idx_tx_id tx_id TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX ${transferPatternIndexSql()}
 )${storageClause('address, token, block_timestamp, tx_id, source, event_index, direction', 'block_timestamp', retentionDays)}`,
 
         // Written by the token metadata job, not by the block writer. Kept

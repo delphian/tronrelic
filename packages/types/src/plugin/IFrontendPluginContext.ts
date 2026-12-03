@@ -2,6 +2,7 @@ import type { ComponentType, ReactNode } from 'react';
 import type { Socket } from 'socket.io-client';
 import type { ISchedulerMonitorProps } from '../scheduler/ISchedulerJobStatus.js';
 import type { ISkeletonProps } from '../ui/ISkeletonProps.js';
+import type { ISpinnerProps } from '../ui/ISpinnerProps.js';
 import type { ICollectionBrowserProps } from '../ui/ICollectionBrowserProps.js';
 import type { IClickHouseTableBrowserProps } from '../ui/IClickHouseTableBrowserProps.js';
 import type { ISystemLogsMonitorProps } from '../ui/ISystemLogsMonitorProps.js';
@@ -162,6 +163,14 @@ export interface IUIComponents {
 
     /** Loading skeleton placeholder component */
     Skeleton: ComponentType<ISkeletonProps>;
+
+    /**
+     * Turning busy indicator for work the user started, such as a search or
+     * a refresh. A `Button` with `loading` set already shows one in place of
+     * its icon, so reach for this only outside a button. Respects the
+     * visitor's reduced-motion setting.
+     */
+    Spinner: ComponentType<ISpinnerProps>;
 
     /** Button component for actions */
     Button: ComponentType<{
@@ -1922,7 +1931,7 @@ export interface IFrontendPluginContext {
     /** Plugin identifier used for namespacing events and API routes */
     pluginId: string;
 
-    /** UI component library (Card, Badge, Button, CopyButton, IconButton, Switch, SegmentedControl, Input, Select, Textarea, Field, Skeleton, StatTile, StatGrid, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, AddressSelector, IconPickerModal, ConfirmDialog, Table family, Pagination) */
+    /** UI component library (Card, Badge, Button, CopyButton, IconButton, Switch, SegmentedControl, Input, Select, Textarea, Field, Skeleton, Spinner, StatTile, StatGrid, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, AddressSelector, IconPickerModal, ConfirmDialog, Table family, Pagination) */
     ui: IUIComponents;
 
     /** Layout component library (Page, PageHeader, AdminPage, Stack, Grid, Section, SubMenu) */
