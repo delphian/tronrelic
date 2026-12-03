@@ -18,6 +18,9 @@
  *   using advice written for the tool that ran the query, and stops every read
  *   once the call's deadline passes, so a slow query is cancelled on the
  *   server rather than left running after the governor has given up waiting.
+ *   Every read a limit or the deadline stops is also logged as a warning with
+ *   ClickHouse's own error, because callers turn it into a friendly message
+ *   and the server's reason would otherwise survive only in `system.query_log`.
  *
  * @module backend/modules/blockchain/chain-query/ChainQuerySession
  */
@@ -25,7 +28,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IClickHouseReader, IToolHandlerContext } from '@/types';
 import { logger } from '../logger.js';
-import { ChainQueryError } from './ChainQueryError.js';
+import { ChainQueryError, type ChainQueryLimitReason } from './ChainQueryError.js';
 
 /** What the reads in one tool call cost, reported in every response. */
 export interface IChainQueryCost {
@@ -126,13 +129,17 @@ export class ChainQuerySession {
      * @param accountId - The account `reader` reads as, named in limit errors
      *                    so an operator reading one knows which account's
      *                    limits to look at on the admin page.
+     * @param toolName - The tool or reader that opened the session, such as
+     *                   `counterparty-check:lookalikes`, so a logged limit hit
+     *                   names the query that needs tuning.
      */
     constructor(
         private readonly reader: IClickHouseReader,
         private readonly context: IToolHandlerContext | undefined,
         private readonly narrowingAdvice: string = DEFAULT_NARROWING_ADVICE,
         deadlineMs: number = CHAIN_QUERY_DEADLINE_MS,
-        private readonly accountId: string = CHAIN_QUERY_ACCOUNT_ID
+        private readonly accountId: string = CHAIN_QUERY_ACCOUNT_ID,
+        private readonly toolName?: string
     ) {
         this.timer = setTimeout(() => this.controller.abort(), deadlineMs);
     }
@@ -175,7 +182,7 @@ export class ChainQuerySession {
             this.totals.queryIds.push(queryId);
             this.totals.failedQueries += 1;
             this.totals.failedQueryIds.push(queryId);
-            throw this.translate(error);
+            throw this.translate(error, queryId, Date.now() - startedAt);
         }
         return rows;
     }
@@ -219,9 +226,13 @@ export class ChainQuerySession {
      * server internals never reach the model.
      *
      * @param error - Whatever the reader threw.
+     * @param queryId - The failed query's ClickHouse id, logged with a limit
+     *                  hit so an operator can find it in `system.query_log`.
+     * @param elapsedMs - How long the query ran before it stopped, which tells
+     *                    a time limit apart from a size limit at a glance.
      * @returns The error to throw in its place.
      */
-    private translate(error: unknown): ChainQueryError {
+    private translate(error: unknown, queryId: string, elapsedMs: number): ChainQueryError {
         const code = clickHouseCode(error);
         let translated: ChainQueryError;
         if (this.controller.signal.aborted) {
@@ -244,6 +255,39 @@ export class ChainQuerySession {
             logger.error({ error, code, queryId: this.context?.queryId }, 'Chain query tool read failed');
             translated = new ChainQueryError('The chain query failed on the server. This is not caused by your input; retrying later may work.', 'failed');
         }
+        if (translated.kind === 'limit') {
+            this.logLimitHit(translated.reason, error, code, queryId, elapsedMs);
+        }
         return translated;
+    }
+
+    /**
+     * Record a read that a limit, the quota, or the deadline stopped.
+     *
+     * Callers report these to visitors and models in friendly terms, such as
+     * "too busy to read", which hide which limit fired and by how much. The
+     * message names the tool, the account, and the limit, so the log list shows
+     * them without opening the entry. ClickHouse's own error text, which states
+     * the limit and how far the read got, goes in `error`. The quota key is
+     * left out because it can be a user id.
+     *
+     * @param reason - Which limit stopped the read.
+     * @param error - What the reader threw, carrying ClickHouse's message.
+     * @param code - ClickHouse's error code; null when the deadline aborted the read.
+     * @param queryId - The failed query's ClickHouse id.
+     * @param elapsedMs - How long the query ran before it stopped.
+     */
+    private logLimitHit(
+        reason: ChainQueryLimitReason | undefined,
+        error: unknown,
+        code: number | null,
+        queryId: string,
+        elapsedMs: number
+    ): void {
+        const tool = this.toolName ?? 'unknown tool';
+        logger.warn(
+            { error, code, reason, account: this.accountId, tool, clickhouseQueryId: queryId, runId: this.context?.queryId, elapsedMs },
+            `Chain query stopped by a ${reason ?? 'limit'} limit: ${tool} on the ${this.accountId} account, ClickHouse code ${code ?? 'none'}, after ${elapsedMs} ms`
+        );
     }
 }

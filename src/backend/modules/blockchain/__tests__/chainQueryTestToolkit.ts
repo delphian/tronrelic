@@ -14,7 +14,7 @@ import type { IAddressTagService, IClickHouseReader, IPriceHistoryService, ITool
 import { formatClickHouseDateTime64Utc } from '../../../lib/formatClickHouseDateTime64Utc.js';
 import { AddressTagLookup } from '../chain-query/AddressTagLookup.js';
 import { ChainCoverageReader } from '../chain-query/ChainCoverageReader.js';
-import { ChainQuerySession } from '../chain-query/ChainQuerySession.js';
+import { CHAIN_QUERY_ACCOUNT_ID, CHAIN_QUERY_DEADLINE_MS, ChainQuerySession } from '../chain-query/ChainQuerySession.js';
 import type { IChainQueryToolkit } from '../chain-query/ChainQueryToolkit.js';
 import { TokenCatalog } from '../chain-query/TokenCatalog.js';
 import { chainQueryLimitAdvice } from '../chain-query/tools/chainQueryLimitAdvice.js';
@@ -89,7 +89,14 @@ export function buildToolkit(onQuery: QueryHandler, coverageRows?: unknown[]): {
         getPricesForDays: vi.fn(async (asset: string) => asset === USDT ? [{ asset, day: '2026-09-23', priceUsd: 1 }] : [])
     } as unknown as IPriceHistoryService;
     const toolkit: IChainQueryToolkit = {
-        openSession: (context, toolName) => new ChainQuerySession(reader, context, toolName ? chainQueryLimitAdvice[toolName] : undefined),
+        openSession: (context, toolName) => new ChainQuerySession(
+            reader,
+            context,
+            toolName ? chainQueryLimitAdvice[toolName] : undefined,
+            CHAIN_QUERY_DEADLINE_MS,
+            CHAIN_QUERY_ACCOUNT_ID,
+            toolName
+        ),
         coverage: new ChainCoverageReader(() => NOW.getTime()),
         tokens: new TokenCatalog(),
         tags: new AddressTagLookup(() => tagService),
