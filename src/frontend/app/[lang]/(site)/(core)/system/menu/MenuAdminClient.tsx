@@ -48,6 +48,7 @@ import { useModal } from '../../../../../../components/ui/ModalProvider';
 import { useToast } from '../../../../../../components/ui/ToastProvider';
 import { ConfirmDialog } from '../../../../../../components/ui/ConfirmDialog';
 import { LazyIconPickerModal } from '../../../../../../components/ui/IconPickerModal';
+import { SearchTitleField } from '../../../../../../modules/menu';
 
 import styles from './menu.module.scss';
 
@@ -1213,6 +1214,7 @@ function MenuNodeForm({ mode, initial, availableParents, availableGroups, onSubm
         label: initial?.label ?? '',
         url: initial?.url ?? '',
         icon: initial?.icon ?? '',
+        seoTitle: initial?.seoTitle ?? '',
         order: initial?.order ?? 0,
         parent: initial?.parent ?? null,
         enabled: initial?.enabled ?? true,
@@ -1244,6 +1246,10 @@ function MenuNodeForm({ mode, initial, availableParents, availableGroups, onSubm
                 label: typeof data.label === 'string' ? data.label.trim() : data.label,
                 url: blankToUndefined(data.url),
                 icon: blankToUndefined(data.icon),
+                // Sent even when empty, unlike the fields above: the backend
+                // accepts an empty search title, and sending it is how an
+                // admin clears one, including a title the code set.
+                seoTitle: (data.seoTitle ?? '').trim(),
                 // Sent as an explicit boolean so a PATCH can move a hidden
                 // node back into the menu; an omitted key means "unchanged".
                 hidden: Boolean(data.hidden),
@@ -1338,6 +1344,13 @@ function MenuNodeForm({ mode, initial, availableParents, availableGroups, onSubm
                     </Button>
                 </div>
             </Field>
+
+            <SearchTitleField
+                id="mn-seo-title"
+                value={data.seoTitle ?? ''}
+                onChange={(seoTitle) => setData({ ...data, seoTitle })}
+                disabled={saving}
+            />
 
             <Field label="Parent">
                 <Select

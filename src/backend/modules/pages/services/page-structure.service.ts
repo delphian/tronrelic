@@ -35,7 +35,7 @@ import type {
     IPublicPage,
     ISystemLogService
 } from '@/types';
-import { DEFAULT_LANGUAGE, LANGUAGE_CODE_PATTERN } from '@/types';
+import { DEFAULT_LANGUAGE, LANGUAGE_CODE_PATTERN, SEARCH_TITLE_LIMITS } from '@/types';
 import type { IPageStructureRootDocument } from '../database/index.js';
 import { PAGE_STRUCTURE_ROOTS_COLLECTION } from '../database/index.js';
 import { PageStructureError } from './PageStructureError.js';
@@ -176,6 +176,7 @@ export class PageStructureService implements IPageStructureService {
         const label = this.validateLabel(input?.label);
         const url = this.validateUrl(input?.url);
         const description = this.validateDescription(input?.description ?? '');
+        const seoTitle = this.validateSeoTitle(input?.seoTitle ?? '');
         const servesLandingPage = this.validateFlag(input?.servesLandingPage ?? true, 'servesLandingPage');
         const order = input?.order === undefined
             ? existing.reduce((highest, root) => Math.max(highest, root.order), 0) + ROOT_ORDER_STEP
@@ -189,6 +190,7 @@ export class PageStructureService implements IPageStructureService {
             label,
             url,
             description,
+            seoTitle,
             servesLandingPage,
             order,
             pageIds: [],
@@ -210,6 +212,7 @@ export class PageStructureService implements IPageStructureService {
             label: patch?.label === undefined ? current.label : this.validateLabel(patch.label),
             url: patch?.url === undefined ? current.url : this.validateUrl(patch.url),
             description: patch?.description === undefined ? current.description : this.validateDescription(patch.description),
+            seoTitle: patch?.seoTitle === undefined ? current.seoTitle : this.validateSeoTitle(patch.seoTitle),
             servesLandingPage: patch?.servesLandingPage === undefined
                 ? current.servesLandingPage
                 : this.validateFlag(patch.servesLandingPage, 'servesLandingPage'),
@@ -231,6 +234,7 @@ export class PageStructureService implements IPageStructureService {
                     label: next.label,
                     url: next.url,
                     description: next.description,
+                    seoTitle: next.seoTitle ?? '',
                     servesLandingPage: next.servesLandingPage,
                     order: next.order,
                     updatedAt: next.updatedAt
@@ -353,7 +357,7 @@ export class PageStructureService implements IPageStructureService {
         // A landing page with nothing to list is not served, so the address
         // answers 404 instead of an empty page a search engine could index.
         return root && cards.length > 0
-            ? { label: root.label, url: root.url, description: root.description, cards }
+            ? { label: root.label, url: root.url, description: root.description, seoTitle: root.seoTitle ?? '', cards }
             : null;
     }
 
@@ -481,6 +485,7 @@ export class PageStructureService implements IPageStructureService {
             label: doc.label,
             url: doc.url,
             description: doc.description,
+            seoTitle: doc.seoTitle ?? '',
             servesLandingPage: doc.servesLandingPage,
             order: doc.order,
             pages
@@ -584,6 +589,30 @@ export class PageStructureService implements IPageStructureService {
         }
 
         return description;
+    }
+
+    /**
+     * Check a root's search title. Control characters are refused because the
+     * value is written into the page's `<title>` tag, where a line break or
+     * an invisible character would show in search results.
+     *
+     * @param value - The title as sent; empty clears it.
+     * @returns The trimmed title, which may be empty.
+     * @throws PageStructureError when it is not text, holds a control character, or is too long.
+     */
+    private validateSeoTitle(value: unknown): string {
+        if (typeof value !== 'string') {
+            throw new PageStructureError('invalid', 'A root search title must be text');
+        }
+        const seoTitle = value.trim();
+        if (/[\x00-\x1F\x7F]/.test(seoTitle)) {
+            throw new PageStructureError('invalid', 'A root search title may not contain control characters');
+        }
+        if (seoTitle.length > SEARCH_TITLE_LIMITS.max) {
+            throw new PageStructureError('invalid', `A root search title can be at most ${SEARCH_TITLE_LIMITS.max} characters`);
+        }
+
+        return seoTitle;
     }
 
     /**

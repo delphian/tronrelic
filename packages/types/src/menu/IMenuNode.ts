@@ -56,6 +56,17 @@ export interface IMenuNode {
     description?: string;
 
     /**
+     * Optional title search engines see for the node's category landing page.
+     *
+     * The label doubles as the menu text and the landing page heading, so it
+     * stays short, such as "Tools", which on its own says nothing to a
+     * searcher. When set, the landing page's `<title>` uses this text, as
+     * written, instead of the label. When unset, the landing page's title is
+     * the label followed by the site name.
+     */
+    seoTitle?: string;
+
+    /**
      * Navigation URL or route path.
      * Container nodes that omit this field receive an auto-derived URL
      * based on the slugified label (e.g., label "Tools" → url "/tools").

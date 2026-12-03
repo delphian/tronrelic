@@ -15,6 +15,8 @@ export interface IMenuCategory {
         _id?: string;
         label: string;
         description?: string;
+        /** Title for search engines on the landing page; absent when the label is used. */
+        seoTitle?: string;
         url?: string;
         icon?: string;
     };

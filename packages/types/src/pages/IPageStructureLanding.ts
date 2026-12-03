@@ -19,6 +19,9 @@ export interface IPageStructureLanding {
     /** The root's English description; empty when unset. */
     description: string;
 
+    /** The root's English `<title>` for search engines; empty when unset. */
+    seoTitle: string;
+
     /** The served pages under the root, in the order the admin set. Never empty. */
     cards: IPageStructureLandingCard[];
 }

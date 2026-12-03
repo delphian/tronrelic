@@ -30,6 +30,13 @@ export interface IPageStructureRootDocument {
     description: string;
 
     /**
+     * The landing page's `<title>` for search engines. Absent on roots saved
+     * before the field existed, and empty when unset; either way the label
+     * followed by the site name is used.
+     */
+    seoTitle?: string;
+
+    /**
      * True when this module serves the landing page at `url`. False when
      * another component serves that address, such as the Tools menu's
      * `/tools`, and the root only supplies the breadcrumb step.

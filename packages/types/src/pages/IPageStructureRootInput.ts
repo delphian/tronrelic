@@ -22,6 +22,13 @@ export interface IPageStructureRootInput {
     description?: string;
 
     /**
+     * The `<title>` search engines see for the landing page, written in full.
+     * An empty value uses the label followed by the site name, since the label
+     * is also the heading and is usually one word.
+     */
+    seoTitle?: string;
+
+    /**
      * True when the pages module serves the landing page at `url` itself,
      * listing the root's pages as cards. False when another component already
      * serves that address and the root only supplies the breadcrumb step.

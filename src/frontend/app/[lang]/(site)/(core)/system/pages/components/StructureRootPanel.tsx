@@ -77,6 +77,7 @@ function toDraft(root: IPageStructureRootView): IStructureRootDraft {
         label: root.label,
         url: root.url,
         description: root.description,
+        seoTitle: root.seoTitle,
         servesLandingPage: root.servesLandingPage
     };
 }
@@ -95,6 +96,7 @@ function isChanged(draft: IStructureRootDraft, root: IPageStructureRootView): bo
     return draft.label !== saved.label
         || draft.url !== saved.url
         || draft.description !== saved.description
+        || draft.seoTitle !== saved.seoTitle
         || draft.servesLandingPage !== saved.servesLandingPage;
 }
 
@@ -116,7 +118,7 @@ export function StructureRootPanel({ root, options, busy, error, onSave, onSetPa
     /**
      * Start the form again from the saved root whenever one of its saved
      * fields changes, so a saved address shows what the backend stored. The
-     * effect depends on the four field values and not on the root object,
+     * effect depends on the five field values and not on the root object,
      * because every change anywhere on the tab replaces that object, and
      * moving a page must not throw away a description the admin is typing.
      */
@@ -125,9 +127,10 @@ export function StructureRootPanel({ root, options, busy, error, onSave, onSetPa
             label: root.label,
             url: root.url,
             description: root.description,
+            seoTitle: root.seoTitle,
             servesLandingPage: root.servesLandingPage
         });
-    }, [root.label, root.url, root.description, root.servesLandingPage]);
+    }, [root.label, root.url, root.description, root.seoTitle, root.servesLandingPage]);
 
     const pageIds = root.pages.map((page) => page.id);
     const pageCount = `${root.pages.length} ${root.pages.length === 1 ? 'page' : 'pages'}`;

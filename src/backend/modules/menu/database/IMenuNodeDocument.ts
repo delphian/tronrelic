@@ -21,6 +21,8 @@ export interface IMenuNodeDocument {
     namespace: string;
     label: string;
     description?: string;
+    /** Landing page title for search engines. See `IMenuNode.seoTitle`. */
+    seoTitle?: string;
     url?: string;
     icon?: string;
     order: number;

@@ -14,6 +14,7 @@ import { Field } from '../../../../../../../components/ui/Field';
 import { Input } from '../../../../../../../components/ui/Input';
 import { Switch } from '../../../../../../../components/ui/Switch';
 import { Textarea } from '../../../../../../../components/ui/Textarea';
+import { SearchTitleField } from '../../../../../../../modules/menu';
 import styles from './StructureRootFields.module.scss';
 
 /** The editable fields of a root, as the form holds them while the admin types. */
@@ -24,6 +25,8 @@ export interface IStructureRootDraft {
     url: string;
     /** Text shown under the landing page heading and to search engines. */
     description: string;
+    /** The landing page's `<title>` for search engines; empty uses the name followed by the site name. */
+    seoTitle: string;
     /** Whether the pages module serves the landing page at the address itself. */
     servesLandingPage: boolean;
 }
@@ -51,7 +54,8 @@ interface IStructureRootFieldsProps {
 }
 
 /**
- * Draw the name, address, description, and landing page switch of a root.
+ * Draw the name, address, description, search title, and landing page switch
+ * of a root.
  *
  * @param props - The draft, the change handler, and whether the fields are locked.
  * @returns The fields.
@@ -60,6 +64,7 @@ export function StructureRootFields({ draft, onChange, disabled = false }: IStru
     const labelId = useId();
     const urlId = useId();
     const descriptionId = useId();
+    const seoTitleId = useId();
 
     return (
         <div className={styles.wrap}>
@@ -101,6 +106,13 @@ export function StructureRootFields({ draft, onChange, disabled = false }: IStru
                         rows={DESCRIPTION_ROWS}
                     />
                 </Field>
+                <SearchTitleField
+                    id={seoTitleId}
+                    value={draft.seoTitle}
+                    onChange={(seoTitle) => onChange({ ...draft, seoTitle })}
+                    disabled={disabled}
+                    className={styles.wide}
+                />
                 <Field
                     inline
                     label="Serve the landing page"

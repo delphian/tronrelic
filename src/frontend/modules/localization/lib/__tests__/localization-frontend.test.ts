@@ -64,6 +64,15 @@ describe('createTranslator', () => {
             ['/markets']
         );
     });
+
+    it('says whether its own namespace holds a key, without reporting the check', () => {
+        const page = seed('zh', { core: { title: '能源市场' } });
+        const translator = createTranslator(page, 'core');
+        expect(translator.has('title')).toBe(true);
+        expect(translator.has('subtitle')).toBe(false);
+        expect(createTranslator(page, 'trp-markets').has('title')).toBe(false);
+        expect(reportTranslationObservation).not.toHaveBeenCalled();
+    });
 });
 
 describe('buildLanguageAlternates', () => {

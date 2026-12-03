@@ -16,6 +16,8 @@ export interface IMenuNodeOverrideDocument {
     icon?: string;
     label?: string;
     description?: string;
+    /** Landing page title for search engines. See `IMenuNode.seoTitle`. */
+    seoTitle?: string;
     enabled?: boolean;
     hidden?: boolean;
     createdAt: Date;

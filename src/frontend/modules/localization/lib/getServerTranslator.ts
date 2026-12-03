@@ -13,7 +13,7 @@
  * @module modules/localization/lib/getServerTranslator
  */
 
-import type { ITranslator } from '@/types';
+import type { ICatalogTranslator } from '../types';
 import { createTranslator } from './createTranslator';
 import { fetchLocalizationSeed } from './fetchLocalizationSeed';
 import { CORE_TRANSLATION_NAMESPACE } from './CORE_TRANSLATION_NAMESPACE';
@@ -31,7 +31,7 @@ import { CORE_TRANSLATION_NAMESPACE } from './CORE_TRANSLATION_NAMESPACE';
 export async function getServerTranslator(
     params: Promise<{ lang: string }>,
     namespace: string = CORE_TRANSLATION_NAMESPACE
-): Promise<ITranslator> {
+): Promise<ICatalogTranslator> {
     const { lang } = await params;
     const seed = await fetchLocalizationSeed(lang);
 

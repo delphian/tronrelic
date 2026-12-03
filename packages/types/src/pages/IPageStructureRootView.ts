@@ -25,6 +25,9 @@ export interface IPageStructureRootView {
     /** Text shown under the landing page heading and to search engines; empty when unset. */
     description: string;
 
+    /** The landing page's `<title>` for search engines; empty when the label and site name are used. */
+    seoTitle: string;
+
     /** Whether the pages module serves the landing page at `url` itself. */
     servesLandingPage: boolean;
 

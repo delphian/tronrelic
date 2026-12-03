@@ -51,7 +51,7 @@ export class PageStructureController {
     /**
      * Create a root.
      *
-     * @param req - Body: `{ label, url, description?, servesLandingPage?, order? }`.
+     * @param req - Body: `{ label, url, description?, seoTitle?, servesLandingPage?, order? }`.
      * @param res - Receives `{ roots }` (201), the structure after the change.
      */
     async createRoot(req: Request, res: Response): Promise<void> {
