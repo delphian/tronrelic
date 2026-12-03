@@ -8,8 +8,9 @@
  * rather than failures, and the trace search respects time order and keeps
  * its partial graph when a hop is stopped.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { formatClickHouseDateTime64Utc } from '../../../lib/formatClickHouseDateTime64Utc.js';
+import { logger } from '../logger.js';
 import { summarizeCoverage, type ICoverageRow } from '../chain-query/ChainCoverageReader.js';
 import type { IChainWindow } from '../chain-query/chainQueryInput.js';
 import { buildChainQueryTools } from '../chain-query/registerChainQueryAiTools.js';
@@ -139,6 +140,36 @@ describe(AI_TOOL_NAMES.addressTransfers, () => {
         // The ledger is sorted by address then token, so a token filter
         // genuinely narrows this tool's read and the advice may say so.
         expect(String(result.error)).toContain('token filter');
+    });
+
+    /**
+     * Callers such as the counterparty check show a limit hit as "too busy to
+     * read", so without this warning the limit that fired is visible only in
+     * ClickHouse's own query log.
+     */
+    it('logs a limit hit with the ClickHouse code, error, account, tool, and query id', async () => {
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const { toolkit } = buildToolkit(() => {
+            throw Object.assign(new Error('Timeout exceeded: elapsed 10.2 seconds'), { code: '159' });
+        });
+
+        const result = await buildAddressTransfersTool(toolkit).handler({ address: WALLET }, undefined, CONTEXT) as Record<string, unknown>;
+
+        const failedQueryId = (result.cost as { failedQueryIds: string[] }).failedQueryIds[0];
+        expect(warn).toHaveBeenCalledTimes(1);
+        const [fields, message] = warn.mock.calls[0] as unknown as [Record<string, unknown>, string];
+        expect(fields).toEqual(expect.objectContaining({
+            code: 159,
+            reason: 'size',
+            account: 'ai-agent',
+            tool: AI_TOOL_NAMES.addressTransfers,
+            clickhouseQueryId: failedQueryId,
+            runId: 'run-1'
+        }));
+        expect(String((fields.error as Error).message)).toContain('Timeout exceeded');
+        expect(message).toContain(AI_TOOL_NAMES.addressTransfers);
+        expect(message).toContain('ClickHouse code 159');
+        warn.mockRestore();
     });
 
     it('reports a failed query in cost, with an id an operator can look up', async () => {

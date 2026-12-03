@@ -96,7 +96,8 @@ export function createChainQueryToolkit(
                     context,
                     toolName ? limitAdvice[toolName] : undefined,
                     CHAIN_QUERY_DEADLINE_MS,
-                    accountId
+                    accountId,
+                    toolName
                 );
             } catch {
                 throw new ChainQueryError(
