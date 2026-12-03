@@ -57,6 +57,7 @@ export type { ICounterpartyCheckSettings } from './ICounterpartyCheckSettings.js
 export type { ICounterpartyCheckAdminStatus } from './ICounterpartyCheckAdminStatus.js';
 export type { ICounterpartyChainQuery } from './ICounterpartyChainQuery.js';
 export type { ICounterpartyChainReadOk } from './ICounterpartyChainReadOk.js';
+export type { ICounterpartyChainReadError } from './ICounterpartyChainReadError.js';
 export type { CounterpartyChainRead } from './CounterpartyChainRead.js';
 export type { ICounterpartyContactsRead } from './ICounterpartyContactsRead.js';
 export type { ICounterpartyFlowRead } from './ICounterpartyFlowRead.js';

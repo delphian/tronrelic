@@ -16,4 +16,10 @@ export interface ICounterpartyLookalikeMatch {
     contact: string;
     /** Addresses sharing the checked address's first and last four characters. */
     lookalikes: string[];
+    /**
+     * Those of them that moved at least 1 TRX or 1 USDT with the contact. An
+     * address with none has only exchanged spam with the contact, so it is no
+     * evidence of a real relationship the checked address could be imitating.
+     */
+    valueLookalikes: string[];
 }

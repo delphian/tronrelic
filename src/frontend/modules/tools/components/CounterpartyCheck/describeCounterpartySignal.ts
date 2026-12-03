@@ -68,6 +68,7 @@ export function describeNotChecked(reason: CounterpartyNotCheckedReason, t: Tran
         quota: t('tools.counterpartyCheck.notChecked.quota', 'You have used your hourly allowance of chain reads. Try again later.'),
         busy: t('tools.counterpartyCheck.notChecked.busy', 'Too many checks are running right now. Try again in a minute.'),
         'too-large': t('tools.counterpartyCheck.notChecked.tooLarge', 'This address is too busy to read in the time allowed.'),
+        'incomplete-history': t('tools.counterpartyCheck.notChecked.incompleteHistory', 'Our copy of the chain holds no data for the period this check needs, so an empty result would say nothing about this address.'),
         failed: t('tools.counterpartyCheck.notChecked.failed', 'This check failed.'),
         'not-applicable': t('tools.counterpartyCheck.notChecked.notApplicable', 'This check does not apply to this address.')
     };
@@ -207,7 +208,9 @@ function describeFinding(signal: CounterpartySignal, direction: CounterpartyDire
                     ? t('tools.counterpartyCheck.flow.forwardHit', 'Money sent from this address reached a flagged address within two hops in the last {hours} hours (flagged addresses: {count}). Two hops away is a lead, not proof.', { count, hours })
                     : t('tools.counterpartyCheck.flow.backwardHit', 'Money reached this address from a flagged address within two hops in the last {hours} hours (flagged addresses: {count}). Two hops away is a lead, not proof.', { count, hours });
             } else {
-                summary = t('tools.counterpartyCheck.flow.clear', 'No flagged address within two hops in the last {hours} hours.', { hours });
+                // A new key rather than new English under the old one, so a
+                // stored translation of the stronger claim is not kept.
+                summary = t('tools.counterpartyCheck.flow.clearLargest', 'No flagged address on the largest money flows within two hops in the last {hours} hours. The trace follows only the five biggest transfers at each step, so a flagged address on a smaller one would not appear here.', { hours });
             }
             break;
         }
@@ -215,6 +218,8 @@ function describeFinding(signal: CounterpartySignal, direction: CounterpartyDire
             const matches = signal.detail?.matches ?? [];
             if (signal.level === 'stop') {
                 summary = t('tools.counterpartyCheck.impersonation.stop', 'This address imitates one that its own contacts really use. This is address poisoning: copy the address from a source you trust, not from your history, and compare every character.');
+            } else if (signal.level === 'check') {
+                summary = t('tools.counterpartyCheck.impersonation.unproven', 'This address shares its first and last characters with another address that one of its contacts also dealt with. Neither has moved real money with that contact, so which one is genuine is unclear. Copy the address from a source you trust and compare every character.');
             } else if (matches.length > 0) {
                 summary = t('tools.counterpartyCheck.impersonation.imitated', 'Another address imitates this one. That is a warning for people who pay it, not a problem with this address.');
             } else {

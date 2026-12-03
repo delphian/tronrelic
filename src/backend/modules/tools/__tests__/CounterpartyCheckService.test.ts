@@ -64,7 +64,7 @@ describe('CounterpartyCheckService', () => {
             retentionDays: 21,
             contacts: vi.fn().mockResolvedValue({
                 status: 'ok',
-                data: { contacts: [{ address: CONTACT, sent: 1, received: 1, valueTransfers: 2 }], total: 1, windowDays: 21 }
+                data: { contacts: [{ address: CONTACT, sent: 1, received: 1, valueSent: 1, valueReceived: 1 }], total: 1, windowDays: 21 }
             }),
             flow: vi.fn().mockResolvedValue({ status: 'ok', data: { nodes: [], windowHours: 72, complete: true } }),
             lookalikes: vi.fn().mockResolvedValue({ status: 'ok', data: [] }),

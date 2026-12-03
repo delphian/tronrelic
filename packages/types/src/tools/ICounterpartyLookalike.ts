@@ -1,10 +1,12 @@
 /**
  * @fileoverview A lookalike match with the check's reading of who imitates whom.
  *
- * When the checked address only ever sent dust to the shared contact, it is
- * behaving like a poisoning address and the lookalike is probably the real
- * one. When it moved real value with the contact, it is the one in use and
- * the lookalike is the imitation.
+ * Deciding which side is real needs evidence from both. When the checked
+ * address moved real value with the shared contact, it is the one in use and
+ * the lookalike is the imitation. When it moved none but a lookalike did, the
+ * checked address is behaving like a poisoning address. When neither moved
+ * value, both have only exchanged spam with the contact, and which one is
+ * genuine is not established.
  */
 
 import type { ICounterpartyLookalikeMatch } from './ICounterpartyLookalikeMatch.js';
@@ -16,6 +18,8 @@ export interface ICounterpartyLookalike extends ICounterpartyLookalikeMatch {
     /**
      * - `imitator`: the checked address looks like the imitation.
      * - `imitated`: the checked address looks like the real one.
+     * - `unproven`: neither side moved value with the contact, so which one
+     *   is real is not established.
      */
-    role: 'imitator' | 'imitated';
+    role: 'imitator' | 'imitated' | 'unproven';
 }
