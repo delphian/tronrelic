@@ -19,6 +19,9 @@ export const AI_AGENT_ACCOUNT_ID = 'ai-agent';
 /** Id of the managed account the `/a/<address>` page reads chain data through. */
 export const ADDRESS_EXPLORER_ACCOUNT_ID = 'address-explorer';
 
+/** Id of the managed account the counterparty check reads chain data through. */
+export const COUNTERPARTY_CHECK_ACCOUNT_ID = 'counterparty-check';
+
 /**
  * Build the list of declared accounts.
  *
@@ -40,6 +43,11 @@ export const ADDRESS_EXPLORER_ACCOUNT_ID = 'address-explorer';
  * page passes the visitor's user id as the quota key, so the hourly limits
  * apply to each visitor separately, and its higher concurrency limit is what
  * bounds the page's total load on the server.
+ *
+ * The `counterparty-check` account serves the tools module's counterparty
+ * check on the same terms as the address page, and is separate from it for the
+ * same reason: one signed-in check runs about seven chain reads at once, and a
+ * busy check page must not take the address page's concurrency slots.
  *
  * @param rootUser - The ClickHouse user the shared connection authenticates as.
  * @returns Every declared account, in the order the admin page lists them.
@@ -98,6 +106,43 @@ export function buildAccountDefinitions(rootUser: string): IClickHouseAccountDef
                 'Read-only access to the tron chain database for the signed-in /a/<address> page. Each ' +
                 'visitor has their own hourly quota; the concurrency limit caps the page\'s total load.',
             clickhouseUser: 'tronrelic_address_explorer',
+            policy: {
+                grants: ['tron.*'],
+                defaultDatabase: 'tron',
+                poolSize: 4,
+                defaultLimits: {
+                    maxExecutionSeconds: 10,
+                    maxRowsToRead: 50_000_000,
+                    maxBytesToRead: 5_000_000_000,
+                    maxMemoryBytes: 1_000_000_000,
+                    maxThreads: 2,
+                    maxResultRows: 5_000,
+                    maxConcurrentQueries: 4,
+                    hourlyQueries: 600,
+                    hourlyReadRows: 2_000_000_000,
+                    hourlyExecutionSeconds: 600
+                },
+                ceilings: {
+                    maxExecutionSeconds: 60,
+                    maxRowsToRead: 500_000_000,
+                    maxBytesToRead: 50_000_000_000,
+                    maxMemoryBytes: 4_000_000_000,
+                    maxThreads: 8,
+                    maxResultRows: 100_000,
+                    maxConcurrentQueries: 8,
+                    hourlyQueries: 5_000,
+                    hourlyReadRows: 20_000_000_000,
+                    hourlyExecutionSeconds: 3_600
+                }
+            }
+        },
+        {
+            id: COUNTERPARTY_CHECK_ACCOUNT_ID,
+            label: 'Counterparty check',
+            description:
+                'Read-only access to the tron chain database for the signed-in counterparty check tool. Each ' +
+                'visitor has their own hourly quota; the concurrency limit caps the tool\'s total load.',
+            clickhouseUser: 'tronrelic_counterparty_check',
             policy: {
                 grants: ['tron.*'],
                 defaultDatabase: 'tron',

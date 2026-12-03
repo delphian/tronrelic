@@ -12,6 +12,7 @@ export { StakeCalculatorForm, StakeCalculatorWidget } from './components/StakeCa
 export { StakingRewardsCalculator, StakingRewardsWidget } from './components/StakingRewards';
 export { SignatureVerifierForm, SignatureVerifierWidget } from './components/SignatureVerifier';
 export { ApprovalCheckerForm, ApprovalCheckerWidget } from './components/ApprovalChecker';
+export { CounterpartyCheckForm, CounterpartyCheckWidget } from './components/CounterpartyCheck';
 export { AddressOriginsTool, AddressOriginsWidget } from './components/AddressOrigins';
 export { TimestampConverterForm, TimestampConverterWidget } from './components/TimestampConverter';
 export { ToolsAdminClient } from './components/ToolsAdmin';
@@ -24,6 +25,7 @@ export {
     estimateStakeFromEnergy,
     verifySignature,
     checkApprovals,
+    checkCounterparty,
     createAddressOriginsStream,
     convertTimestamp,
     createBootstrapPage

@@ -1,0 +1,197 @@
+@use '../../../../app/breakpoints' as *;
+
+.container {
+    container-type: inline-size;
+    container-name: counterparty-check;
+}
+
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-sm-md);
+}
+
+.address_input {
+    font-family: var(--font-mono);
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-sm);
+}
+
+.error {
+    margin: 0;
+    color: var(--color-danger);
+    font-size: var(--font-size-body-sm);
+}
+
+/* The verdict: one line a visitor can read before deciding, tinted by level. */
+.verdict {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-sm-md);
+    padding: var(--padding-sm-md);
+    border: var(--border-width-thin) solid var(--color-border);
+    border-radius: var(--radius-sm);
+}
+
+.verdict--stop {
+    background: var(--color-danger-alpha-18);
+    border-color: var(--color-danger-alpha-50);
+
+    .verdict_icon { color: var(--color-danger); }
+}
+
+.verdict--check {
+    background: var(--color-warning-alpha-15);
+    border-color: var(--color-warning-alpha-40);
+
+    .verdict_icon { color: var(--color-warning); }
+}
+
+.verdict--clear {
+    background: var(--color-success-alpha-18);
+    border-color: var(--color-success-alpha-45);
+
+    .verdict_icon { color: var(--color-success); }
+}
+
+.verdict--not-checked {
+    background: var(--color-surface-muted);
+
+    .verdict_icon { color: var(--color-text-muted); }
+}
+
+.verdict_icon {
+    flex-shrink: 0;
+}
+
+.verdict_text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-xs);
+    min-width: 0;
+}
+
+.verdict_heading {
+    margin: 0;
+    font-size: var(--font-size-heading-sm);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text);
+}
+
+.verdict_body {
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+}
+
+.sign_in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-sm);
+    padding: var(--padding-sm-md);
+    border: var(--border-width-thin) dashed var(--color-border);
+    border-radius: var(--radius-sm);
+}
+
+.sign_in_text {
+    flex: 1 1 20rem;
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+}
+
+.signals {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.signal {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-xs);
+    padding: var(--padding-sm-md) 0;
+    border-top: var(--border-width-thin) solid var(--color-border);
+
+    &:last-child {
+        padding-bottom: 0;
+    }
+}
+
+.signal_header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-sm);
+}
+
+/* A two-word level such as "Not checked" must stay on one line beside a long title. */
+.signal_badge {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.signal_title {
+    margin: 0;
+    font-size: var(--font-size-body);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text);
+}
+
+.signal_summary {
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+}
+
+.detail_list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-xs);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.detail_item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-xs) var(--gap-sm);
+    min-width: 0;
+}
+
+.detail_note {
+    margin: 0;
+    font-size: var(--font-size-caption);
+    color: var(--color-text-muted);
+}
+
+.footnote {
+    margin: 0;
+    font-size: var(--font-size-caption);
+    color: var(--color-text-muted);
+}
+
+/* On a phone the direction choice and the button each take the full width,
+   and the address drops a type size so all 34 characters fit in the field. */
+@container counterparty-check (max-width: #{$breakpoint-mobile-md}) {
+    .controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .address_input {
+        font-size: var(--font-size-body-sm);
+    }
+}

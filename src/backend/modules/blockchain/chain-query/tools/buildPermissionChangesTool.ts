@@ -20,7 +20,7 @@
  * @module backend/modules/blockchain/chain-query/tools/buildPermissionChangesTool
  */
 
-import type { IAiTool } from '@/types';
+import { classifyOwnerControl, type IAiTool } from '@/types';
 import { toHexAddress } from '../../../../lib/tron-address.js';
 import { CHAIN_DATA_DATABASE } from '../../chain-data/buildChainDataSchema.js';
 import { TronGridClient } from '../../tron-grid.client.js';
@@ -205,33 +205,6 @@ function parsePermission(json: string, slot: number): IPermissionView | null {
         }
     }
     return view;
-}
-
-/**
- * Work out who can now sign for an account under its owner permission.
- *
- * - `self-controlled`: the account's own key alone meets the threshold.
- * - `shared-owner-control`: its own key is listed but needs others to reach the threshold.
- * - `owner-control-transferred`: its own key is not listed, so other keys control it.
- *
- * The weight and threshold are compared as `BigInt` values, because both are
- * int64 and the account's owner chooses them. Comparing them as numbers would
- * round values past 2^53 together, which would let an account that needs
- * co-signers read as one that can still sign alone.
- *
- * @param account - The account whose permissions changed.
- * @param owner - Its new owner permission.
- * @returns The classification, or `unknown` when the permission could not be read.
- */
-function classifyOwnerControl(account: string, owner: IPermissionView | null): string {
-    let control = 'unknown';
-    if (owner) {
-        const own = owner.keys.find(key => key.address === account);
-        control = !own
-            ? 'owner-control-transferred'
-            : BigInt(own.weight) >= BigInt(owner.threshold) ? 'self-controlled' : 'shared-owner-control';
-    }
-    return control;
 }
 
 /**

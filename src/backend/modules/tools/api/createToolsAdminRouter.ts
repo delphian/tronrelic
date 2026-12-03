@@ -9,18 +9,23 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../../api/middleware/async-handler.js';
 import type { ToolsAdminController } from './ToolsAdminController.js';
+import type { CounterpartyCheckController } from './CounterpartyCheckController.js';
 
 /**
- * Create the admin router for the Bootstrap tab.
+ * Create the admin router for the Bootstrap and Settings tabs.
  *
- * @param controller - The admin controller holding the handlers.
- * @returns A router exposing `GET /bootstrap` and `POST /bootstrap/:id`.
+ * @param controller - The admin controller holding the Bootstrap handlers.
+ * @param counterparty - The counterparty check's controller, holding the settings handlers.
+ * @returns A router exposing `GET /bootstrap`, `POST /bootstrap/:id`, and
+ *          `GET` and `PUT /counterparty-check/settings`.
  */
-export function createToolsAdminRouter(controller: ToolsAdminController): Router {
+export function createToolsAdminRouter(controller: ToolsAdminController, counterparty: CounterpartyCheckController): Router {
     const router = Router();
 
     router.get('/bootstrap', asyncHandler(controller.listBootstrapPages));
     router.post('/bootstrap/:id', asyncHandler(controller.createBootstrapPage));
+    router.get('/counterparty-check/settings', asyncHandler(counterparty.getSettings));
+    router.put('/counterparty-check/settings', asyncHandler(counterparty.updateSettings));
 
     return router;
 }

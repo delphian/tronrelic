@@ -51,7 +51,16 @@ The Next.js middleware forwards `x-client-region` to the backend bootstrap call 
 
 ### Cloudflare Setup
 
-In the Cloudflare dashboard for the zone, open **Rules → Transform Rules → Modify Request Header** and create a rule that matches all incoming requests, sets the header `x-client-region` with the **Set dynamic** operation, and uses the expression `ip.src.region_code`. Do this after migration `026_traffic_events_region_column` has run, so traffic rows carrying a region can be stored. Then open `/system/sanctions` and confirm the Region row of "This request" shows your region.
+Create the rule after migration `026_traffic_events_region_column` has run, so traffic rows carrying a region can be stored.
+
+1. In the Cloudflare dashboard for the zone, open **Rules → Overview**.
+2. Select **Create rule → Request Header Transform Rule**.
+3. Enter a **Rule name**, such as `Client region header`.
+4. Under **When incoming requests match**, choose the option that applies the rule to all incoming requests.
+5. Under **Modify request header**, choose **Set dynamic**, set **Header name** to `x-client-region`, and set **Value** to `ip.src.region_code`.
+6. Select **Deploy**.
+
+Then open `/system/sanctions` and confirm the Region row of "This request" shows your region.
 
 The "Add visitor location headers" managed transform would also send the region, but it sends city, postal code, latitude, and longitude too, which the platform has no use for and should not receive.
 

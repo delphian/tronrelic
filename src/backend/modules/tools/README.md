@@ -1,6 +1,6 @@
 # Tools Module
 
-The tools module provides user-facing TRON blockchain utilities: address format conversion, energy estimation, bidirectional stake calculation, staking rewards by Super Representative, signature verification, token approval checking, and timestamp/block conversion. Each tool has its own page accessible from the "Tools" navigation menu.
+The tools module provides user-facing TRON blockchain utilities: address format conversion, energy estimation, bidirectional stake calculation, staking rewards by Super Representative, signature verification, token approval checking, a counterparty check that grades an address before a visitor sends money to it or receives money from it, and timestamp/block conversion. Each tool has its own page accessible from the "Tools" navigation menu.
 
 ## Why This Matters
 
@@ -10,7 +10,7 @@ TRON developers and users frequently need to convert address formats, estimate e
 
 The module follows TronRelic's two-phase lifecycle with dependency injection. The calculator service reads from the shared `transactions` collection for energy statistics and calls ChainParametersService for live network parameters. The address converter and signature verifier are stateless. The one thing the module stores and schedules is the [staking rewards snapshot](#staking-rewards-calculator): one collection, `module_tools_staking_rewards`, and one job, `tools:staking-rewards-refresh`.
 
-Besides the shared dependencies, which include `hookRegistry` (`IHookRegistry`), used to declare the module's pages to the [sitemap](#sitemap-entries), `init()` receives `pageBootstrap` (`IPageBootstrapService`), the pages module's bootstrap service, which the [Bootstrap tab](#admin-page-and-bootstrap-pages) lists and creates the module's CMS pages through, `widgetsService` (`IWidgetsService`), used to register the [tool widgets](#tool-pages-served-by-the-cms) those pages embed, and an optional `scheduler` (`ISchedulerService | null`), which runs the staking rewards refresh. With no scheduler, including `ENABLE_SCHEDULER=false`, the snapshot is never refreshed.
+Besides the shared dependencies, which include `hookRegistry` (`IHookRegistry`), used to declare the module's pages to the [sitemap](#sitemap-entries), `init()` receives `pageBootstrap` (`IPageBootstrapService`), the pages module's bootstrap service, which the [Bootstrap tab](#admin-page-and-bootstrap-pages) lists and creates the module's CMS pages through, `widgetsService` (`IWidgetsService`), used to register the [tool widgets](#tool-pages-served-by-the-cms) those pages embed, and an optional `scheduler` (`ISchedulerService | null`), which runs the staking rewards refresh. With no scheduler, including `ENABLE_SCHEDULER=false`, the snapshot is never refreshed. Two more dependencies serve the [counterparty check](#counterparty-check): `counterpartyChainReader` (`ICounterpartyChainReader`), the blockchain module's chain reads bound to the `counterparty-check` ClickHouse account, and `counterpartySecuritySource` (`ICounterpartySecuritySource`), TronScan's account flags through the providers module.
 
 **Backend** (`src/backend/modules/tools/`): ToolsModule implements IModule, creates services in `init()`, mounts routes and registers menu items in `run()`. Public routes are mounted at `/api/tools/*` and admin routes at `/api/admin/tools/*` via IoC.
 
@@ -43,6 +43,7 @@ Each URL is the default address of the tool's [CMS page](#tool-pages-served-by-t
 | Signature Verifier | `/tools/signature-verifier` | `POST /api/tools/signature/verify` | Wallet signature verification |
 | Approval Checker | `/tools/approval-checker` | `POST /api/tools/approval/check` | Scan TRC20 token approvals (requires login) |
 | Address Origins | `/tools/address-origins` | `GET /api/tools/origins/stream` (SSE) | Trace a wallet's activation chain to its originator; multi-wallet + full ladder require login |
+| Counterparty Check | `/tools/counterparty-check` | `POST /api/tools/counterparty/check` | Risk signals about an address before sending to it or receiving from it; the chain and TronScan signals require login |
 | Timestamp Converter | `/tools/timestamp-converter` | `POST /api/tools/timestamp/convert` | Bidirectional timestamp/block/date conversion |
 
 ### Energy Estimator Costs Are Burn Costs
@@ -66,23 +67,25 @@ Each tool takes three parts: a widget type the page embeds, a frontend renderer 
 | Signature Verifier | `tools:signature-verifier` (`SIGNATURE_VERIFIER_WIDGET_TYPE_ID`) | `SignatureVerifierWidget`, `SignatureVerifierForm` | `services/SIGNATURE_VERIFIER_PAGE_PROPOSAL.ts` | `SIGNATURE_VERIFIER_PATH` |
 | Approval Checker | `tools:approval-checker` (`APPROVAL_CHECKER_WIDGET_TYPE_ID`) | `ApprovalCheckerWidget`, `ApprovalCheckerForm` | `services/APPROVAL_CHECKER_PAGE_PROPOSAL.ts` | `APPROVAL_CHECKER_PATH` |
 | Address Origins | `tools:address-origins` (`ADDRESS_ORIGINS_WIDGET_TYPE_ID`) | `AddressOriginsWidget`, `AddressOriginsTool` | `services/ADDRESS_ORIGINS_PAGE_PROPOSAL.ts` | `ADDRESS_ORIGINS_PATH` |
+| Counterparty Check | `tools:counterparty-check` (`COUNTERPARTY_CHECK_WIDGET_TYPE_ID`) | `CounterpartyCheckWidget`, `CounterpartyCheckForm` | `services/COUNTERPARTY_CHECK_PAGE_PROPOSAL.ts` | `COUNTERPARTY_CHECK_PATH` |
 
-**Widget types.** Every widget type is registered in `run()` through `IWidgetsService.registerType` with `tools` as the owner, is embeddable, and takes no settings. The eight tools that need no server data are listed in `services/TOOL_FORM_WIDGET_TYPES.ts`, built by `createToolFormWidgetType`, and their fetcher returns `{}`; add a form tool to that list to register it. The staking rewards widget is built separately because its fetcher reads the stored snapshot; see [Staking Rewards Calculator](#staking-rewards-calculator).
+**Widget types.** Every widget type is registered in `run()` through `IWidgetsService.registerType` with `tools` as the owner, is embeddable, and takes no settings. The nine tools that need no server data are listed in `services/TOOL_FORM_WIDGET_TYPES.ts`, built by `createToolFormWidgetType`, and their fetcher returns `{}`; add a form tool to that list to register it. The staking rewards widget is built separately because its fetcher reads the stored snapshot; see [Staking Rewards Calculator](#staking-rewards-calculator).
 
 **Proposed pages.** Each proposal has a title, description, keywords, and a body of a heading and intro line followed by the widget in a ` ```widget ` block that `buildRequiredWidgetEmbed` writes with `"required": true`. `source: 'tools-module'` is the actor a curator sees. Every proposal after the stake and staking rewards calculators carries the title, description, keywords, heading, and intro line its built-in page used, so approving it changes no visible text.
 
-**Links that carry values.** Four widgets read the page link's query string with `useSearchParams` inside a Suspense boundary whose fallback is the same form with empty fields, so the form is in the server HTML either way.
+**Links that carry values.** Five widgets read the page link's query string with `useSearchParams` inside a Suspense boundary whose fallback is the same form with empty fields, so the form is in the server HTML either way.
 
 | Widget | Reads | Then |
 |---|---|---|
 | Address Converter | `?address=` | Fills the field |
 | Approval Checker | `?address=` | Fills the field when the value is a valid TRON address |
 | Address Origins | `?address=` | Fills the first wallet row when the value is a valid TRON address |
+| Counterparty Check | `?address=`, `?direction=` (`send` or `receive`) | Fills the field and the direction when the address is a valid TRON address; never runs a check on load, because the visitor has to choose the direction |
 | Signature Verifier | `?wallet=` (or `?address=`), `?message=`, `?signature=` | Fills the fields, and verifies once on load when all three are present |
 
-The address chip menu (`components/ui/AddressChip/forwardableTools.ts`) links to the converter, the approval checker, Address Origins, and the signature verifier at their default addresses with `?address=`. Until a page is approved its menu entry leads to a 404, and after an admin renames a page the catch-all route's redirect to the new slug drops the query string.
+The address chip menu (`components/ui/AddressChip/forwardableTools.ts`) links to the converter, the approval checker, Address Origins, the counterparty check, and the signature verifier at their default addresses with `?address=`. A contract's chip offers only the converter and the counterparty check. Until a page is approved its menu entry leads to a 404, and after an admin renames a page the catch-all route's redirect to the new slug drops the query string.
 
-**Sessions.** The approval checker endpoint requires login, so its form shows a sign-in note to a signed-out visitor, and Address Origins limits a signed-out visitor to one wallet and one hop. Both decide this in the browser from the server-seeded session, so the server sends the widget nothing specific to the visitor.
+**Sessions.** The approval checker endpoint requires login, so its form shows a sign-in note to a signed-out visitor, and Address Origins limits a signed-out visitor to one wallet and one hop. Both decide this in the browser from the server-seeded session, so the server sends the widget nothing specific to the visitor. The counterparty check is the opposite: its endpoint decides the tier from the session and marks each withheld signal `not-checked` with the reason `sign-in`. The widget lists each withheld signal with a line saying it needs an account, and draws one sign-in button above the list. When the visitor signs in, the form runs the same check again without another click.
 
 **Large tools load separately.** `widgets.core.ts` is loaded with the site layout, so a widget's static imports are downloaded on every page. `AddressGeneratorWidget` and `AddressOriginsWidget` load their tool through `next/dynamic`, which keeps the generator's QR code library and the tracer's panel, chain, and streaming hook in chunks fetched only on a page that embeds them, while the tool still renders on the server. The generator's notice that keys never leave the browser, and the tracer's reading guide, are part of the widget, so editing the page text cannot remove them.
 
@@ -110,9 +113,47 @@ The address chip menu (`components/ui/AddressChip/forwardableTools.ts`) links to
 
 The calculator works out per-year, per-month, and per-day TRX in the browser (`lib/estimateStakingReward.ts`) as simple interest, because rewards are claimed by hand at most once a day and only compound if re-staked. The block reward assumes each producer makes an equal share of blocks, so a producer that misses blocks pays slightly less than shown. Before the first refresh finishes, the widget says the figures are being calculated.
 
+## Counterparty Check
+
+`/tools/counterparty-check` investigates a third-party address before the visitor sends money to it or agrees to receive money from it. The visitor gives the address and a direction, `send` or `receive`. The check returns eight graded signals and a verdict. The direction changes some rules and the order the signals are shown in (`COUNTERPARTY_SIGNAL_ORDER` in `@/types`): a send leads with impersonation, because address poisoning is how most mistaken sends happen, and a receive leads with the taint signals, because the visitor's worry is where the money came from.
+
+**Levels.** Each signal is `stop`, `check`, `clear`, or `not-checked` with a `CounterpartyNotCheckedReason`. A read that failed is always `not-checked`, never `clear`, because a person deciding whether to pay must not read a failed check as a clean one. The verdict is the worst level among the signals that ran, and `not-checked` only when none ran.
+
+| Signal | Source | `stop` | `check` | Signed out |
+|---|---|---|---|---|
+| `risk-tags` | The address tags module's active tags on the address | Any tag `getAddressTagWarnings` lists, such as `ofac:sdn` or `usdt:frozen` | — | Runs |
+| `account` | TronGrid `/wallet/getaccount` | — | Never activated; a contract when sending; younger than 7 days (`NEW_ACCOUNT_DAYS`) | Runs |
+| `control` | The owner permission from the same record | — | The owner permission no longer holds the account's own key (`classifyOwnerControl`) | Sign-in prompt |
+| `tronscan` | TronScan account security, through the providers module | Blacklisted, fraud transactions, or fraud token creator | Memo spam | Sign-in prompt |
+| `direct-exposure` | `contacts` chain read, tagged | Received value from a flagged address | Sent value to a flagged address | Sign-in prompt |
+| `flow-exposure` | `flow` chain read, tagged; forward for a send, backward for a receive | — | A flagged address within two hops | Sign-in prompt |
+| `impersonation` | `lookalikes` chain read over the first 200 contacts (`COUNTERPARTY_LOOKALIKE_CONTACT_LIMIT`) | The address shares its first and last characters with a contact's other counterparty and never moved value with that contact | — | Sign-in prompt |
+| `permission-changes` | `permissionChanges` chain read | — | Any permission update in the retention window | Sign-in prompt |
+
+Contact that never carried value, meaning no transfer of at least 1 TRX or 1 USDT, is listed under `direct-exposure` but does not raise its level, because flagged addresses send worthless transfers to thousands of strangers. A `flow` trace that a read limit cut short with no hits is `not-checked` with `too-large`, because the hops it did not read may hold one. When the address shares a lookalike pattern but did move value with the contact, it is the address being imitated, recorded with the role `imitated`, and the signal stays clear.
+
+**Why signed-out visitors get less.** The two signals a signed-out visitor gets cost one TronGrid call and one tag lookup. The chain reads spend ClickHouse time, which is charged to the signed-in visitor's own hourly quota on the `counterparty-check` account (the user id is the quota key), and TronScan calls spend the deployment's API key. The server decides the tier from `req.authSession`, so a caller cannot ask for more.
+
+| Part | Where | What it does |
+|---|---|---|
+| Service | `services/CounterpartyCheckService.ts` | Reads the account, TronScan, and the chain at the same time, then tags the target, its contacts, and the traced addresses in one lookup, grades, and sorts. Runs at most four ClickHouse reads at once, the account's concurrency limit: contacts, flow, and permission changes together, then the lookalike search over the contacts |
+| Grading | `services/CounterpartySignalGrader.ts` | Every rule in the table above, as plain functions of the reads |
+| Account source | `services/TronGridCounterpartyAccountSource.ts` | `{}` means never activated; `type: 'Contract'` marks a contract; `create_time` gives the age |
+| Tag source | `services/RegistryCounterpartyTagSource.ts` | Resolves `'address-tags'` per call and keeps active tags only; null when the service is missing or throws |
+| TronScan source | `services/TronScanCounterpartySecuritySource.ts` | Wraps `TronScanClient.getAccountSecurity` and reports whether the vendor is on and has a key |
+| Chain reads | `blockchain/chain-query/CounterpartyChainReader.ts` | Owned by the blockchain module; see its [README](../blockchain/README.md) |
+| Settings | `services/CounterpartyCheckSettingsStore.ts` | `{ tronScanEnabled }` under the `_kv` key `tools.counterpartyCheck.settings`, default on |
+| Types | `ICounterpartyCheckResult`, `CounterpartySignal`, `ICounterpartyCheckAdminStatus`, and the rest under `packages/types/src/tools/` | Shared by the backend and the widget |
+
+**TronScan needs two switches and a key.** The check asks TronScan only when its own switch on `/system/tools` → Settings is on, the TronScan vendor is enabled on `/system/system` → Configuration, and the vendor has an API key. With the check's switch off the signal reads `disabled`; with the vendor off it also reads `disabled`; with no key it reads `not-configured`. The Settings tab shows the vendor state beside the switch so an admin can see which one to change.
+
+| Endpoint | Body | Returns |
+|---|---|---|
+| `POST /api/tools/counterparty/check` | `{ address, direction }`; the address may be base58 or hex | `{ success, result: ICounterpartyCheckResult }`; 400 for an address that fails its checksum |
+
 ## Admin Page and Bootstrap Pages
 
-`/system/tools`, under the System container, has four tabs registered in the `tools-admin` menu namespace (`TOOLS_ADMIN_SUBMENU_NAMESPACE` in `@/types`): **Bootstrap**, **Schedules** (`SchedulerMonitor` filtered by `TOOLS_JOB_PREFIX`), **Database** (`CollectionBrowser` with prefix `module_tools_`), and **Logs** (`SystemLogsMonitor` scoped to `tronrelic:tools`). An admin runs the staking rewards refresh by hand from the Schedules tab.
+`/system/tools`, under the System container, has five tabs registered in the `tools-admin` menu namespace (`TOOLS_ADMIN_SUBMENU_NAMESPACE` in `@/types`): **Bootstrap**, **Settings** (the counterparty check's TronScan switch and the vendor state beside it), **Schedules** (`SchedulerMonitor` filtered by `TOOLS_JOB_PREFIX`), **Database** (`CollectionBrowser` with prefix `module_tools_`), and **Logs** (`SystemLogsMonitor` scoped to `tronrelic:tools`). An admin runs the staking rewards refresh by hand from the Schedules tab.
 
 The Bootstrap tab lists the CMS pages the module ships, from `services/TOOLS_BOOTSTRAP_PAGES.ts`, with the state of the address each would take and a **Create** button. `init()` binds that list with `pageBootstrap.createCatalog(...)`, and clicking Create proposes the page through the catalog, which calls `IPageService.proposePage`, the same path an AI tool uses, so it waits in `/system/curation` and nothing changes for visitors until a curator approves it. Each page is proposed under the Tools root of the page structure, which the curation queue shows as "Placed under". To offer another page, add an entry to that file. The tab draws the shared `PageBootstrapPanel` from `modules/pages`, which plugins get as `context.system.PageBootstrapPanel`; the state rules and refusal statuses are documented once, in [Page Bootstrap](../pages/README.md#page-bootstrap).
 
@@ -120,8 +161,10 @@ The Bootstrap tab lists the CMS pages the module ships, from `services/TOOLS_BOO
 |---|---|---|
 | `GET /api/admin/tools/bootstrap` | `{ success, pages: IToolsBootstrapPage[] }` | One row per offered page, with its `state` and the page holding the address, if any |
 | `POST /api/admin/tools/bootstrap/:id` | `{ success, page, curationId }`, 201 | A refusal takes the status `PAGE_BOOTSTRAP_REFUSAL_STATUS` maps its reason to: 404 for an unknown entry, 409 when a page holds the address, 503 when curation is not running |
+| `GET /api/admin/tools/counterparty-check/settings` | `{ success, status: ICounterpartyCheckAdminStatus }` | The check's settings, and whether the TronScan vendor is enabled and has a key |
+| `PUT /api/admin/tools/counterparty-check/settings` | `{ success, status }` after the change | Body `{ tronScanEnabled?: boolean }`; unknown fields are refused with 400 |
 
-Both sit behind `createAdminRateLimiter('tools-admin')` and `requireAdmin`.
+All four sit behind `createAdminRateLimiter('tools-admin')` and `requireAdmin`.
 
 **When Create is offered.** A page is created only when no page holds its address at that moment, and the button can be used again whenever the address is free, however many times the page existed before. The catalog asks `IPageService.findPageHoldingSlug` (any review or deletion state, slug or redirect history) and reports one of the `PageBootstrapState` values. The pages module refuses a new page on any address another page holds, and it counts a soft-deleted page and a page whose proposal was rejected as holding theirs, because deletion is soft and there is no purge. So in the `rejected`, `deleted`, and `redirect` states the button is replaced by a note naming the holding page; the admin acts on that page in `/system/pages`. Two clicks racing past the check still create one page, because the pages module refuses the second.
 
@@ -132,6 +175,8 @@ The Signature Verifier supports direct URL linking via query parameters: `/tools
 ### Rate Limiting and Authentication
 
 Endpoints are rate-limited at 30 requests per 60-second window per IP address, using the same Redis-backed `createRateLimiter` infrastructure as other public routes. All tools are unauthenticated except the approval checker, which is gated by the shared `requireLogin` middleware (`api/middleware/require-login.ts`) and has its own tighter limiter (10 requests per 60 seconds).
+
+The counterparty check is public and has its own limiter at 10 requests per 60 seconds, because a signed-in check runs about seven ClickHouse reads and a TronScan call, and even a signed-out one makes a TronGrid call on the queue block sync shares.
 
 The origins stream has its own limiter too, at 6 requests per 60 seconds. It is the one endpoint whose cost is not bounded by its own request: a signed-in caller can ask for ten wallets climbed twenty hops, and each uncached hop is two or three throttled TronGrid calls on the queue live block sync shares. At the general 30-per-minute limit one caller could commission tens of thousands of provider calls and leave the block feed running behind.
 
@@ -194,6 +239,8 @@ The controller validates all inputs with Zod schemas before reaching service cod
 | `message` | string | min 1 character |
 | `signature` | string | min 1 character |
 | `address` (approval) | string | 34-42 characters |
+| `address` (counterparty) | string | 34-44 characters after trimming, then a checksum check |
+| `direction` | enum | `send` or `receive` |
 | `timestamp` | integer | 0-32,503,680,000 (optional) |
 | `blockNumber` | integer | 1-999,999,999,999 (optional) |
 | `dateString` | string | max 100 characters (optional) |
@@ -214,9 +261,9 @@ Every entry in `TOOL_PAGES` is marked `cmsPage` today, so the handler declares `
 
 ## Module Lifecycle
 
-**init() phase:** Stores injected dependencies, registers TransactionModel with the database service, resolves `IChainParametersService` from the service registry, builds a TronWeb instance from `TronGridClient`, creates the address, calculator, signature, approval, timestamp, address-origins, and staking rewards services, creates ToolsController, and binds `TOOLS_BOOTSTRAP_PAGES` with the injected `pageBootstrap` and creates `ToolsAdminController` over the resulting catalog. Does NOT mount routes or register menu items.
+**init() phase:** Stores injected dependencies, registers TransactionModel with the database service, resolves `IChainParametersService` from the service registry, builds a TronWeb instance from `TronGridClient`, creates the address, calculator, signature, approval, timestamp, address-origins, and staking rewards services, creates ToolsController, builds the counterparty check service over the injected chain reader and TronScan source and creates its controller, and binds `TOOLS_BOOTSTRAP_PAGES` with the injected `pageBootstrap` and creates `ToolsAdminController` over the resulting catalog. Does NOT mount routes or register menu items.
 
-**run() phase:** Registers the Tools menu category and child items in the `main` namespace, the `/system/tools` entry under the System container, and the `tools-admin` tab row; registers the `http.sitemapEntries` handler that declares `/tools`; mounts the tools router at `/api/tools` with rate limiting and async error handling and the admin router at `/api/admin/tools`; registers every entry of `TOOL_FORM_WIDGET_TYPES` (`tools:stake-calculator`, `tools:energy-estimator`, `tools:timestamp-converter`, `tools:address-converter`, `tools:address-generator`, `tools:signature-verifier`, `tools:approval-checker`, `tools:address-origins`) and the `tools:staking-rewards` widget type on the injected `widgetsService`; and, when a scheduler is present, registers `tools:staking-rewards-refresh` with the module logger and starts a first refresh if nothing is stored.
+**run() phase:** Registers the Tools menu category and child items in the `main` namespace, the `/system/tools` entry under the System container, and the `tools-admin` tab row; registers the `http.sitemapEntries` handler that declares `/tools`; mounts the tools router at `/api/tools` with rate limiting and async error handling and the admin router at `/api/admin/tools`; registers every entry of `TOOL_FORM_WIDGET_TYPES` (`tools:stake-calculator`, `tools:energy-estimator`, `tools:timestamp-converter`, `tools:address-converter`, `tools:address-generator`, `tools:signature-verifier`, `tools:approval-checker`, `tools:address-origins`, `tools:counterparty-check`) and the `tools:staking-rewards` widget type on the injected `widgetsService`; and, when a scheduler is present, registers `tools:staking-rewards-refresh` with the module logger and starts a first refresh if nothing is stored.
 
 ## Further Reading
 

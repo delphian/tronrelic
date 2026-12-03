@@ -42,5 +42,6 @@ export const TOOL_PAGES: ReadonlyArray<IToolPage> = [
     { label: 'Signature Verifier', url: '/tools/signature-verifier', icon: 'ShieldCheck', order: 40, description: 'Check whether a TRON wallet signed a message, to confirm who controls an address. A link carrying the wallet, message, and signature verifies on load.', cmsPage: true },
     { label: 'Approval Checker', url: '/tools/approval-checker', icon: 'Shield', order: 45, description: 'Scan a TRON wallet\'s recent TRC20 token approvals for unlimited allowances, and see which contracts can spend its tokens.', cmsPage: true },
     { label: 'Address Origins', url: '/tools/address-origins', icon: 'GitBranch', order: 48, description: 'Trace a TRON wallet back through the accounts that activated it to find where it came from, and spot ancestors shared by several wallets.', cmsPage: true },
+    { label: 'Counterparty Check', url: '/tools/counterparty-check', icon: 'ShieldCheck', order: 49, description: 'Check a TRON address before you send money to it or receive money from it: risk tags, account age and control, and exposure to flagged wallets.', cmsPage: true },
     { label: 'Timestamp Converter', url: '/tools/timestamp-converter', icon: 'Clock', order: 50, description: 'Convert between Unix timestamps, calendar dates, and TRON block numbers, in either direction.', cmsPage: true }
 ];

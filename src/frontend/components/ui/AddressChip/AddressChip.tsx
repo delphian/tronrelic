@@ -29,6 +29,7 @@
 
 import { useCallback, useMemo } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { getAddressTagWarnings } from '@/types';
 import { Tooltip } from '../Tooltip';
 import { useModal } from '../ModalProvider';
 import { ChipToolsMenu, type ChipToolsMenuEntry } from '../ChipToolsMenu';
@@ -37,7 +38,6 @@ import { ChipToolsMenu, type ChipToolsMenuEntry } from '../ChipToolsMenu';
 // would close an import cycle through this file. The user barrel is skipped for
 // the established reason that it drags component CSS into every bundle.
 import { useAddressTags } from '../../../modules/address-tags/hooks/useAddressTags';
-import { getAddressTagWarnings } from '../../../modules/address-tags/lib/tagSeverity';
 import { AddressTagsEditor } from '../../../modules/address-tags/components/AddressTagsEditor/AddressTagsEditor';
 import { useAuthSession } from '../../../modules/user/components/SessionProvider';
 import { buildToolForwardUrl, type IForwardableTool } from './forwardableTools';

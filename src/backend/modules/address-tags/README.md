@@ -18,7 +18,7 @@ Central CRUD authority for free-text tags on TRON wallet addresses. Every surfac
 | Frontend client | `src/frontend/modules/address-tags/api/client.ts` (both surfaces) |
 | Frontend read cache | `useAddressTags(address)` — batches every chip's lookup into one `by-address` call, invalidate with `invalidateAddressTags(address)` |
 | Frontend editor | `AddressTagsEditor` — freeform comma-separated field, opened from the `TronAddress` chip's wrench menu ("Edit tags", admin only) |
-| Frontend severity | `lib/tagSeverity.ts` — the list deciding which tags render as a warning on the chip; kept in step with the sources by `__tests__/tag-severity-coverage.test.ts` |
+| Severity list | `ADDRESS_TAG_SEVERITIES` in `@/types` (`packages/types/src/address-tags/`), with `getAddressTagSeverity` and `getAddressTagWarnings` — the list deciding which tags are warnings, read by the chip and by the tools module's counterparty check; kept in step with the sources by `__tests__/tag-severity-coverage.test.ts` |
 | Frontend selector | `AddressSelector` (`components/ui/AddressSelector`, also `context.ui.AddressSelector`) — the canonical control for *choosing* an address; typeahead over `/suggest`, emits checksum-verified base58 only (`lib/tronAddress.isValidTronAddress`) |
 
 ## Why MongoDB
@@ -184,8 +184,10 @@ does shift slightly when its tags resolve. The alternative, reserving the icon's
 width on every chip, taxes every address on the site to spare the rare one, and
 only three tags classify.
 
-Which tags earn the marker is decided in
-`src/frontend/modules/address-tags/lib/tagSeverity.ts`. It is an explicit list,
+Which tags earn the marker is decided by `ADDRESS_TAG_SEVERITIES` in
+`packages/types/src/address-tags/`. It lives in `@/types` rather than the
+frontend because the tools module's counterparty check uses the same list to
+decide which counterparties count as flagged. It is an explicit list,
 not a rule over the reserved `ofac:` / `usdt:` / `chainalysis:` prefixes: those
 prefixes mean "written by a machine source", which coincides with "dangerous"
 only because every source here today is a risk feed, and a benign source added
@@ -255,7 +257,7 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 | `api/address-tags-admin.controller.ts` | Mutation/search/summary handlers + envelope validation |
 | `api/address-tags-sources.controller.ts` | Source status/run/screen/settings handlers |
 | `api/address-tags.routes.ts` | Router factories (guards applied at mount, except the injected login gate on `/by-tag`) |
-| `__tests__/` | Module lifecycle, CRUD semantics, provenance/reconcile semantics, source fixtures, frontend severity coverage |
+| `__tests__/` | Module lifecycle, CRUD semantics, provenance/reconcile semantics, source fixtures, severity list coverage |
 
 Consumers resolve the service via `context.services.get<IAddressTagService>('address-tags')` (or `watch()` for lifetime-sensitive callers) — never by importing this module.
 

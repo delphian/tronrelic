@@ -30,6 +30,20 @@ export function lookalikePatternSql(column: string): string {
 }
 
 /**
+ * The lookalike pattern of one address, computed in code.
+ *
+ * Gives the same text {@link lookalikePatternSql} computes in ClickHouse, so a
+ * query can compare a column's pattern with a known address's pattern passed
+ * as a parameter.
+ *
+ * @param address - A base58 address.
+ * @returns Its first and last characters, joined.
+ */
+export function lookalikePattern(address: string): string {
+    return address.slice(0, EDGE_CHARACTERS) + address.slice(-EDGE_CHARACTERS);
+}
+
+/**
  * The other addresses in a lookalike group, leaving out the address itself.
  *
  * @param self - The counterparty the group was found for.

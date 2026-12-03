@@ -9,6 +9,7 @@ export {
     estimateStakeFromEnergy,
     verifySignature,
     checkApprovals,
+    checkCounterparty,
     createAddressOriginsStream,
     convertTimestamp
 } from './client';

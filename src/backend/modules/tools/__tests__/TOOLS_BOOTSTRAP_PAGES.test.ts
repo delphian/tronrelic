@@ -86,6 +86,14 @@ describe('TOOLS_BOOTSTRAP_PAGES', () => {
         expect(proposal.body).toContain('```widget\n{"type":"tools:address-origins","config":{},"required":true}\n```');
     });
 
+    it('proposes the counterparty check page with its check widget at its default address', () => {
+        const { proposal } = TOOLS_BOOTSTRAP_PAGES[9];
+
+        expect(proposal.slug).toBe('/tools/counterparty-check');
+        expect(proposal.source).toBe('tools-module');
+        expect(proposal.body).toContain('```widget\n{"type":"tools:counterparty-check","config":{},"required":true}\n```');
+    });
+
     /**
      * Every tool address belongs to a CMS page, so a tool with no entry here
      * would have no way to get a page and would answer 404 for good.

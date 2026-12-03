@@ -18,7 +18,6 @@
  */
 
 import type {
-    AddressExplorerErrorReason,
     AddressExplorerSection,
     IAddressActivityQuery,
     IAddressActivityReader,
@@ -42,6 +41,7 @@ import type {
 import { CHAIN_DATA_RETENTION_DAYS } from '../chain-data/buildChainDataSchema.js';
 import { logger } from '../logger.js';
 import { createChainQueryToolkit } from './ChainQueryToolkit.js';
+import { toChainReadErrorReason } from './toChainReadErrorReason.js';
 import { buildAddressCounterpartiesTool } from './tools/buildAddressCounterpartiesTool.js';
 import { buildAddressProfileTool } from './tools/buildAddressProfileTool.js';
 import { buildAddressTransfersTool } from './tools/buildAddressTransfersTool.js';
@@ -75,28 +75,6 @@ export interface IAddressActivityTools {
 }
 
 /**
- * Turn a tool's failure into the reason the page shows.
- *
- * A read stopped by a size limit or by the call's deadline was too big for
- * this wallet, which the page answers by reading a shorter span. A used-up
- * quota or a full concurrency slot is not fixed by asking for less, so those
- * keep their own reasons.
- *
- * @param kind - The tool's `errorKind`.
- * @param reason - The tool's `errorReason`, set for limit errors.
- * @returns The page's reason.
- */
-function toErrorReason(kind: unknown, reason: unknown): AddressExplorerErrorReason {
-    let result: AddressExplorerErrorReason = 'failed';
-    if (kind === 'unavailable') {
-        result = 'unavailable';
-    } else if (kind === 'limit') {
-        result = reason === 'quota' ? 'quota' : reason === 'concurrency' ? 'busy' : 'too-large';
-    }
-    return result;
-}
-
-/**
  * Turn a tool's response envelope into a typed section.
  *
  * The envelope is built by `buildChainResponse` in this module, so its shape
@@ -121,7 +99,7 @@ function toSection<T>(response: unknown, pickData: (payload: Record<string, unkn
             data: pickData(payload)
         };
     } else {
-        const reason = toErrorReason(payload.errorKind, payload.errorReason);
+        const reason = toChainReadErrorReason(payload.errorKind, payload.errorReason);
         if (reason === 'failed') {
             // Input errors mean the page sent arguments the tool refused, which
             // is a bug here; the tool's own message says which argument.
