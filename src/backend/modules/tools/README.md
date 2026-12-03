@@ -251,7 +251,7 @@ The `contractType` value flows into a Redis cache key for energy stats aggregati
 
 ## Menu Registration
 
-The module creates a "Tools" container node in the `main` namespace with child entries for each tool, taken from `TOOL_PAGES` in `services/TOOL_PAGES.ts`. Menu items use memory-only persistence (recreated on each boot). The container sets no URL; the menu derives `/tools` from its label, and that address serves the category landing page listing every tool. Children link to their respective `/tools/*` pages.
+The module creates a "Tools" container node in the `main` namespace with child entries for each tool, taken from `TOOL_PAGES` in `services/TOOL_PAGES.ts`. Menu items use memory-only persistence (recreated on each boot). The container sets no URL; the menu derives `/tools` from its label, and that address serves the category landing page listing every tool. The container also sets the landing page's description and `seoTitle`, the `<title>` search engines see, because the label "Tools" is too short to rank on. An admin can change or clear the search title in the item's **Search title** field on `/system/menu`, which saves an override that survives restarts. That form has no description field, so the description changes only in code. Children link to their respective `/tools/*` pages.
 
 ## Sitemap Entries
 

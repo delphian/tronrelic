@@ -10,6 +10,9 @@
  * contrast case, which turns the landing page off too. The flag must also
  * survive a restart, both for persisted nodes and, through the overrides
  * collection, for memory-only nodes that a plugin re-registers.
+ *
+ * The landing page search title (`seoTitle`) is checked here too, because it
+ * survives a restart by the same two paths.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -206,5 +209,70 @@ describe('Hidden menu nodes', () => {
         const reregistered = await svc.create({ label: 'Plugin Page', url: '/plugins/example', order: 30, parent: null, enabled: true });
 
         expect(reregistered.hidden).toBe(true);
+    });
+});
+
+/**
+ * The landing page search title travels the same restart paths as `hidden`.
+ * The Tools container sets one in code on every boot, so an admin's change,
+ * including clearing it, must win over that code default after a restart.
+ */
+describe('Landing page search titles', () => {
+    let db: IDatabaseService;
+    let svc: MenuService;
+    let controller: MenuController;
+
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        db = createDatabase();
+        MenuService.__resetForTests();
+        MenuService.setDependencies(db);
+        svc = MenuService.getInstance();
+        await svc.initialize();
+        controller = new MenuController(svc);
+    });
+
+    it('serves the search title on the resolved landing page', async () => {
+        const tools = await svc.create({ label: 'Tools', url: '/tools', order: 10, parent: null, enabled: true, seoTitle: 'Free TRON Tools | TronRelic' });
+        await svc.create({ label: 'Converter', url: '/tools/converter', order: 0, parent: tools._id!, enabled: true });
+
+        const res = createResponse();
+        await controller.resolve(anonymousRequest({ url: '/tools' }), res);
+
+        expect(res.body.node.seoTitle).toBe('Free TRON Tools | TronRelic');
+    });
+
+    it('stores the search title on a persisted node and restores it on the next initialize', async () => {
+        await svc.create({ label: 'Guides', url: '/guides', order: 20, parent: null, enabled: true, seoTitle: 'TRON Guides | TronRelic' }, true);
+
+        MenuService.__resetForTests();
+        MenuService.setDependencies(db);
+        const restarted = MenuService.getInstance();
+        await restarted.initialize();
+
+        const guides = restarted.getTree('main').all.find((n) => n.url === '/guides');
+        expect(guides?.seoTitle).toBe('TRON Guides | TronRelic');
+    });
+
+    it('keeps an admin override over the code default when a module re-registers the node', async () => {
+        const codeDefault = { label: 'Tools', url: '/tools', order: 10, parent: null, enabled: true, seoTitle: 'Code title | TronRelic' };
+        const tools = await svc.create(codeDefault);
+        await svc.update(tools._id!, { seoTitle: 'Admin title | TronRelic' }, true);
+
+        await svc.delete(tools._id!);
+        const reregistered = await svc.create(codeDefault);
+
+        expect(reregistered.seoTitle).toBe('Admin title | TronRelic');
+    });
+
+    it('keeps a cleared search title cleared when a module re-registers the node', async () => {
+        const codeDefault = { label: 'Tools', url: '/tools', order: 10, parent: null, enabled: true, seoTitle: 'Code title | TronRelic' };
+        const tools = await svc.create(codeDefault);
+        await svc.update(tools._id!, { seoTitle: '' }, true);
+
+        await svc.delete(tools._id!);
+        const reregistered = await svc.create(codeDefault);
+
+        expect(reregistered.seoTitle).toBe('');
     });
 });

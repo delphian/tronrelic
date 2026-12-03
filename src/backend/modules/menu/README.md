@@ -84,7 +84,7 @@ Reads are public — the frontend chrome fetches without a token; per-user gatin
 | GET | `/api/menu/namespaces` | Public | All namespace ids |
 | GET | `/api/menu/namespace/:namespace/config` | Public | `IMenuNamespaceConfig` (defaults if unset) |
 | GET | `/api/menu/manage` | `requireAdmin` | Origin-tagged full tree incl. disabled/gated rows (admin UI only) |
-| POST | `/api/menu` | `requireAdmin` | Create persisted node. Body: `label` (required), `description`, `url`, `icon`, `order`, `parent` (24-hex ObjectId), `enabled`, `hidden`, `requiresGroups`, `requiresAdmin` |
+| POST | `/api/menu` | `requireAdmin` | Create persisted node. Body: `label` (required), `description`, `seoTitle` (up to `SEARCH_TITLE_LIMITS.max`, 120 characters; empty clears it), `url`, `icon`, `order`, `parent` (24-hex ObjectId), `enabled`, `hidden`, `requiresGroups`, `requiresAdmin` |
 | PATCH | `/api/menu/:id` | `requireAdmin` | Update node (any fields) |
 | DELETE | `/api/menu/:id` | `requireAdmin` | Delete node — no cascade |
 | PUT | `/api/menu/namespace/:namespace/config` | `requireAdmin` | Replace config. Body: `overflow`, `icons`, `layout`, `styling` |
@@ -102,7 +102,7 @@ Reads are public — the frontend chrome fetches without a token; per-user gatin
 | Collection | Keyed by | Contents |
 |------------|----------|----------|
 | `menu_nodes` | `_id` | Persisted (`persist=true`) nodes only — admin-created entries. Memory-only nodes never appear here |
-| `menu_node_overrides` | `(namespace, url)` | Admin customizations of memory-only nodes: `order`, `label`, `description`, `icon`, `enabled`, `hidden`. Applied over plugin defaults on every re-registration, so customizations survive restarts without plugin code changes. URL is the stable identity — URL-less nodes are ineligible; a URL change on a memory-only node does not survive restart |
+| `menu_node_overrides` | `(namespace, url)` | Admin customizations of memory-only nodes: `order`, `label`, `description`, `seoTitle`, `icon`, `enabled`, `hidden`. An empty `seoTitle` here is kept, so an admin can clear a title the code sets. Applied over plugin defaults on every re-registration, so customizations survive restarts without plugin code changes. URL is the stable identity — URL-less nodes are ineligible; a URL change on a memory-only node does not survive restart |
 | `menu_namespace_config` | `namespace` | Per-namespace rendering config (`overflow`, `icons`, `layout`, `styling`) |
 
 The Database tab of `/system/menu` browses all three through the core `CollectionBrowser` with the `menu_` prefix, which nothing else uses. Editing is off there: the service loads these collections into memory at startup and serves every read from memory, so an edited document would not reach the live menu until the next restart, and the next save from the Items or Configuration tab would overwrite it. Deleting stays on, because the browser is the only place to remove an override row that a removed plugin left behind; the deletion takes effect at the next restart.
@@ -125,7 +125,18 @@ The Database tab of `/system/menu` browses all three through the core `Collectio
 
 **Translated labels.** `MenuNavClient` renders every label through the localization module's `t()` in the `core` namespace, so a menu on a translated page shows the translations saved on `/system/localization`, and falls back to the stored English label when none exists. The key is `menu.<namespace>.url:<url>`, with slashes turned into colons and any other character the localization API refuses turned into underscores (`menuTranslationKey` in `src/frontend/modules/menu/lib/`). When a character had to be replaced or the key was cut to the 200-character limit, an eight-character hash of the original URL is appended, so two URLs that flatten alike still get separate keys; ordinary slug URLs never need it and stay readable. It is built from the URL rather than `_id` because memory-only nodes get a fresh `_id` on every boot, which is the same reason overrides are keyed by URL. Renaming a label keeps the key, so the existing translation shows as stale; changing a URL starts a new key. A node with no URL falls back to `menu.<namespace>.label:<label>`, which is rare because containers get a derived URL. The accessible names built from labels ("Expand {label} submenu", "More {namespace} menu items") are translated too, under `menu.nav.*`. Keys are discovered as the server renders them, so a label that only appears inside an opened dropdown or the "More" list must be added by hand on the Translations tab — or appears on its own once a visitor loads its category's landing page, which renders the same keys.
 
-Category landing pages (`CategoryLandingPage`) translate through the same keys, so one translation covers an item's menu link and its card. They also translate descriptions, under the label key plus `.description`, and the catch-all route uses both keys for the page's metadata so search engines see the translated title and description. Landing pages resolve in `main`, so their keys use that namespace.
+Category landing pages (`CategoryLandingPage`) translate through the same keys, so one translation covers an item's menu link and its card. They also translate descriptions, under the label key plus `.description`, and the catch-all route uses both keys for the page's metadata so search engines see the translated description and a translated title. Landing pages resolve in `main`, so their keys use that namespace.
+
+**Search titles.** A label is often one word, such as "Tools", which tells a searcher nothing. A container can therefore carry `seoTitle`, the landing page's `<title>`, set in code (the tools module sets one on `/tools`) or in the **Search title** field of the `/system/menu` item form. `resolveLandingSearchTitle` (`src/frontend/modules/menu/lib/`) chooses the title:
+
+| Case | `<title>` |
+|------|-----------|
+| No `seoTitle` | The translated label followed by `\| TronRelic` |
+| `seoTitle`, English page | `seoTitle` as written |
+| `seoTitle`, translated page, translation saved | The translation, stored under the label key plus `.seoTitle` |
+| `seoTitle`, translated page, no translation yet | The translated label followed by `\| TronRelic`, rather than an English title on a translated page |
+
+The `.seoTitle` key is looked up on every render, so it shows on `/system/localization` as missing until it is translated. Search results usually cut a title off after about 60 characters (`SEARCH_TITLE_LIMITS.budget`), and the form counts toward that. The page structure's landing pages, such as `/articles`, use the same rule with their root's `seoTitle`.
 
 Menu links and landing-page cards also pass through `localizeHref` (see the [Localization README](../localization/README.md#translating-text-in-code)), so on a translated page a link whose target is published in the same language points at that language's address, and active-item highlighting compares against it.
 

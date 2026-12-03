@@ -38,7 +38,7 @@ const NEW_ROOT_KEY = 'new';
 const PAGE_BATCH = 100;
 
 /** The fields of the "Add a root" panel before the admin types anything. */
-const EMPTY_DRAFT: IStructureRootDraft = { label: '', url: '', description: '', servesLandingPage: true };
+const EMPTY_DRAFT: IStructureRootDraft = { label: '', url: '', description: '', seoTitle: '', servesLandingPage: true };
 
 /**
  * Send one page structure request and return the structure it answers with.

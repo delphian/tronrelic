@@ -4,6 +4,7 @@ import { MenuService } from '../services/menu.service.js';
 import { ADMIN_NAMESPACES } from '../constants.js';
 import { isAdmin } from '../../../api/middleware/admin-auth.js';
 import type { IMenuNode, IMenuNodeWithChildren, IMenuTree, IMenuViewer, IAuthSession } from '@/types';
+import { SEARCH_TITLE_LIMITS } from '@/types';
 
 /**
  * Acceptable namespace identifiers. Lowercase ASCII, hyphens allowed,
@@ -78,6 +79,18 @@ const requiresGroupsField = z
     .optional();
 
 /**
+ * The landing page's `<title>` for search engines (`IMenuNode.seoTitle`).
+ * An empty string is kept rather than coerced away, because sending it is how
+ * an admin clears a title, including one a module set in code.
+ */
+const seoTitleField = z
+    .string()
+    .trim()
+    .max(SEARCH_TITLE_LIMITS.max)
+    .regex(SAFE_TEXT_REGEX, 'Search title may not contain control characters')
+    .optional();
+
+/**
  * Zod schema for creating a new menu node.
  *
  * Validates request body for POST /api/menu endpoint. All fields except label
@@ -108,6 +121,12 @@ const createNodeSchema = z.object({
         .max(500)
         .regex(SAFE_TEXT_REGEX, 'Description may not contain control characters')
         .optional(),
+
+    /**
+     * Optional `<title>` for the node's category landing page. Empty uses
+     * the label followed by the site name.
+     */
+    seoTitle: seoTitleField,
 
     /**
      * Optional navigation URL or route path.
@@ -185,6 +204,7 @@ const updateNodeSchema = z.object({
         .max(500)
         .regex(SAFE_TEXT_REGEX, 'Description may not contain control characters')
         .optional(),
+    seoTitle: seoTitleField,
     url: emptyStringAsUndefined(
         z
             .string()

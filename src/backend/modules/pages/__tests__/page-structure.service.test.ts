@@ -155,6 +155,24 @@ describe('PageStructureService', () => {
             ).rejects.toThrow('servesLandingPage must be true or false');
         });
 
+        it('stores a trimmed search title, and an empty one when none is given', async () => {
+            const plain = await service.createRoot({ label: 'Tools', url: '/tools', servesLandingPage: false });
+            const titled = await service.createRoot({ label: 'Articles', url: '/articles', seoTitle: '  TRON Guides | TronRelic ' });
+
+            expect(plain.seoTitle).toBe('');
+            expect(titled.seoTitle).toBe('TRON Guides | TronRelic');
+        });
+
+        it.each([
+            ['a control character', 'Line one\nLine two'],
+            ['more characters than the limit', 'x'.repeat(121)],
+            ['a value that is not text', 42 as unknown as string]
+        ])('refuses a search title with %s', async (_case, seoTitle) => {
+            const error = await service.createRoot({ label: 'Articles', url: '/articles', seoTitle }).catch((caught) => caught);
+            expect(error).toBeInstanceOf(PageStructureError);
+            expect(error.code).toBe('invalid');
+        });
+
         it('throws a PageStructureError coded invalid for bad input', async () => {
             const error = await service.createRoot({ label: '', url: '/x' }).catch((caught) => caught);
             expect(error).toBeInstanceOf(PageStructureError);
@@ -172,6 +190,13 @@ describe('PageStructureService', () => {
 
             expect(updated).toMatchObject({ label: 'Guides', url: '/articles', description: 'New text', servesLandingPage: true });
             expect(updated.pages.map((page) => page.id)).toEqual(['a']);
+        });
+
+        it('keeps the search title when it is not sent, and clears it when an empty one is sent', async () => {
+            const root = await service.createRoot({ label: 'Articles', url: '/articles', seoTitle: 'TRON Guides | TronRelic' });
+
+            await expect(service.updateRoot(root.id, { label: 'Guides' })).resolves.toMatchObject({ seoTitle: 'TRON Guides | TronRelic' });
+            await expect(service.updateRoot(root.id, { seoTitle: '' })).resolves.toMatchObject({ seoTitle: '' });
         });
 
         it('answers not-found for a root that does not exist', async () => {
@@ -432,13 +457,14 @@ describe('PageStructureService', () => {
             addPage(makePage('a', '/p/a', 'Alpha', '2026-03-01T00:00:00.000Z'));
             addPage(makePage('b', '/articles/b', 'Beta', '2026-04-01T00:00:00.000Z'));
             addPage(makePage('draft', '/p/draft', 'Draft'), false);
-            const root = await service.createRoot({ label: 'Articles', url: '/articles', description: 'Guides.' });
+            const root = await service.createRoot({ label: 'Articles', url: '/articles', description: 'Guides.', seoTitle: 'TRON Guides | TronRelic' });
             await service.setRootPages(root.id, ['b', 'draft', 'a']);
 
             expect(await service.getLanding('/articles', 'en')).toEqual({
                 label: 'Articles',
                 url: '/articles',
                 description: 'Guides.',
+                seoTitle: 'TRON Guides | TronRelic',
                 cards: [
                     { slug: '/articles/b', title: 'Beta', description: 'About Beta', updatedAt: '2026-04-01T00:00:00.000Z' },
                     { slug: '/p/a', title: 'Alpha', description: 'About Alpha', updatedAt: '2026-03-01T00:00:00.000Z' }

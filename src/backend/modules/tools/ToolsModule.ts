@@ -427,6 +427,10 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
                 // Also the /tools landing page's meta description and subtitle,
                 // so keep it a full sentence under ~160 characters.
                 description: 'Free TRON tools for wallets, energy, and tokens. Convert addresses, estimate energy costs, verify signatures, check token approvals, and trace wallet origins.',
+                // The /tools landing page's <title>. The label alone reads
+                // "Tools", which tells a searcher nothing; keep this within
+                // SEARCH_TITLE_LIMITS.budget so results pages show all of it.
+                seoTitle: 'Free TRON Tools: Energy, Staking & Wallets | TronRelic',
                 icon: 'Wrench',
                 order: 60,
                 parent: null,

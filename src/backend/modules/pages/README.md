@@ -162,26 +162,26 @@ The trail comes from the [page structure](#page-structure), not from the page's 
 |---|---|
 | One place per page | A page is placed under at most one root, because it has one trail. Adding a page that sits under another root moves it. The move removes the page from the other roots as they are stored at that moment, so two saves placing the same page at once can leave it under neither root, which an admin corrects by saving again, but never under both |
 | Breadcrumb trail | `getTrail(pageId)` returns the root the page is placed under as `[{ label, url }]`, or an empty list. Both public metadata endpoints send it as `trail`; see [Structured Data](#structured-data) |
-| Landing page | A root with `servesLandingPage` on is served by this module at its `url`: `getLanding(url, language)` returns the root's label and description and one card per page under it that visitors can reach, in the admin's order. A card's title and description are the page's own |
+| Landing page | A root with `servesLandingPage` on is served by this module at its `url`: `getLanding(url, language)` returns the root's label, description, and search title (`seoTitle`, empty when unset) and one card per page under it that visitors can reach, in the admin's order. A card's title and description are the page's own |
 | Translated landing page | In a language other than English a card is kept only when its page has a published translation into it, and it carries the translated title and description. A landing page with no card is not served, so the address falls through to whatever else answers there |
 | Landing page off | A root with `servesLandingPage` off points at an address another component serves, such as the Tools menu's `/tools`, and only supplies the breadcrumb step |
 | Not content | Placement is site organization an admin sets. It is stored outside the page document and is not held for review. A proposed page can name the root it starts under; see [Placing a new page](#placing-a-new-page) |
 
-A root's `url` must be a root-relative path of lowercase letters, digits, and hyphens, must not match the route blacklist, and must not be used by another root. A root that serves its landing page also may not take an address a page holds, because the catch-all route serves a CMS page first. A refusal is a `PageStructureError` with code `invalid` or `not-found`, whose message is written for the admin.
+A root's `url` must be a root-relative path of lowercase letters, digits, and hyphens, must not match the route blacklist, and must not be used by another root. Its `seoTitle` is trimmed and may hold no control characters and at most `SEARCH_TITLE_LIMITS.max` (120) characters. A root that serves its landing page also may not take an address a page holds, because the catch-all route serves a CMS page first. A refusal is a `PageStructureError` with code `invalid` or `not-found`, whose message is written for the admin.
 
-**Structure tab.** `/system/pages` → Structure lists every root with its pages. Pages are moved up, moved down, removed, and added from a picker of every page on the site, and each of those saves at once. The root's name, address, description, and landing page switch are a small form with its own Save. Each placed page shows whether it is live, not served (a draft, unpublished, or waiting for review), or deleted; the last two keep their place and are left off the landing page.
+**Structure tab.** `/system/pages` → Structure lists every root with its pages. Pages are moved up, moved down, removed, and added from a picker of every page on the site, and each of those saves at once. The root's name, address, description, search title, and landing page switch are a small form with its own Save. The search title becomes the landing page's `<title>`; left empty, the title is the name followed by `| TronRelic`. Each placed page shows whether it is live, not served (a draft, unpublished, or waiting for review), or deleted; the last two keep their place and are left off the landing page.
 
 Admin routes, under `/api/admin/pages` behind `requireAdmin`. Every change answers `{ roots }`, the whole structure after it, because moving a page changes two roots at once.
 
 | Method | Path | Body |
 |---|---|---|
 | GET | `/structure` | — |
-| POST | `/structure/roots` | `IPageStructureRootInput`: `label`, `url`, `description?`, `servesLandingPage?` (default true), `order?` |
+| POST | `/structure/roots` | `IPageStructureRootInput`: `label`, `url`, `description?`, `seoTitle?` (empty clears it), `servesLandingPage?` (default true), `order?` |
 | PATCH | `/structure/roots/:rootId` | The fields to change |
 | DELETE | `/structure/roots/:rootId` | —. The pages under the root are kept and are no longer placed |
 | PUT | `/structure/roots/:rootId/pages` | `{ pageIds }`, the root's pages in order |
 
-Public: `GET /api/pages/structure/landing?url=<path>&language=<code>` answers `{ landing }` (`IPageStructureLanding`) or 404. The site's catch-all route asks it after CMS pages and plugin pages and before menu categories, so a root that serves its landing page replaces the menu's category page at the same address. The frontend draws it with `PageStructureLanding` (`src/frontend/modules/pages/components/`), which lists the cards with the core `LinkCard` and writes `BreadcrumbList` and `ItemList` structured data. The heading and description are translated with the menu's keys for the root's address.
+Public: `GET /api/pages/structure/landing?url=<path>&language=<code>` answers `{ landing }` (`IPageStructureLanding`) or 404. The site's catch-all route asks it after CMS pages and plugin pages and before menu categories, so a root that serves its landing page replaces the menu's category page at the same address. The frontend draws it with `PageStructureLanding` (`src/frontend/modules/pages/components/`), which lists the cards with the core `LinkCard` and writes `BreadcrumbList` and `ItemList` structured data. The heading and description are translated with the menu's keys for the root's address, and the `<title>` follows the menu's [search title rule](../menu/README.md#node-semantics) with the root's `seoTitle`.
 
 **Sitemap.** `run()` registers a `http.sitemapEntries` handler that adds one entry per landing page the module serves in English, dated by its newest card. `listLandingAddresses()` supplies them.
 
@@ -416,6 +416,7 @@ interface IPageStructureRootDocument {
     label: string;               // Breadcrumb step and landing page heading
     url: string;                 // Address the step links to, such as /articles
     description: string;         // Landing page text; empty when unset
+    seoTitle?: string;           // Landing page <title>; absent on roots saved before it existed, read as empty
     servesLandingPage: boolean;  // False: another component serves `url`
     order: number;               // Sort position among roots
     pageIds: string[];           // Content ids of the placed pages, in landing-page order

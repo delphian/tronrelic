@@ -7,9 +7,9 @@
  * @module modules/localization/lib/createTranslator
  */
 
-import type { ITranslator, TranslationParams } from '@/types';
+import type { TranslationParams } from '@/types';
 import { DEFAULT_LANGUAGE, interpolateTranslation, matchRoutePattern } from '@/types';
-import type { ILocalizationSeed } from '../types';
+import type { ICatalogTranslator, ILocalizationSeed } from '../types';
 import { reportTranslationObservation } from './observationReporter';
 
 /**
@@ -22,9 +22,10 @@ import { reportTranslationObservation } from './observationReporter';
  *
  * @param seed - The page's language, path, and catalog.
  * @param namespace - `core`, or the id of the plugin rendering the text.
- * @returns A translator for that namespace.
+ * @returns A translator for that namespace, with `has` for callers that must
+ *   know whether a key is translated before choosing what to render.
  */
-export function createTranslator(seed: ILocalizationSeed, namespace: string): ITranslator {
+export function createTranslator(seed: ILocalizationSeed, namespace: string): ICatalogTranslator {
     const entries = seed.catalog[namespace];
     // Worked out once per translator rather than per lookup, since the page
     // path is fixed for the whole render.
@@ -53,5 +54,8 @@ export function createTranslator(seed: ILocalizationSeed, namespace: string): IT
         return interpolateTranslation(translated ?? fallback, params);
     };
 
-    return { language: seed.language, direction: seed.direction, t };
+    /** Whether the catalog holds a translation for the key; nothing is reported. */
+    const has = (key: string): boolean => entries?.[key] !== undefined;
+
+    return { language: seed.language, direction: seed.direction, t, has };
 }

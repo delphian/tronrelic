@@ -22,7 +22,7 @@
 import type { MenuNodeSerialized } from '@/shared';
 
 /** Which piece of an item's text the key is for. */
-export type MenuTranslationField = 'label' | 'description';
+export type MenuTranslationField = 'label' | 'description' | 'seoTitle';
 
 /** Characters a translation key may not contain; the backend accepts `[A-Za-z0-9_.:-]` only. */
 const UNSAFE_KEY_CHARACTERS = /[^A-Za-z0-9_.:-]/g;
@@ -30,8 +30,15 @@ const UNSAFE_KEY_CHARACTERS = /[^A-Za-z0-9_.:-]/g;
 /** Longest key the backend accepts. */
 const MAX_KEY_LENGTH = 200;
 
-/** Suffix that separates a description key from the label key of the same item. */
-const DESCRIPTION_SUFFIX = '.description';
+/**
+ * Suffix that separates each field's key from the label key of the same item.
+ * The label key has none, so existing label translations keep their keys.
+ */
+const FIELD_SUFFIXES: Record<MenuTranslationField, string> = {
+    label: '',
+    description: '.description',
+    seoTitle: '.seoTitle'
+};
 
 /**
  * Hash a string down to eight hex characters with the FNV-1a 32-bit algorithm.
@@ -69,9 +76,10 @@ function fnv1aHex(value: string): string {
  * other character the backend refuses becomes an underscore. Two items in
  * the same namespace that share a URL share a key, which is what a category
  * and the link to its own page want, since they show the same text. The
- * description key is the label key plus `.description`; the label part is
- * shortened first when needed, so the suffix always survives the length cap
- * and the two keys never collide.
+ * description key is the label key plus `.description`, and the search title
+ * key is the label key plus `.seoTitle`; the label part is shortened first
+ * when needed, so the suffix always survives the length cap and the keys
+ * never collide.
  *
  * A key that needed neither replacing nor shortening is left exactly as it
  * reads, because translators work with these keys on the Translations tab of
@@ -87,8 +95,8 @@ function fnv1aHex(value: string): string {
  * @param node - The item whose text is being translated; only its URL and
  *   label are read.
  * @param field - Whether the caller is rendering the item's label (the
- *   default, used by every menu) or its description (used by category
- *   landing pages).
+ *   default, used by every menu), its description (used by category
+ *   landing pages), or its search title (used by a landing page's metadata).
  * @returns A key in the backend's accepted format, at most 200 characters.
  */
 export function menuTranslationKey(
@@ -99,7 +107,7 @@ export function menuTranslationKey(
     const identity = node.url
         ? `url:${node.url.replace(/\//g, ':')}`
         : `label:${node.label.trim().toLowerCase()}`;
-    const suffix = field === 'description' ? DESCRIPTION_SUFFIX : '';
+    const suffix = FIELD_SUFFIXES[field];
     const identityKey = `menu.${namespace}.${identity}`;
     const safeKey = identityKey.replace(UNSAFE_KEY_CHARACTERS, '_');
     const budget = MAX_KEY_LENGTH - suffix.length;

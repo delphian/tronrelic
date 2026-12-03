@@ -19,6 +19,7 @@ import { buildMetadata, localizedAbsoluteUrl, toOpenGraphLocale } from '../../..
 import { localizeHref, localizePath, serializeInlineJson } from '@/types';
 import { fetchLocalizationSeed, getServerTranslator, resolveMetadataLanguage } from '../../../../modules/localization/server';
 import { menuTranslationKey } from '../../../../modules/menu/lib/menuTranslationKey';
+import { resolveLandingSearchTitle } from '../../../../modules/menu/lib/resolveLandingSearchTitle';
 import { getServerConfig } from '../../../../lib/serverConfig';
 import { getEnabledPluginPageConfig } from '../../../../lib/serverPluginRegistry';
 import { runPluginServerDataFetcher } from '../../../../lib/runPluginServerDataFetcher';
@@ -343,17 +344,25 @@ export async function generateMetadata({ params }: { params: Promise<IPageParams
 
     if (resolution.type === 'landing') {
         const landing = resolution.data;
-        const [{ siteUrl }, { t }] = await Promise.all([getServerConfig(), getServerTranslator(params)]);
+        const [{ siteUrl }, translator] = await Promise.all([getServerConfig(), getServerTranslator(params)]);
+        const { t } = translator;
         // Same keys the page body uses, which are the menu's keys for this
-        // address, so the title a search engine reads is the heading shown.
+        // address, so the label in the title is the heading shown.
         const keyNode = { url: landing.url, label: landing.label };
-        const title = t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode), landing.label);
+        const label = t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode), landing.label);
+        const title = resolveLandingSearchTitle({
+            translator,
+            namespace: CATEGORY_MENU_NAMESPACE,
+            keyNode,
+            translatedLabel: label,
+            seoTitle: landing.seoTitle
+        });
         // A landing page is indexable and listed in the sitemap, so it always
         // gets its own canonical. A root saved without a description falls
         // back to a generic one rather than inheriting the home page's.
         const description = landing.description
             ? t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode, 'description'), landing.description)
-            : t('category.meta.fallbackDescription', 'Browse {title} on TronRelic.', { title });
+            : t('category.meta.fallbackDescription', 'Browse {title} on TronRelic.', { title: label });
 
         return buildMetadata({
             siteUrl,
@@ -366,29 +375,36 @@ export async function generateMetadata({ params }: { params: Promise<IPageParams
 
     if (resolution.type === 'category') {
         const category = resolution.data;
-        const [{ siteUrl }, { t }] = await Promise.all([getServerConfig(), getServerTranslator(params)]);
+        if (!category.node.label) {
+            return {};
+        }
+        const [{ siteUrl }, translator] = await Promise.all([getServerConfig(), getServerTranslator(params)]);
+        const { t } = translator;
         // Same keys the page body uses, so a translated landing page sends
-        // search engines the translated title and description it displays.
+        // search engines the translated label and description it displays.
         const keyNode = { url: category.node.url ?? slug, label: category.node.label };
-        const title = category.node.label
-            ? t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode), category.node.label)
-            : '';
+        const label = t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode), category.node.label);
+        const title = resolveLandingSearchTitle({
+            translator,
+            namespace: CATEGORY_MENU_NAMESPACE,
+            keyNode,
+            translatedLabel: label,
+            seoTitle: category.node.seoTitle
+        });
         // A landing page is indexable and listed in the sitemap, so it always
         // gets its own canonical. A menu node saved without a description
         // falls back to a generic one rather than inheriting the home page's.
         const description = category.node.description
             ? t(menuTranslationKey(CATEGORY_MENU_NAMESPACE, keyNode, 'description'), category.node.description)
-            : t('category.meta.fallbackDescription', 'Browse {title} on TronRelic.', { title });
-        if (title) {
-            return buildMetadata({
-                siteUrl,
-                language,
-                title,
-                description,
-                path: slug
-            });
-        }
-        return {};
+            : t('category.meta.fallbackDescription', 'Browse {title} on TronRelic.', { title: label });
+
+        return buildMetadata({
+            siteUrl,
+            language,
+            title,
+            description,
+            path: slug
+        });
     }
 
     return {};

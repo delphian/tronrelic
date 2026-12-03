@@ -19,4 +19,4 @@ export { createTranslator } from './lib/createTranslator';
 export { buildLanguageAlternates } from './lib/buildLanguageAlternates';
 export type { ILanguageAlternate } from './lib/buildLanguageAlternates';
 export { LANGUAGE_REQUEST_HEADER } from './lib/LANGUAGE_REQUEST_HEADER';
-export type { ILocalizationSeed } from './types';
+export type { ILocalizationSeed, ICatalogTranslator } from './types';

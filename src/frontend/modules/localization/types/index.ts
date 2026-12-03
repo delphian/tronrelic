@@ -3,3 +3,4 @@
  */
 
 export type { ILocalizationSeed } from './ILocalizationSeed';
+export type { ICatalogTranslator } from './ICatalogTranslator';

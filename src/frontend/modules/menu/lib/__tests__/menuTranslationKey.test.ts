@@ -1,7 +1,7 @@
 /// <reference types="vitest" />
 
 /**
- * Translation key tests for menu item labels and descriptions.
+ * Translation key tests for menu item labels, descriptions, and search titles.
  *
  * The key must stay the same across backend restarts, so it comes from the
  * item's URL rather than its id, and it must match the format the backend's
@@ -46,6 +46,17 @@ describe('menuTranslationKey', () => {
         const descriptionKey = menuTranslationKey('main', node, 'description');
         expect(descriptionKey.endsWith('.description')).toBe(true);
         expect(descriptionKey).not.toBe(labelKey);
+    });
+
+    it('gives the search title its own key, apart from the label and description keys', () => {
+        const node = { url: '/tools', label: 'Tools' };
+        expect(menuTranslationKey('main', node, 'seoTitle')).toBe('menu.main.url::tools.seoTitle');
+
+        const long = { url: `/${'x'.repeat(400)}`, label: 'Long' };
+        const seoKey = menuTranslationKey('main', long, 'seoTitle');
+        expect(seoKey.endsWith('.seoTitle')).toBe(true);
+        expect(seoKey).toMatch(BACKEND_KEY_PATTERN);
+        expect(seoKey).not.toBe(menuTranslationKey('main', long, 'description'));
     });
 
     it('produces keys the backend accepts for query strings, spaces, non-Latin text, and long URLs', () => {

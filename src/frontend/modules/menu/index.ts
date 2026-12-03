@@ -34,6 +34,8 @@ export { CategoryLandingPage } from './components';
 export { MenuSeedProvider, useMenuSeed } from './components';
 export { TabBar } from './components';
 export type { ITabBarProps } from './components';
+export { SearchTitleField } from './components';
+export type { ISearchTitleFieldProps } from './components';
 
 // Hooks
 export { useMenuConfig, useBodyScrollLock, useMenuTree } from './hooks';
