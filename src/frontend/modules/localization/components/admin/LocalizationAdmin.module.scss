@@ -1,14 +1,11 @@
 @use '../../../../app/breakpoints' as *;
 
 /**
- * Shared styles for the localization admin tabs. They are one surface split
- * across tabs, so the forms, tables, and status text read the same on each.
- *
- * Every tab is one panel: a header row with the title, a short meta line, and
- * the controls, then an optional add form, then a flush table. Explanations
- * live in placeholders, empty states, and the toasts that follow an action,
- * rather than in paragraphs above the table that an administrator reads once
- * and then scrolls past on every visit.
+ * Shared styles for the localization admin tabs, so forms, tables, and status
+ * text read the same on each. Every tab is one panel: a header row (title,
+ * meta line, controls), an optional add form, then a flush table.
+ * Explanations go in placeholders, empty states, and toasts rather than in
+ * paragraphs above the table.
  */
 
 /* Muted helper text, such as a notice inside a form. */
@@ -19,13 +16,9 @@
     line-height: var(--line-height-normal);
 }
 
-/*
- * The add form opened from a panel's header. Fields and the submit button sit
- * on one row and wrap in a narrow container. The fields carry labels but no
- * hints, so every field ends at its input and bottom alignment puts the button
- * level with the inputs. The hairline below separates the form from the
- * table's header row.
- */
+/* Add form opened from a panel header: fields and submit on one wrapping row.
+ * Fields have labels but no hints, so bottom alignment levels the button with
+ * the inputs. The hairline separates it from the table header. */
 .add_form {
     display: flex;
     flex-wrap: wrap;
@@ -52,9 +45,8 @@
     min-width: 0;
 }
 
-/* A labelled group of switches inside the add form's row, such as the
-   languages a new route is published in. A fieldset, so the label is
-   announced for every switch in the group. */
+/* A labelled group of switches in the add form, as a fieldset so the label is
+   announced for every switch. */
 .form_toggles {
     display: flex;
     flex-direction: column;
@@ -80,8 +72,8 @@
     align-items: center;
 }
 
-/* The search box and its button wrap as one unit, so the button never ends up
-   alone on a line below the strip. */
+/* Search box and button wrap as one unit, so the button is never left alone
+   on a line. */
 .filters_search {
     display: flex;
     flex: 1 1 var(--max-width-xs);
@@ -95,12 +87,8 @@
     min-width: 0;
 }
 
-/*
- * Translation table column shares. Without them the text column took the
- * whole width and the key column collapsed to a few characters, because
- * identifiers may break between any two letters. The actions column keeps
- * its own shrink width.
- */
+/* Translation table column shares. Without them the key column collapses,
+ * because identifiers may break between any two letters. */
 .col_key {
     width: 24%;
 }
@@ -109,9 +97,7 @@
     width: 76%;
 }
 
-/* The English source above its editor in one cell. Stacking them gives each
-   the column's full width, so long descriptions wrap onto fewer lines than
-   they did in two side-by-side columns. */
+/* English source above its editor in one cell, each at full column width. */
 .text_stack {
     display: flex;
     flex-direction: column;
@@ -119,8 +105,7 @@
     min-width: 0;
 }
 
-/* Rows hold text of different heights, so every cell starts at the top
-   rather than centring the editor and buttons against a tall English cell. */
+/* Rows hold text of different heights, so cells align to the top. */
 .translation_table td {
     vertical-align: top;
 }
@@ -132,8 +117,7 @@
     overflow-wrap: anywhere;
 }
 
-/* A primary value with quiet metadata on the same line, wrapping when the
-   cell is narrow. Keeps each row one line tall where the content allows. */
+/* A primary value with quiet metadata on the same line, wrapping when narrow. */
 .cell_inline {
     display: flex;
     flex-wrap: wrap;
@@ -163,14 +147,9 @@
     overflow-wrap: anywhere;
 }
 
-/*
- * One set of translation counts on the Languages tab: translated, stale, and
- * missing as three numbers in the colours the Translations tab gives those
- * statuses. The words are written once, in the column header or the legend
- * line, rather than in every cell, where they made each count column several
- * hundred pixels wide. Tabular figures keep the numbers from shifting as they
- * change.
- */
+/* Translation counts on the Languages tab: translated, stale, and missing in
+ * their status colours. The words appear once, in the header or legend, to
+ * keep count columns narrow. Tabular figures stop the numbers shifting. */
 .progress {
     display: inline-flex;
     gap: var(--gap-2xs);
@@ -200,21 +179,16 @@
     color: var(--color-text-subtle);
 }
 
-/* The key to the counts, under the column name in the header row. Normal
-   case, so it reads as a key to the column rather than a second heading. */
+/* The counts' key under the column name, in normal case so it reads as a key. */
 .th_legend {
     display: block;
     text-transform: none;
     letter-spacing: var(--letter-spacing-normal);
 }
 
-/*
- * The same key as a line above the table, for when the table stacks its rows
- * and hides the header that carries it. Queried against the panel because the
- * line sits outside the table's own container. The panel's content box is a
- * card padding narrower than the flush table, so the line appears slightly
- * before the table stacks rather than after, which only repeats the key.
- */
+/* The same key above the table, for when stacked rows hide the header.
+ * Queried against the panel, which is slightly narrower than the flush table,
+ * so the line may appear just before the table stacks. */
 .progress_key {
     display: none;
     margin: 0;
@@ -245,12 +219,8 @@
     color: var(--color-text);
 }
 
-/*
- * One cell of the routes grid: the publish switch for that language beside the
- * count of keys still missing in it. Pairing them puts the decision and the
- * evidence for it in the same place, instead of in two columns that each
- * repeat the language list.
- */
+/* Routes grid cell: the language's publish switch beside its missing-key
+ * count, so the decision and its evidence sit together. */
 .route_cell {
     display: inline-flex;
     gap: var(--gap-xs);
@@ -264,8 +234,7 @@
     align-items: center;
 }
 
-/* The language code inside a routes grid cell. The column header names the
-   language at full width, so the code shows only once the header is hidden. */
+/* Language code in a routes grid cell, shown only once the header is hidden. */
 .route_cell_code {
     display: none;
     font-size: var(--font-size-caption);
@@ -281,18 +250,13 @@
 }
 
 /*
- * The routes grid below the width at which the shared Table stacks it
- * (`stackAt="mobile"`, so the breakpoint here must stay the same). None of the
- * grid's cells carries a `label`, because a labelled cell takes a whole line on
- * a phone and a route has a cell for every language: one line each made a
- * route about 330px tall. Unlabelled cells instead flow along the entry's
- * wrapping row, so the language cells, each showing its code, switch, and
- * count, sit several to a line under the pattern.
+ * Stacked routes grid; the breakpoint must match the Table's
+ * `stackAt="mobile"`. Its cells carry no `label`, because a labelled cell
+ * takes a whole phone line and a route has one cell per language. Unlabelled
+ * cells flow several to a line under the pattern instead.
  *
- * The pattern takes a full line so every route's language cells start at the
- * left edge. The shared Table's stacked rules give a cell no width, so
- * `width: 100%` here is what its flex basis resolves to. The actions move to
- * the end of the last line.
+ * The pattern takes a full line so language cells start at the left edge
+ * (`width: 100%` sets its flex basis); actions move to the end of the last line.
  */
 @container table (max-width: #{$breakpoint-mobile-lg}) {
     .route_heading_cell {
@@ -317,8 +281,7 @@
     white-space: nowrap;
 }
 
-/* A panel header's buttons and pager, wrapping onto a second line when the
-   panel is too narrow for them, so the pager never widens the page. */
+/* Panel header buttons and pager, wrapping so the pager never widens the page. */
 .header_actions {
     display: flex;
     flex-wrap: wrap;
@@ -328,8 +291,7 @@
     min-width: 0;
 }
 
-/* Cancel and save buttons at the foot of a dialog, such as the language
-   prompt editor, kept to the right where a dialog's confirm action sits. */
+/* Cancel and save at the foot of a dialog, kept to the right. */
 .dialog_actions {
     display: flex;
     gap: var(--form-footer-gap);
@@ -344,14 +306,12 @@
     font-size: var(--font-size-body-sm);
 }
 
-/* The settings tab's model select keeps a readable width instead of
-   stretching across the whole panel. */
+/* Settings tab model select, kept to a readable width. */
 .model_field {
     max-width: var(--max-width-md);
 }
 
-/* Body of the toast shown after an AI translation request: the model's
-   remarks, its per-key notes, and the cost line. */
+/* Toast body after an AI translation request: remarks, per-key notes, cost. */
 .suggestion_summary {
     display: flex;
     flex-direction: column;
@@ -373,10 +333,8 @@
     font-size: var(--font-size-caption);
 }
 
-/* Text for screen readers only, such as the header of an actions column. The
-   project keeps this pattern scoped to the component rather than global. The
-   1px box is functional, not a design value: it keeps the text in the
-   accessibility tree while drawing nothing. */
+/* Screen-reader-only text, such as an actions column header. Scoped to the
+   component by project convention; the 1px box is functional. */
 .visually_hidden {
     position: absolute;
     width: 1px;
@@ -387,17 +345,13 @@
 }
 
 /*
- * The translation table stacks its rows on a phone. The languages and routes
- * tables use the shared Table's `stackAt` instead. This table is the exception
- * because each entry needs the row's buttons on the key's line and the editor
- * on a line of its own below them, and the shared layout can only put a row's
- * last cell at the end of its last line. Reacts to the shared Table's own
- * container width, so it is correct in a slide-over too.
+ * The translation table's own stacked layout (the other tables use the
+ * Table's `stackAt`). Each entry needs its buttons on the key's line and the
+ * editor on its own line below, which the shared layout cannot do. Queries
+ * the Table's container, so it also works in a slide-over.
  *
- * Each entry is a two-column grid: the key heads it with the buttons at the
- * right, and the English with its editor takes the full width underneath. Only
- * the editor's cell carries a `data-label`, which names the language above the
- * editor; the key needs no caption and the buttons carry their own labels.
+ * Grid areas: key and actions on top, the English and editor full width
+ * below. Only the editor cell has a `data-label`, naming the language.
  */
 @container table (max-width: #{$breakpoint-mobile-lg}) {
     .stack_table,

@@ -1,25 +1,16 @@
 /**
- * Styles for the AI Tools Query tab — a multi-turn chat surface on the
- * core /system/ai-tools dashboard. Visual surfaces come from Card / Button /
- * Badge primitives; this module adds the workspace that fills the viewport,
- * the rail-plus-card layout, and the scrolling transcript with its
- * jump-to-latest control and the composer that scrolls inside it, directly
- * after the newest turn, like a terminal's input line.
+ * Styles for the AI Tools Query tab, a multi-turn chat on /system/ai-tools:
+ * the viewport-filling workspace, the rail-plus-card layout, and the
+ * scrolling transcript with its jump-to-latest control and the composer that
+ * scrolls in after the newest turn, like a terminal's input line.
  *
- * Turn rendering lives in TranscriptTurn.module.scss and the conversation list
- * in ConversationRail.module.scss. Responsive behaviour is driven by container
- * queries on `.query` so the tab adapts whether the dashboard renders
- * full-width or in a narrower panel.
+ * Turns are styled in TranscriptTurn.module.scss and the conversation list in
+ * ConversationRail.module.scss. Container queries on `.query` handle width.
  */
 
 @use '../../../../../../breakpoints' as *;
 
-/*
- * Tab-scoped semantic tokens. Defined here (not in core semantic-tokens.scss)
- * because they describe sizing contracts unique to this chat surface. The
- * height floors keep the pane usable on a short viewport, and the transcript
- * gap is named because the transcript and the log inside it share one rhythm.
- */
+/* Tab-scoped tokens: sizing specific to this chat surface. */
 .query {
     --query-chat-height-min: 24rem;
     --query-rail-width: 17rem;
@@ -27,9 +18,8 @@
     --query-triggers-max-height: 45%;
     /* Space between turns, and between the newest turn and the composer. */
     --query-transcript-gap: var(--gap-md);
-    /* Where the pane starts, in px from the top of the document. Written by the
-       tab from a live measurement; the fallback only matters for the instant
-       before that measurement lands. */
+    /* Pane top in px from the document top, written by the tab from a live
+       measurement; the fallback covers the first instant. */
     --query-chat-top: 16rem;
 
     container-type: inline-size;
@@ -59,12 +49,10 @@
  * WORKSPACE — the rail and the chat card side by side, filling the viewport.
  * ===========================================================================
  *
- * The height is the rest of the screen below wherever the workspace begins,
- * floored so a short window still gets a usable pane. This is a definite
- * height on purpose: the transcript can only scroll inside a box whose size
- * does not depend on its content, and a min-height alone (what this used to
- * be) let the conversation push the card and the page taller with every turn.
- * `100vh` is the fallback for a browser without dynamic viewport units.
+ * A definite height (the rest of the screen, with a floor), because the
+ * transcript can only scroll inside a box whose size does not depend on its
+ * content; a min-height lets each turn grow the page. `100vh` is the fallback
+ * for browsers without dynamic viewport units.
  */
 .workspace {
     display: grid;
@@ -79,8 +67,7 @@
     grid-template-columns: var(--query-rail-width) minmax(0, 1fr);
 }
 
-/* Narrow: the rail stacks above the chat at a capped height rather than
-   squeezing the transcript sideways. */
+/* Narrow: the rail stacks above the chat at a capped height. */
 @container ai-query (max-width: #{$breakpoint-mobile-lg}) {
     .workspace_rail_open {
         grid-template-columns: minmax(0, 1fr);
@@ -118,15 +105,9 @@
     color: var(--color-primary);
 }
 
-/* The conversation's opening line, clipped to one line so a long prompt never
-   pushes the header's controls out of reach.
-
-   Set at --font-size-caption to match .rail_title, the "Conversations" heading
-   in the rail immediately to its left. The two label the same kind of thing —
-   one names the open conversation, the other names the list of past ones — so a
-   larger size here made the header read as the page's title rather than as one
-   label beside another. Every other item in this header row (the saved-prompt
-   trigger, the cost, the streaming note) already sits at caption. */
+/* The conversation's opening line, clipped to one line so the header's
+   controls stay reachable. Caption size, matching the rail's "Conversations"
+   heading and the rest of this row, so it reads as a label, not a page title. */
 .chat_title {
     flex: 1 1 8rem;
     min-width: 0;
@@ -183,14 +164,10 @@
 }
 
 /*
- * The one scrolling region of the chat. The longhands are deliberate: Next's
- * default PostCSS pipeline rewrites the `flex` shorthand's `0` basis to `0%`,
- * and a percentage basis inside a flex parent whose height is not yet known
- * falls back to the content's height — which is exactly the growth this rule
- * exists to prevent. The longhands pass through untouched.
- *
- * Holds the conversation log and, directly after it, the composer, so the
- * composer scrolls with the conversation like a terminal's input line.
+ * The chat's one scrolling region, holding the log and then the composer.
+ * Flex longhands on purpose: Next's PostCSS rewrites a `flex` shorthand's `0`
+ * basis to `0%`, which here falls back to content height and lets the
+ * transcript grow instead of scroll.
  */
 .transcript {
     flex-grow: 1;
@@ -205,9 +182,8 @@
     scroll-behavior: auto;
 }
 
-/* The conversation itself, and the page's live region. Kept separate from the
-   composer so screen readers announce new turns but not the operator's own
-   typing or the composer's controls. */
+/* The conversation and the live region. Separate from the composer so screen
+   readers announce new turns but not the operator's typing. */
 .log {
     display: flex;
     flex-direction: column;
@@ -233,8 +209,8 @@
     flex-shrink: 0;
 }
 
-/* Floats over the transcript's bottom edge while the reader is away from the
-   live edge, and only then; a pill so it reads as a control, not content. */
+/* Floats over the transcript's bottom edge while the reader is scrolled away
+   from the latest turn. */
 .scroll_to_bottom {
     position: absolute;
     left: 50%;
@@ -259,11 +235,7 @@
     }
 }
 
-/*
- * Leftover audit records the transcript has no link to. Sits at the foot of the
- * transcript, set apart by a rule and a quiet label so it reads as a footnote to
- * the conversation rather than as the summary table the transcript replaced.
- */
+/* Audit records the transcript has no link to, as a footnote at its foot. */
 .unlinked_records {
     display: flex;
     flex-direction: column;
@@ -277,9 +249,8 @@
     color: var(--color-text-muted);
 }
 
-/* A new chat's one line of guidance, set left above the prompt line like the
-   banner a terminal agent prints when it starts. It does not grow, so the
-   prompt line sits near the top of an empty pane rather than at its foot. */
+/* A new chat's line of guidance above the prompt line. It does not grow, so
+   the prompt sits near the top of an empty pane. */
 .empty_state {
     display: flex;
     align-items: center;
@@ -293,9 +264,8 @@
     color: var(--color-primary);
 }
 
-/* The saved prompt's triggers, opened above the editor strip. Capped and
-   scrolling so several trigger rows narrow the transcript rather than pushing
-   the composer off the bottom of a fixed-height card. */
+/* The saved prompt's triggers above the editor strip. Capped and scrolling so
+   they never push the composer off the fixed-height card. */
 .triggers_panel {
     flex-shrink: 0;
     max-height: var(--query-triggers-max-height);
@@ -308,11 +278,8 @@
  * content inside the scrolling transcript.
  * ===========================================================================
  *
- * The composer follows the newest turn inside the transcript, with no rule,
- * tint, or boxed field between them, so the pane reads as one command-line
- * session that scrolls as a whole rather than an output window above a
- * separate input form. It takes the transcript's own padding, so the prompt
- * line sits in the same column as the sent messages above it.
+ * No rule or boxed field separates it from the newest turn, so the pane reads
+ * as one command-line session, with the prompt in the messages' column.
  */
 .composer {
     display: flex;
@@ -321,13 +288,9 @@
     flex-shrink: 0;
 }
 
-/* The prompt line carries the wash and the focus ring, so the field inside
-   draws neither, and takes the line's face, size, and line height so its text
-   sits beside the glyph exactly as a sent message's does. Two classes so these
-   win over the Textarea primitive's own single-class size and variant rules
-   whatever order the stylesheets load in. Height is set from script as the
-   text grows; resize is off because the line grows on its own and a drag
-   handle would fight it. */
+/* The field draws no border, wash, or ring and inherits the line's type.
+   Two classes so these beat the Textarea primitive's single-class rules in
+   any load order. Script sets the height as text grows, so resize is off. */
 .composer .composer_input {
     border: none;
     background: transparent;
@@ -344,8 +307,7 @@
     }
 }
 
-/* The granted-tool chips and the model, tools, and send controls, kept quiet
-   beneath the prompt line like an agent's status line. */
+/* Granted-tool chips and the model, tools, and send controls under the prompt. */
 .composer_status {
     display: flex;
     flex-direction: column;
@@ -359,8 +321,7 @@
     gap: var(--gap-xs);
 }
 
-/* Chips for the tools the next message may call, granted from the footer
-   dropdown. Each is a button: clicking one revokes that tool for this message. */
+/* Tools the next message may call. Clicking a chip revokes that tool. */
 .composer_chips {
     display: flex;
     flex-wrap: wrap;
@@ -412,23 +373,18 @@
     }
 }
 
-/* Per-query model override dropdown. Padding and type both come from the shared
- * <Select> primitive's `sm` step, so this only caps the width in the composer
- * footer (the class lands on the Select wrapper). */
+/* Per-query model dropdown; only caps the width of the Select wrapper. */
 .model_select {
     max-width: var(--max-width-xs);
 }
 
-/* Shown when the picked model belongs to a provider that is not the active
-   transport. Saying so beats leaving the operator to wonder why a different
-   model replied. */
+/* Shown when the picked model belongs to a provider other than the active one. */
 .model_pin_note {
     font-size: var(--font-size-caption);
     color: var(--color-warning-text);
 }
 
-/* The invocation slide-over's title, set in the same mono face the transcript
-   uses for a tool name so the two read as the same thing. */
+/* Invocation slide-over title, in the mono face the transcript uses for tool names. */
 .slideover_title {
     font-family: var(--font-mono);
     color: var(--color-text);

@@ -1,11 +1,9 @@
 /**
  * Table Component Styles
  *
- * Provides consistent table styling with container query-based responsive
- * behavior, hover states, and variant options: shrink columns that keep their
- * cells on one line, a sticky header that lets go while rows are stacked, and
- * clickable rows that take keyboard focus.
- * Uses semantic tokens from semantic-tokens.scss for consistency.
+ * Container-query responsive tables with hover states and variants: shrink
+ * columns that keep cells on one line, a sticky header, flush tables inside a
+ * card, clickable rows, and rows that stack into labelled entries.
  */
 
 @use '../../../app/breakpoints' as *;
@@ -23,25 +21,13 @@
 /*
  * Base Table
  *
- * Cell type size is declared here on the table and inherited by the cells,
- * rather than being set on `.td` directly, and that placement is load-bearing.
- * Around a dozen call sites put their own class on a `<Td>` to size a single
- * column — the monospace address and transaction columns, mostly. A rule on
- * `.td` and a class on the cell carry the same specificity, so declaring it on
- * `.td` would leave the winner down to stylesheet order in the bundle and could
- * silently resize those columns. Declared here, any class applied straight to a
- * cell beats an inherited value outright, whatever order the sheets load in.
- * `.th` sets its own size below, so headers are unaffected either way.
+ * Cell font size is set here and inherited, not set on `.td`. Many call sites
+ * put a class on a `<Td>` to size one column; a `.td` rule would tie with that
+ * class on specificity and leave the winner to bundle order, while an
+ * inherited value always loses to a class on the cell.
  *
- * Without a size here, cells inherited the document default of 16px — larger
- * than ordinary page body text, and visibly out of step with the columns that
- * do set a size of their own.
- *
- * `--table-font-size` is an override hook rather than a design token: a single
- * table that needs a denser body sets the property on its own class and this
- * declaration picks it up, again with no specificity contest. Left unset, which
- * is the normal case, every table gets the default. This mirrors how
- * `--table-sticky-max-height` is used further down.
+ * `--table-font-size` is an override hook, not a design token: a table that
+ * needs a denser body sets it on its own class.
  */
 .table {
     width: 100%;
@@ -49,30 +35,22 @@
     font-size: var(--table-font-size, var(--font-size-body));
 }
 
-/*
- * Compact rows keep 4px above and below the text. Tables in this variant are
- * long ranked or tabular lists, where the number of rows that fit on one
- * screen matters more than the space around each one.
- */
+/* Compact rows (4px above and below) for long ranked lists, where rows per
+ * screen matter more than the space around each. */
 .table_compact .th,
 .table_compact .td {
     padding: var(--padding-xs) var(--padding-sm);
 }
 
 /*
- * Sticky-header variant. The base wrapper uses `overflow-x: auto` with no height
- * bound, so it scrolls horizontally but never vertically — a `position: sticky`
- * header has nothing to stick against. A sticky table therefore puts its
- * `<table>` inside `.table_scroll`, a bounded scroll box; the header sticks to
- * its top while the body scrolls. Height is tunable via
- * `--table-sticky-max-height`.
+ * Sticky-header variant. The wrapper scrolls only horizontally, so a sticky
+ * header has nothing to stick against; the table sits inside `.table_scroll`,
+ * a bounded box (`--table-sticky-max-height`) whose top the header pins to.
  *
- * The bound sits on an inner element rather than on the wrapper because the
- * wrapper is the `table` size container. The stacked-row rules further down are
- * container queries against it, and a container query can style only what is
- * inside its container, never the container itself. Stacked rows hide the
- * header, so there is nothing left to pin, and those rules release this box so
- * a phone scrolls the page instead of a list inside a 70vh box.
+ * The bound is on an inner element because the wrapper is the `table`
+ * container, and a container query cannot style its own container. Stacked
+ * rows hide the header, and those rules release this box so a phone scrolls
+ * the page.
  */
 .table_scroll {
     overflow: auto;
@@ -80,18 +58,13 @@
 }
 
 /*
- * Flush variant — the table runs out to the edges of the card holding it.
+ * Flush variant — the table runs out to the edges of its card.
  *
- * The negative margins cancel the gutter the card applied. The card publishes
- * that gutter as `--card-padding-applied`, so the table cancels the size the
- * card was actually given rather than assuming one; a flush table used outside
- * a card falls back to 0px and simply stays where it is. The wrapper drops its
- * own background and border because the card already draws both, and layering a
- * second translucent surface over the first visibly darkens the table.
- *
- * Only the bottom corners round, to the card's own corner one border width in.
- * The top two stay square because a heading normally sits above them, and a
- * curve there would leave two wedges of card background beside the header row.
+ * The negative margins cancel the gutter the card publishes as
+ * `--card-padding-applied` (0px outside a card). The wrapper drops its own
+ * background and border, because a second translucent surface darkens the
+ * table. Only the bottom corners round, because a heading normally sits above
+ * the top edge.
  */
 .table_wrapper_flush {
     margin-inline: calc(-1 * var(--card-padding-applied, 0px));
@@ -101,13 +74,8 @@
     border-radius: 0 0 var(--table-flush-border-radius) var(--table-flush-border-radius);
 }
 
-/*
- * A flush table that is the first thing in its card has no heading above it,
- * so the card's top padding would otherwise show as an empty band above the
- * header row. Cancel that gutter too, and round the top corners to match the
- * bottom pair. The wrapper's own overflow clips the header row's background to
- * those corners, so no wedge of a different colour shows at the card's curve.
- */
+/* First in its card: cancel the top gutter too and round all corners. The
+ * wrapper's overflow clips the header background to those corners. */
 .table_wrapper_flush:first-child {
     margin-top: calc(-1 * var(--card-padding-applied, 0px));
     border-radius: var(--table-flush-border-radius);
@@ -117,8 +85,8 @@
     background: transparent;
 }
 
-/* The final row sits on the card's bottom edge, where its own rule would read
- * as a line drawn just inside the card's border rather than as a row divider. */
+/* The last row sits on the card's edge, where its rule would read as a line
+ * just inside the card border. */
 .table_wrapper_flush .tbody .tr:last-child .td {
     border-bottom: none;
 }
@@ -127,9 +95,8 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    /* The header cell must paint its own background and divider: with
-     * border-collapse the header's bottom border scrolls away under the body,
-     * so an inset shadow keeps a stable divider as rows pass beneath. */
+    /* With border-collapse the header's bottom border scrolls away, so the
+     * cell paints its own background and an inset-shadow divider. */
     background: var(--table-header-background);
     box-shadow: inset 0 calc(-1 * var(--border-width-thin)) 0 var(--color-border);
 }
@@ -158,30 +125,19 @@
 /*
  * Body cells of a shrink column (`<Th width="shrink">`).
  *
- * `width: 1%` asks the table to give the column as little width as its content
- * allows and to hand the rest to the other columns. The least a column's
- * content allows is the narrowest it can wrap to, so unless the body cells
- * refuse to wrap, a date breaks after its comma, a row of buttons stacks into
- * a column, and every row grows two or three lines tall. These rules keep each
- * body cell of a shrink column on one line: `nowrap` for text, and
- * `min-width: max-content` on each child element for content that wraps by
- * layout rather than by text, such as a wrapping flex row of buttons or a
- * select that would otherwise be compressed until its value is cut off. A
- * labelled cell's children sit in `.td_value`, which generates no box at full
- * width, so the rule reaches through it.
+ * `width: 1%` gives the column the narrowest width its content can wrap to,
+ * so unless its cells refuse to wrap, dates break and button rows stack.
+ * `nowrap` covers text, and `min-width: max-content` on each child covers
+ * content that wraps by layout, reaching through `.td_value`.
  *
- * A `<td>` cannot see its column's header, so `:has()` matches the cells by
- * position: column N of the body is a shrink column when header cell N is. A
- * cell with `colspan`, such as a full-width details row, and every cell after
- * one are skipped, because their position no longer names their column. A
- * header cell with `colspan` would shift the count the same way, so a table
- * with shrink columns keeps its header to one cell per column. Columns past
+ * A `<td>` cannot see its header, so `:has()` matches by position: body
+ * column N shrinks when header cell N does. Cells with `colspan`, and every
+ * cell after one, are skipped. A header with `colspan` would shift the count,
+ * so tables with shrink columns keep one header cell per column. Columns past
  * `$shrink-max-columns` are not matched.
  *
- * Every selector is wrapped in `:where()`, so the rules carry no specificity.
- * A class a call site puts on a cell or its content wins without a contest,
- * and the stacked-row rules below, which give each field a line of its own to
- * wrap in, undo both declarations.
+ * `:where()` gives zero specificity, so a call site's class wins and the
+ * stacked-row rules below can undo both declarations.
  */
 $shrink-max-columns: 16;
 
@@ -201,15 +157,9 @@ $shrink-max-columns: 16;
     width: 100%;
 }
 
-/*
- * Numeric column, set on the header and its cells together.
- *
- * Right alignment lines values up on their least significant digit, which is
- * what lets a reader find the largest and smallest by scanning rather than
- * reading; tabular figures give every digit the same advance so the column
- * does not shift as values change. Applies to both `.th` and `.td`, so it is
- * declared once here rather than duplicated per element.
- */
+/* Numeric column, on the header and its cells. Right alignment lines values
+ * up by their last digit, and tabular figures stop the column shifting as
+ * values change. */
 .cell_numeric {
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -245,12 +195,8 @@ $shrink-max-columns: 16;
     background: var(--color-surface-muted);
 }
 
-/*
- * A row with an `onClick` is a control. The pointer says so, and the row takes
- * keyboard focus (see `Tr`). The focus ring is drawn just inside the row's
- * edge, because the wrapper's overflow clips anything drawn outside it, which
- * would cut the ring off along the first and last columns.
- */
+/* A row with `onClick` takes keyboard focus (see `Tr`). The ring is drawn
+ * inside the row because the wrapper's overflow clips anything outside it. */
 .tr_clickable {
     cursor: pointer;
 }
@@ -271,17 +217,13 @@ $shrink-max-columns: 16;
     color: var(--color-text-muted);
 }
 
-/*
- * The value container `<Td label>` wraps its children in. It generates no box
- * of its own, so at full width the children lay out against the cell exactly
- * as they would without it. The stacked rules below give it a box, and that
- * single box is what holds the whole value in the value track.
- */
+/* The value wrapper `<Td label>` adds. No box at full width; the stacked
+ * rules give it one, which keeps the whole value in the value track. */
 .td_value {
     display: contents;
 }
 
-/* Responsive: Hide columns on smaller containers */
+/* Responsive: tighter cell padding in narrow containers */
 @container table (max-width: #{$breakpoint-mobile-lg}) {
     .th,
     .td {
@@ -292,86 +234,53 @@ $shrink-max-columns: 16;
 /*
  * Stacked rows (`<Table stackAt>`).
  *
- * Below the chosen width each row becomes an entry: the header row is hidden
- * and every labelled cell becomes a field that shows its column name with its
- * value. The name comes from the cell's `data-label`, which `<Td label>`
- * writes.
+ * Below the chosen width the header row is hidden and each labelled cell
+ * becomes a field showing its column name (from `data-label`, written by
+ * `<Td label>`) with its value.
  *
- * An entry is a wrapping flex row, so it uses the width it has. Fields sit
- * side by side in equal columns, as many as fit at `$stack-field-min` each,
- * with the column name above the value. A phone-width container has room for
- * one column only, and there each field is a single line with the name on the
- * left, in a track `--table-stack-label-width` wide, and the value on the
- * right; a `stackSpan` field puts its name above its long value instead.
- * Two fields never share a line at phone width, because sharing puts each
- * name above its value, so a pair of short fields takes two text lines either
- * way, and the 160px minimum that sets every wider step's column count would
- * have to drop to fit. Giving every field its own line at every
- * width does not work: on a tablet it leaves most of each line empty and makes
- * a five-field entry six lines tall.
+ * An entry is a wrapping flex row. Wider containers fit as many equal columns
+ * as `$stack-field-min` allows, name above value. At phone width each field is
+ * one line, name in a `--table-stack-label-width` track on the left; a
+ * `stackSpan` field puts its name above its value. One field per line at every
+ * width would leave tablet lines mostly empty.
  *
- * A cell without a label is not a field. The unlabelled cells that open the
- * row share the entry's first line, so an expand toggle sits beside the name
- * it expands and the identifying value reads as the entry's heading. The
- * fields start on the next line, which keeps their columns aligned from one
- * entry to the next whatever the heading's length. Unlabelled cells that
- * close the row, such as its buttons, move to the end of the last line.
- * An unlabelled cell that is the row's only cell, such as a full-width detail
- * row, takes the whole line, because it may hold a nested table.
+ * Unlabelled cells that open the row share the first line as the entry's
+ * heading; fields start on the next line so their columns align across
+ * entries. Unlabelled cells that close the row (buttons) go to the end of the
+ * last line, and a lone unlabelled cell takes the whole line.
  *
- * Entries are divided by a rule rather than boxed one by one, which keeps a
- * long list from turning into a column of nested borders inside the card.
- * The column name is sentence case on purpose: the uppercase header style is
- * built for one short row above many values and gets noisy when it repeats on
- * every field.
+ * Entries are divided by rules, not boxed. Labels are sentence case, because
+ * the uppercase header style gets noisy repeated on every field.
  *
- * Every selector walks from the wrapper with child combinators. A table nested
- * inside a stacked table's cell, such as a documents list under an expanded
- * row, therefore keeps its own layout instead of being stacked by its parent.
- * The queries measure the wrapper, which is the `table` container, so these
- * rules can only style what is inside it, never the wrapper itself.
+ * Selectors walk from the wrapper with child combinators, so a table nested
+ * in a cell keeps its own layout.
  */
 
-/*
- * The narrowest a field may be when fields share a line. 160px holds a full
- * date and time, the widest of the short values these tables show, on one
- * line. A Sass variable rather than a design token because it has to be used
- * in a container query condition, where a CSS custom property cannot be read.
- */
+/* Narrowest field when fields share a line: fits a full date and time. A Sass
+ * variable because container query conditions cannot read custom properties. */
 $stack-field-min: 160px;
 
-/*
- * Width an entry spends on things other than fields: its own inline padding
- * and the gaps between fields. Both are density-scaled tokens that a container
- * query cannot read, so this is a fixed allowance sized for the default
- * density. Being a little off only moves the width at which a column is added.
- */
+/* Width an entry spends on padding and gaps, sized for the default density
+ * because container queries cannot read the scaled tokens. Being a little off
+ * only moves the width at which a column is added. */
 $stack-entry-gutter: 48px;
 
-/* The most columns an entry uses. Six is what fits at the widest stack width,
-   `$breakpoint-tablet`. */
+/* The most columns an entry uses: what fits at `$breakpoint-tablet`. */
 $stack-max-columns: 6;
 
-/*
- * The container width from which `$columns` fields fit side by side. Two
- * columns never start at or below `$breakpoint-mobile-md`: a phone keeps the
- * one-column layout, where each value has the whole line beside its name.
- */
+/* Container width from which `$columns` fields fit side by side. Never at or
+ * below `$breakpoint-mobile-md`, so a phone keeps one column. */
 @function stack-columns-min-width($columns) {
     $fit: $columns * $stack-field-min + $stack-entry-gutter;
     @return max($fit, $breakpoint-mobile-md + 1px);
 }
 
-/*
- * Emits the stacked layout for one `stackAt` step. `$wrapper` is the wrapper
- * modifier class for the step and `$max-width` is the container width at or
- * below which that step stacks. A mixin because Sass cannot interpolate a
- * breakpoint per modifier inside one @container block.
- */
+/* Emits the stacked layout for one `stackAt` step: `$wrapper` is the step's
+ * modifier class, `$max-width` the width at or below which it stacks. A mixin
+ * because Sass cannot interpolate a breakpoint per modifier in one block. */
 @mixin stacked-rows($wrapper, $max-width) {
-    /* A sticky table sits inside `.table_scroll`, so the table is the
-       wrapper's child or its grandchild. The `:where()` keeps that second
-       path from adding to the specificity of every rule built on it. */
+    /* A sticky table sits inside `.table_scroll`; `:where()` keeps that path
+       from adding specificity. */
     $table: ':is(#{$wrapper}, :where(#{$wrapper}) > .table_scroll) > .table';
     $row: '#{$table} > .tbody > .tr';
     $cell: '#{$row} > .td';
@@ -386,8 +295,7 @@ $stack-max-columns: 6;
             display: flex;
         }
 
-        /* With the header hidden a sticky table has nothing left to pin, so
-           its scroll box lets go and the entries scroll with the page. */
+        /* Nothing left to pin, so the sticky scroll box lets go. */
         #{$wrapper} > .table_scroll {
             max-height: none;
             overflow: visible;
@@ -411,11 +319,9 @@ $stack-max-columns: 6;
             border-bottom: none;
         }
 
-        /* A zero-height item as wide as the entry, ordered between the cells
-           that open the row and everything from the first field on. It ends
-           the heading line so the fields always start on a line of their own.
-           Vertical spacing comes from the cells' padding rather than a row gap,
-           so this empty line adds no height. */
+        /* Zero-height full-width item that ends the heading line, so fields
+           start on their own line. Spacing comes from cell padding, not a row
+           gap, so it adds no height. */
         #{$row}::after {
             content: '';
             order: 1;
@@ -446,16 +352,12 @@ $stack-max-columns: 6;
             grid-template-columns: var(--table-stack-label-width) minmax(0, 1fr);
             column-gap: var(--gap-sm);
             align-items: baseline;
-            /* Without this a badge or chip in the value track stretches across
-               the whole track instead of keeping its own width. */
+            /* Stops a badge or chip stretching across the value track. */
             justify-items: start;
         }
 
-        /* A field marked `stackSpan` holds a long value, such as an error
-           message or a description. Beside the name track it would get only
-           what is left of a phone's line and wrap into a tall, narrow block,
-           so it puts the name above the value and gives the value the whole
-           line. */
+        /* A long `stackSpan` value would wrap into a narrow block beside the
+           name track, so the name goes above it. */
         #{$cell}[data-label][data-stack-span] {
             grid-template-columns: minmax(0, 1fr);
         }
@@ -468,32 +370,23 @@ $stack-max-columns: 6;
             line-height: var(--line-height-normal);
         }
 
-        /* The value container is the cell's one other grid item, so everything
-           the cell holds stays in the value track and reads as one value.
-           Without it a grid makes every child an item of its own: the first
-           lands beside the column name and the rest fall back under it,
-           splitting a figure from its limit and spreading a list across both
-           tracks. `min-width: 0` lets a long unbroken value wrap instead of
-           widening the row. */
+        /* The value wrapper is the cell's one other grid item, so all its
+           children stay in the value track instead of splitting across both.
+           `min-width: 0` lets a long unbroken value wrap. */
         #{$cell}[data-label] > .td_value {
             display: block;
             min-width: 0;
         }
 
-        /* A shrink column holds its cells' content at its one-line width (see
-           the shrink-column rules above). A stacked field has a line of its
-           own to wrap in, so this releases that minimum, which would otherwise
-           push a long value past the edge of a phone. `white-space` is already
-           reset on the cell above. Zero specificity, like the rule it undoes,
-           so a width a call site sets on the content still applies. */
+        /* Releases the shrink-column minimum width, which would push a long
+           value past a phone's edge. Zero specificity, like the rule it
+           undoes. */
         :where(#{$cell} > :not(.td_value), #{$cell} > .td_value > *) {
             min-width: auto;
         }
 
-        /* Unlabelled cells after the last field, such as the row's buttons,
-           sit at the end of the entry's last line. A cell that has a field
-           after it is left where it is, so the fields that follow it keep
-           their columns. */
+        /* Unlabelled cells after the last field (the row's buttons) go to the
+           end of the last line. Cells with a field after them stay put. */
         #{$cell}[data-label] ~ .td:not([data-label]):not(:has(~ .td[data-label])) {
             margin-inline-start: auto;
         }
@@ -502,9 +395,8 @@ $stack-max-columns: 6;
             flex: 1 1 100%;
         }
 
-        /* A header cell inside the body, such as a group heading that spans
-           the row, becomes a full-width line instead of keeping its table-cell
-           box. */
+        /* A header cell inside the body, such as a group heading, becomes a
+           full-width line. */
         #{$row} > .th {
             flex: 0 0 100%;
             padding: var(--padding-2xs) 0;
@@ -512,16 +404,9 @@ $stack-max-columns: 6;
         }
     }
 
-    /* Two or more columns: each field takes an equal share of the line and
-       puts its name above its value, so the value gets the field's full
-       width. A step whose columns need more room than this `stackAt` width
-       offers is never reached, so it is not emitted.
-
-       A field whose value is longer than one column holds asks for more room
-       through `<Td stackSpan>`: two columns for a value such as an address or
-       an email address, or the whole line for free text such as an error
-       message. Without it that value wraps into a tall, narrow block and the
-       short fields beside it leave the rest of the line empty. */
+    /* Two or more columns: equal shares, name above value. Steps that need
+       more room than this `stackAt` width are not emitted. `<Td stackSpan>`
+       lets a long value take two columns or the whole line. */
     @for $columns from 2 through $stack-max-columns {
         $min-width: stack-columns-min-width($columns);
 
@@ -546,12 +431,9 @@ $stack-max-columns: 6;
     }
 }
 
-/*
- * The stacked-row sort picker (`<Table stackedSort>`). Rendered inside the
- * wrapper so the mixin above can show it under the same container query that
- * stacks the rows; hidden otherwise, because the column headers sort at full
- * width. Its inline padding matches a stacked row's so the two line up.
- */
+/* The stacked-row sort picker (`<Table stackedSort>`), shown only while rows
+ * are stacked, since column headers sort at full width. Its inline padding
+ * matches a stacked row's. */
 .stacked_sort {
     display: none;
     align-items: center;

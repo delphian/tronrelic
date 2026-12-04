@@ -1,13 +1,10 @@
 /**
  * MenuNav component styles.
  *
- * Provides tab-like navigation with active state highlighting for all navigation
- * instances (main, system, footer, etc.). Uses design system variables for
- * consistent theming and spacing across all namespaces.
- *
- * The nav element constrains width so PriorityNav can measure how many items
- * fit. Items that don't fit are moved to a "More" dropdown.
- * overflow: hidden and min-width: 0 are critical for flex items in grid cells.
+ * Tab-style navigation with active highlighting for every menu namespace
+ * (main, system, footer, etc.). The nav constrains its width so PriorityNav
+ * can measure how many items fit and move the rest into "More"; overflow and
+ * `min-width: 0` are what make that work for a flex item in a grid cell.
  */
 
 @use '../../../app/breakpoints' as *;
@@ -24,28 +21,18 @@
 }
 
 /**
- * Initialized state after client-side measurement.
- *
- * Nav starts invisible during SSR and hydration to prevent flash caused by
- * switching between fallback (wrapped layout) and PriorityNav (overflow detection).
- * Fades in after client initialization completes.
+ * Shown once client-side measurement finishes. The nav stays invisible
+ * through SSR and hydration so the switch from the wrapped fallback to
+ * PriorityNav does not flash.
  */
 .nav--initialized {
     opacity: 1;
 }
 
 /**
- * Wrapping variant for fallback when PriorityNav is disabled.
- *
- * Restores flex-wrap behavior so items wrap naturally instead of being
- * clipped. Used when overflow handling is disabled or during loading.
- *
- * This nav grows to the full width of its host (`flex: 1` above), so when
- * PriorityNav is not rendered it is the only layer where the items can be
- * aligned. It reads the same `--priority-nav-justify` a host sets for the
- * PriorityNav path, so the menu widget's left, center, or right choice works
- * in both configurations. The `flex-start` default keeps every other caller,
- * such as the admin submenu rows, left-aligned.
+ * Wrapping fallback for when PriorityNav is not rendered. This nav is then
+ * the only layer that can align the items, so it reads the same
+ * `--priority-nav-justify` a host sets for PriorityNav (left by default).
  */
 .nav--wrap {
     flex-wrap: wrap;
@@ -54,12 +41,8 @@
 }
 
 /**
- * Compact variant — tighter spacing and smaller text.
- *
- * Driven by the namespace config `styling.compact` toggle. Tightens
- * the inter-tab gap and drops padding / font-size one step on the
- * curated t-shirt scale for descendant tab and category buttons.
- * Token tier stays on use-case semantics and curated primitives.
+ * Compact variant (namespace config `styling.compact`): tighter gap and one
+ * step smaller padding and type on the tab and category buttons.
  */
 .nav--compact {
     gap: var(--gap-xs);
@@ -86,18 +69,14 @@
     line-height: var(--line-height-normal);
 }
 
-/* Inline-flex layout used only when an icon is rendered next to the
- * label. Keeping it opt-in preserves the legacy label-only layout for
- * tabs whose menu node has no icon string. */
+/* Icon beside the label; only applied when the menu node has an icon. */
 .tab--withIcon {
     display: inline-flex;
     align-items: center;
     gap: var(--gap-xs);
 }
 
-/* Icon-above-label stack when the namespace config asks for
- * `icons.position: 'top'`. Tighter gap and centered column so the icon
- * and label read as a single hit target. */
+/* Icon above the label (`icons.position: 'top'`), reading as one hit target. */
 .tab--iconTop {
     flex-direction: column;
     align-items: center;
@@ -105,12 +84,9 @@
     text-align: center;
 }
 
-/* Top-stack treatment for category toggle buttons. `flex-direction:
- * column` stacks the button's direct children vertically, so the
- * markup pairs `label` and `chevron` inside a `.categoryButton__row`
- * span — the row sits below the icon and keeps the chevron inline with
- * the label. Without the row wrapper, the column would stack icon,
- * label, and chevron as three separate atoms. */
+/* Icon-above-label for category buttons. The label and chevron sit inside
+ * `.categoryButton__row`, so the column stacks icon over that row rather
+ * than over three separate items. */
 .categoryButton--iconTop {
     flex-direction: column;
     align-items: center;
@@ -118,20 +94,16 @@
     text-align: center;
 }
 
-/* Row container used only inside `.categoryButton--iconTop` to keep
- * label+chevron on a single line below the stacked icon. */
+/* Keeps label and chevron on one line under the stacked icon. */
 .categoryButton__row {
     display: inline-flex;
     align-items: center;
     gap: var(--gap-xs);
 }
 
-/* Accessible-name-only label, used when `styling.showLabels === false`
- * so screen readers and the link's accessible name stay intact while
- * the visible text is hidden. Standard sr-only pattern; kept scoped to
- * the module because `.text-muted` is the project's only general
- * global utility — we don't bolt visually-hidden onto globals.scss
- * for one caller. */
+/* Visually hidden label for `styling.showLabels === false`, keeping the
+ * accessible name. Scoped here rather than added to globals.scss for one
+ * caller. */
 .sr_only {
     position: absolute;
     width: 1px;
@@ -156,11 +128,8 @@
 }
 
 /**
- * Category styles for hierarchical menus.
- *
- * Categories are expandable containers that reveal nested menu items
- * when clicked. Dropdowns are portaled to document.body to escape
- * overflow:hidden constraints from PriorityNav.
+ * Categories: expandable containers for nested items. Their dropdowns are
+ * portaled to document.body to escape PriorityNav's overflow clipping.
  */
 .category {
     display: inline-flex;
@@ -207,22 +176,15 @@
 }
 
 /**
- * In-page tab row (the menu module's Submenu Pattern).
+ * In-page tab row (the menu module's Submenu Pattern). MenuNavClient adds
+ * this class when it gets `activeUrl` or `onItemSelect`; the header menu
+ * never does.
  *
- * MenuNavClient adds this class when it renders a tab row, which it knows
- * from the `activeUrl` or `onItemSelect` prop. The site header's menu passes
- * neither and never gets it.
- *
- * The size container does two jobs. It lets the rule below tighten the tabs
- * when the row is narrow, and it stops the tabs from counting toward the
- * row's width, so a row of tabs that never wrap cannot widen the page around
- * it. The row therefore takes its width from its host, which an admin page
- * gives it by stretching it across a column. A host that sizes the row to its
- * content leaves it zero wide, so a wrapper beside other controls needs
- * `flex: 1 1 auto`, as on the Traffic page.
- *
- * The header menu is left out on purpose: it sits in a widget item that can
- * take its width from its content, and containment there would collapse it.
+ * The size container lets the rule below tighten narrow rows, and stops
+ * non-wrapping tabs from widening the page. The row therefore takes its width
+ * from its host: a host that sizes it to content leaves it zero wide, so a
+ * wrapper beside other controls needs `flex: 1 1 auto` (as on Traffic). The
+ * header menu is excluded because containment would collapse it.
  */
 .nav--submenu {
     container-type: inline-size;
@@ -230,13 +192,9 @@
 }
 
 /**
- * Narrow tab rows, such as an admin page on a phone.
- *
- * The tabs take the compact padding and drop their icons but keep their
- * labels, so a short row such as Address Tags' five tabs fits without
- * folding. A row that still does not fit folds into "More" as usual. The
- * "More" dropdown is portaled outside the row, so its entries keep their
- * icons and full padding.
+ * Narrow tab rows: compact padding and no icons, so a short row fits without
+ * folding. Rows that still overflow fold into "More", whose portaled entries
+ * keep their icons and padding.
  */
 @container menu-submenu (max-width: #{$breakpoint-mobile-md}) {
     .tab,
@@ -244,10 +202,8 @@
         padding: var(--padding-xs) var(--padding-sm);
     }
 
-    /* Hide the icon only on a row that still shows its labels. A
-     * namespace configured with `styling.showLabels: false` renders each
-     * label as `.sr_only`, which makes the icon the tab's only visible
-     * content, so that row keeps its icons however narrow it gets. */
+    /* Rows whose labels are `.sr_only` keep their icons, since the icon is
+     * then the only visible content. */
     .tab:not(:has(.sr_only)) .tab_icon,
     .categoryButton:not(:has(.sr_only)) .tab_icon {
         display: none;
@@ -265,12 +221,7 @@
     margin-bottom: 0;
 }
 
-/**
- * Category dropdown portal styles.
- *
- * These styles are used when category dropdowns are portaled to document.body
- * to escape the overflow:hidden constraint of PriorityNav containers.
- */
+/* Category dropdown portal (rendered in document.body). */
 
 .categoryBackdrop {
     position: fixed;
@@ -307,15 +258,9 @@
 }
 
 /**
- * Mobile bottom sheet transformation for category dropdown.
- *
- * On mobile viewports, the category dropdown transforms into a bottom sheet
- * that slides up from the bottom, stacking above the PriorityNav bottom sheet.
- * This provides consistent mobile UX and prevents positioning issues when
- * categories are expanded from within the overflow menu.
- *
- * Note: Uses viewport media query because this element is portaled to document.body
- * and not inside any container context.
+ * On mobile the category dropdown becomes a bottom sheet, stacking above
+ * PriorityNav's sheet. A viewport media query because the portaled element
+ * is outside any container.
  */
 @media (max-width: $breakpoint-mobile) {
     .categoryBackdrop {
@@ -353,19 +298,13 @@
 
 .categoryDropdownItem {
     display: block;
-    // Anchor for an absolutely-positioned `.subcategoryPanel` so a nested
-    // submenu flies out to the right of *its parent row*, not the dropdown.
-    // Inert when no sub-panel is rendered.
+    // Anchors a `.subcategoryPanel` flyout to this row.
     position: relative;
 }
 
 .categoryDropdownItem > a {
-    // Flex row so the icon and label separate by an explicit gap. The base
-    // `.tab--withIcon` rule sets `display: inline-flex; gap` but this
-    // selector outscores it (class + child + type beats a lone class), so
-    // without restating the flex layout here the anchor falls back to
-    // `display: block` and the icon and label collapse together. Padding
-    // matches the top-level `.tab` so dropdown rows breathe the same.
+    // This selector outscores `.tab--withIcon`, so the flex layout is
+    // restated here or icon and label collapse together. Padding matches `.tab`.
     display: flex;
     align-items: center;
     gap: var(--gap-sm);
@@ -389,11 +328,8 @@
 }
 
 /**
- * Second-level (subcategory) toggle inside a category dropdown.
- *
- * Visually matches a dropdown link row so leaf and toggle rows align.
- * The button is full-width with the label on the left and a chevron on
- * the right; clicking it opens the corresponding `.subcategoryPanel`.
+ * Subcategory toggle inside a category dropdown, styled like a link row:
+ * label left, chevron right. Opens its `.subcategoryPanel`.
  */
 .subcategoryButton {
     display: flex;
@@ -435,16 +371,9 @@
 }
 
 /**
- * Side-flyout panel rendered when a subcategory is expanded. Default
- * styles target desktop (≥ mobile breakpoint): an absolutely-positioned
- * panel anchored to the right edge of its parent row, with the same
- * surface chrome as the parent dropdown so the two visually pair as one
- * cascading menu.
- *
- * The mobile override further down in this file flattens the panel into
- * an inline accordion that grows within the bottom-sheet, which has no
- * horizontal room for a flyout. Switching modes is pure CSS; the React
- * tree is identical at every viewport.
+ * Expanded subcategory. On desktop, a flyout to the right of its parent row
+ * with the dropdown's surface, so the two read as one cascading menu. The
+ * mobile rule below turns it into an inline accordion; the markup is the same.
  */
 .subcategoryPanel {
     position: absolute;
@@ -463,15 +392,8 @@
 }
 
 /**
- * Inline-accordion variant of `.subcategoryPanel` for the mobile
- * bottom-sheet, where there is no horizontal room for a side flyout.
- * The panel returns to the normal flow, drops its surface chrome
- * (which would compete with the bottom-sheet's own surface), and
- * indents to communicate hierarchy. The bottom-sheet's `overflow-y:
- * auto` handles the vertical growth.
- *
- * This block lives after the desktop default so equal-specificity
- * rules cascade correctly inside the matching viewport.
+ * Mobile bottom sheet has no room for a flyout, so the panel returns to the
+ * flow, drops its surface, and indents. Must follow the desktop rule.
  */
 @media (max-width: $breakpoint-mobile) {
     .subcategoryPanel {

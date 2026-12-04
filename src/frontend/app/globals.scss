@@ -1,13 +1,10 @@
 /**
  * TronRelic Global Styles
  *
- * This file contains global resets, base element styles, and utility classes.
- * Foundation tokens (primitives) are defined in primitives.scss.
- * Semantic tokens (composed meaning) are defined in semantic-tokens.scss.
- * Breakpoints are defined in _breakpoints.scss (single source of truth).
+ * Global resets, base element styles, and utility classes. Tokens live in
+ * primitives.scss and semantic-tokens.scss; breakpoints in _breakpoints.scss.
  *
- * See docs/frontend/ui/ui-design-token-layers.md for design token reference.
- * See docs/frontend/ui/ui-scss-modules.md for component styling patterns.
+ * See docs/frontend/ui/ui-design-token-layers.md and ui-scss-modules.md.
  */
 
 @use './breakpoints' as *;
@@ -34,18 +31,8 @@ body {
   position: relative;
 }
 
-/* Site-wide Background Image System
- * Applies themeable background images using CSS custom properties.
- * Override --body-bg-image in themes for branded backgrounds.
- *
- * Usage in themes:
- *   [data-theme="custom"] {
- *     --body-bg-image: url('/images/site-background.svg');
- *     --body-bg-opacity: 0.12;
- *     --body-bg-size: cover;
- *     --body-bg-position: center center;
- *   }
- */
+/* Site-wide background image, set by themes through --body-bg-image and its
+ * companion --body-bg-* tokens. */
 body::before {
   content: '';
   position: fixed;
@@ -69,25 +56,15 @@ a:hover {
   color: var(--color-secondary);
 }
 
-/* Base heading typography
- *
- * Bare h1–h6 inherit the semantic heading scale so headings read consistently
- * site-wide without each component restyling the tag. Spacing is owned by the
- * layout primitives (Stack/Grid/Page gap), so margins are zeroed here rather
- * than reintroduced — components that need heading spacing use a layout gap.
- * Scoped component/module rules still override on specificity. */
+/* Base heading typography. Margins are zero because layout gaps own spacing. */
 h1,
 h2,
 h3,
 h4,
 h5,
 h6 {
-  /*
-   * Responsive heading multiplier. The size tokens stay immutable; only this
-   * factor shifts per breakpoint (1 desktop, 0.75 tablet, 0.5 mobile) in the
-   * @media blocks below, so headings shrink on smaller shells without any
-   * token redefinition. Theme overrides of the size tokens still apply.
-   */
+  /* Responsive multiplier (1 desktop, 0.75 tablet, 0.5 mobile, set below),
+   * so headings shrink without redefining the size tokens. */
   --heading-scale: 1;
   margin: 0;
   color: var(--color-text);
@@ -120,23 +97,16 @@ h6 {
   font-size: calc(var(--font-size-body) * var(--heading-scale));
 }
 
-/* Base paragraph spacing
- *
- * The browser's 1em on a public page, and none on a compact page such as an
- * admin page, which spaces its content with layout gaps instead. The token
- * is selected by density; see PARAGRAPH SPACING in semantic-tokens.scss. A
- * bare element selector, so any class rule that sets a margin wins. */
+/* Paragraph margin, selected by density (PARAGRAPH SPACING in
+ * semantic-tokens.scss). A bare element selector, so any class rule wins. */
 p {
   margin-block: var(--paragraph-margin);
 }
 
-/* `main` fills the window on a short page and grows with a long one, so the
- * footer always follows the content. The basis is `auto`, never `0`: a zero
- * basis lets the body ignore main's content height, so the body stays one
- * window tall, the content spills out below <main>, and the footer is placed
- * at the bottom of the first screen. The production build escapes that only
- * because its minifier rewrites `0` as `0%`, which a browser treats as `auto`
- * here, so unminified CSS, as in a development build, showed the fault. */
+/* `main` fills a short window and grows with long content, so the footer
+ * follows the content. The basis must be `auto`, never `0`: a zero basis
+ * spills content below <main> and pins the footer to the first screen.
+ * Minified builds hide this by rewriting `0` as `0%`. */
 main {
   flex: 1 0 auto;
   display: flex;
@@ -154,14 +124,6 @@ main {
   flex-direction: column;
 }
 
-/* Layout primitives (.page, .page-header, .stack, .grid) removed - migrated to React components:
- * - Page, PageHeader, Stack, Grid, Section from components/layout/
- * See frontend.md for component-first layout architecture documentation.
- */
-
-/* Card/Surface styles removed - migrated to Card.module.scss */
-/* Utility surface modifiers kept for backward compatibility until full migration */
-
 @keyframes rowFlash {
   0% {
     background-color: var(--color-primary-alpha-30);
@@ -175,18 +137,8 @@ main {
   animation: rowFlash var(--duration-flash) ease-out;
 }
 
-/**
- * Live indicator utility
- *
- * Applies green styling with pulsing glow animation for "live" status indicators.
- * Use on buttons, badges, or any element indicating real-time/live state.
- *
- * @example
- * <button className="live-indicator">
- *   <Radio size={16} />
- *   Live
- * </button>
- */
+/* Live indicator: green with a pulsing icon glow, for elements showing a
+ * real-time state, e.g. <button className="live-indicator">. */
 @keyframes live-pulse {
   0%, 100% {
     opacity: 1;
@@ -213,25 +165,14 @@ main {
   }
 }
 
-/* Button styles removed - migrated to Button.module.scss */
-
-/* Badge styles removed - migrated to Badge.module.scss */
-
-/* Input styles removed - migrated to Input.module.scss */
-
 .input-group {
   display: flex;
   gap: var(--input-group-gap);
   align-items: center;
 }
 
-/*
- * DEPRECATED — superseded by <StatGrid> / <StatTile> in components/ui/StatTile.
- * These utilities were the first attempt at unifying the KPI-tile pattern and
- * almost nothing adopted them, which is how ~20 local reimplementations
- * accumulated instead. Retained only until the remaining call sites migrate;
- * do not use them in new code.
- */
+/* DEPRECATED — use <StatGrid> / <StatTile>. Kept until the remaining call
+ * sites migrate; do not use in new code. */
 .stat-grid {
   display: grid;
   gap: var(--grid-gap-sm);
@@ -330,12 +271,10 @@ button:focus-visible {
   box-shadow: var(--focus-shadow);
 }
 
-/* Never wider than its host: when the segments do not fit they wrap onto a
-   second line rather than widening the page. `width: fit-content` keeps the
-   track hugging its segments when a parent would stretch it, which otherwise
-   draws an empty bordered bar across a card. A host that wants one scrolling
-   row instead sets `flex-wrap: nowrap` and `max-width: none` on the control
-   and scrolls a wrapper around it. */
+/* Never wider than its host: segments wrap instead of widening the page, and
+   `fit-content` stops a stretching parent drawing an empty bordered bar. For
+   one scrolling row, a host sets `flex-wrap: nowrap` and `max-width: none`
+   and scrolls a wrapper. */
 .segmented-control {
   display: inline-flex;
   flex-wrap: wrap;
@@ -358,10 +297,8 @@ button:focus-visible {
   transition: background-color var(--transition-base), color var(--transition-base);
 }
 
-/* Round the end buttons rather than clipping the container with overflow:hidden,
-   so the active button's background still follows the rounded corners while the
-   global :focus-visible outline (offset + shadow) stays fully visible on the
-   first/last buttons. */
+/* End buttons are rounded instead of the container clipping with
+   overflow:hidden, so the global focus outline stays fully visible. */
 .segmented-control button:first-child {
   border-top-left-radius: var(--segmented-control-border-radius);
   border-bottom-left-radius: var(--segmented-control-border-radius);
@@ -460,8 +397,7 @@ button:focus-visible {
   }
 }
 
-/* Tablet and below — shrink headings to 75% (placed before the mobile block so
- * the mobile 50% override wins at narrower widths). */
+/* Tablet and below: headings at 75%. Before the mobile block so its 50% wins. */
 @media (max-width: $breakpoint-tablet) {
   h1,
   h2,
@@ -498,28 +434,17 @@ button:focus-visible {
     padding: var(--main-padding-sm);
   }
 
-  /*
-   * Remove .page padding on mobile viewports.
-   * Individual page CSS Modules may set padding at larger sizes,
-   * but on mobile we remove it to maximize content width.
-   * The main element provides edge spacing via its own padding.
-   */
+  /* <main> supplies the edge spacing on mobile, so .page drops its padding. */
   .page {
     padding: 0 !important;
   }
 
-  /*
-   * Remove padding from market table container card on mobile.
-   * Maximizes table width on narrow screens.
-   */
+  /* Full-width market table on narrow screens. */
   .market-table-container {
     padding: 0 !important;
   }
 
-  /*
-   * Dense table cells on narrow viewports. Select the compact token rather than
-   * redefining --table-cell-padding so the token's meaning stays constant.
-   */
+  /* Select the compact token rather than redefining --table-cell-padding. */
   .table th,
   .table td {
     padding: var(--table-cell-padding-compact);
