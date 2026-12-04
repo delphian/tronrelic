@@ -14,7 +14,8 @@ import { FrontendPluginContextProvider } from '../lib/frontendPluginContext';
 import { SessionProvider } from '../modules/user/components/SessionProvider';
 import { PageViewTracker } from '../modules/user/components/PageViewTracker';
 import { MenuSeedProvider } from '../modules/menu/components/MenuSeedProvider';
-import type { IMenuSeed } from '../modules/menu/types';
+import { MenuIconSeedProvider } from '../modules/menu/components/MenuIconSeedProvider';
+import type { IMenuSeed, MenuIconSeed } from '../modules/menu/types';
 import type { ISSRSession } from '../modules/user/lib/session-server';
 import { LocalizationProvider, ENGLISH_SEED } from '../modules/localization/components/LocalizationProvider';
 import type { ILocalizationSeed } from '../modules/localization/types';
@@ -28,6 +29,9 @@ export type { ISSRSession };
 
 /** Seeds used when the layout passes none; module-level so its identity is stable. */
 const EMPTY_MENU_SEEDS: Record<string, IMenuSeed> = {};
+
+/** Icon seed used when the layout passes none, so every menu icon loads lazily; module-level for a stable identity. */
+const EMPTY_MENU_ICONS: MenuIconSeed = {};
 
 interface ProvidersProps {
     children: ReactNode;
@@ -45,6 +49,12 @@ interface ProvidersProps {
      * `MenuSeedProvider` instead of the widget payload.
      */
     ssrMenus?: Record<string, IMenuSeed>;
+    /**
+     * Menu icons the root layout rendered on the server, keyed by Lucide
+     * export name. Seeds `MenuIconSeedProvider` so `MenuNodeIcon` draws them
+     * without loading the whole `lucide-react` library in the browser.
+     */
+    ssrMenuIcons?: MenuIconSeed;
     /**
      * Language, live-language snapshot, and translation catalog the root
      * layout resolved for this request. Seeds `LocalizationProvider` so the
@@ -67,7 +77,7 @@ interface ProvidersProps {
  * @param props - The page subtree plus the session and menu trees resolved during SSR.
  * @returns The subtree wrapped in every provider.
  */
-export function Providers({ children, ssrSession, ssrMenus, ssrLocalization, ssrConsent }: ProvidersProps) {
+export function Providers({ children, ssrSession, ssrMenus, ssrMenuIcons, ssrLocalization, ssrConsent }: ProvidersProps) {
     // Memoize the store so it survives re-renders. No SSR slice is preloaded
     // — identity is seeded into the SessionProvider via React context, not
     // Redux.
@@ -101,22 +111,27 @@ export function Providers({ children, ssrSession, ssrMenus, ssrLocalization, ssr
                         <ToastProvider>
                             <ModalProvider>
                                 <FrontendPluginContextProvider>
-                                    <SocketBridge />
-                                    <CoreToastHandler />
-                                    {/* Per-user notification toasts (identity-room targeted),
-                                        sibling to the global CoreToastHandler. */}
-                                    <NotificationHandler />
-                                    <PluginLoader />
-                                    <PageViewTracker />
-                                    <GoogleAdsTag />
-                                    <MenuSeedProvider seeds={ssrMenus ?? EMPTY_MENU_SEEDS}>
-                                        {children}
-                                    </MenuSeedProvider>
-                                    {/* Above the page, below toasts and dialogs:
-                                        the viewports after it paint over it. */}
-                                    <ConsentBanner />
-                                    <ToastViewport />
-                                    <ModalViewport />
+                                    {/* Wraps the viewports as well as the page, so a
+                                        dialog that draws a menu icon also finds it in
+                                        the server-rendered seed. */}
+                                    <MenuIconSeedProvider icons={ssrMenuIcons ?? EMPTY_MENU_ICONS}>
+                                        <SocketBridge />
+                                        <CoreToastHandler />
+                                        {/* Per-user notification toasts (identity-room targeted),
+                                            sibling to the global CoreToastHandler. */}
+                                        <NotificationHandler />
+                                        <PluginLoader />
+                                        <PageViewTracker />
+                                        <GoogleAdsTag />
+                                        <MenuSeedProvider seeds={ssrMenus ?? EMPTY_MENU_SEEDS}>
+                                            {children}
+                                        </MenuSeedProvider>
+                                        {/* Above the page, below toasts and dialogs:
+                                            the viewports after it paint over it. */}
+                                        <ConsentBanner />
+                                        <ToastViewport />
+                                        <ModalViewport />
+                                    </MenuIconSeedProvider>
                                 </FrontendPluginContextProvider>
                             </ModalProvider>
                         </ToastProvider>

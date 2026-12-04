@@ -18,6 +18,7 @@ export { MobileTabBarZone } from './MobileTabBarZone';
 export { CorePageZones } from './CorePageZones';
 export { fetchWidgetsForRoute } from './fetchWidgetsForRoute';
 export { collectMenuNamespaces } from './collectMenuNamespaces';
+export { collectWidgetIconNames } from './collectWidgetIconNames';
 export type { IWidgetBundle } from './fetchWidgetsForRoute';
 export { getWidgetComponent } from './getWidgetComponent';
 export { widgetComponentRegistry } from './widgets.generated';

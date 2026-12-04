@@ -5,13 +5,12 @@
  * This utility maps those strings to the corresponding lucide-react component
  * for rendering in the CategoryLandingPage card grid.
  *
- * Two callers today: `CategoryLandingPage` (server component) and
- * `MenuNodeIconLoader` (the `next/dynamic({ ssr: false })` chunk behind
- * `<MenuNodeIcon>`). The dynamic boundary keeps the lucide-react
- * namespace out of the main client bundle, so importing this resolver
- * from a `'use client'` module is only safe when the import is
- * lazy/code-split — direct imports from non-dynamic client modules will
- * regress bundle size.
+ * Three callers today: `CategoryLandingPage` and `buildMenuIconSeed`, both
+ * server-side, and `MenuNodeIconLoader`, the `next/dynamic({ ssr: false })`
+ * fallback chunk behind `<MenuNodeIcon>`. Importing this resolver pulls in
+ * the whole lucide-react namespace (over 500 KB), so a `'use client'`
+ * module may import it only behind a dynamic import. A direct import from
+ * a client module puts the whole library into every page's first scripts.
  */
 
 import * as LucideIcons from 'lucide-react';

@@ -1,10 +1,10 @@
 /**
  * MenuNodeIcon styles.
  *
- * The wrapper holds the icon's space before its lazily loaded glyph
- * arrives. Its width and height come from the `size` prop as an inline
- * style rather than a token, because the caller passes that same pixel
- * size to the glyph and the two must match exactly.
+ * The wrapper holds the icon's space whether the glyph arrives in the server
+ * HTML or loads later. Its width and height come from the `size` prop as an
+ * inline style rather than a token, because the caller passes that same
+ * pixel size to the glyph and the two must match exactly.
  */
 
 /**
@@ -20,6 +20,20 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+}
+
+/**
+ * Stretch the glyph to the wrapper.
+ *
+ * A server-rendered icon carries Lucide's default 24px `width` and `height`
+ * attributes, because the server renders each icon once and the page may
+ * draw it at several sizes. A CSS size overrides those attributes, so the
+ * glyph always matches the wrapper the caller sized. The viewBox keeps the
+ * stroke in proportion, as it does when the loader passes `size` directly.
+ */
+.slot > svg {
+    width: 100%;
+    height: 100%;
 }
 
 /**

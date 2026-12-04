@@ -11,4 +11,6 @@
 export { fetchMenuNamespace } from './lib/fetchMenuNamespace';
 export { fetchMenuCategory } from './lib/fetchMenuCategory';
 export { CATEGORY_MENU_NAMESPACE } from './lib/CATEGORY_MENU_NAMESPACE';
+export { collectMenuIconNames } from './lib/collectMenuIconNames';
+export { buildMenuIconSeed } from './lib/buildMenuIconSeed';
 export type { IMenuCategory } from './types/IMenuCategory';

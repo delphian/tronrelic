@@ -6,11 +6,11 @@ import { getServerSideApiUrl } from '../../lib/api-url';
 import { buildMetadata, SITE_NAME } from '../../lib/seo';
 import '../globals.scss';
 import { Providers } from '../providers';
-import { MobileTabBarZone, WidgetZone, collectMenuNamespaces, fetchWidgetsForRoute } from '../../components/widgets';
+import { MobileTabBarZone, WidgetZone, collectMenuNamespaces, collectWidgetIconNames, fetchWidgetsForRoute } from '../../components/widgets';
 // Imported from its own folder rather than the layout barrel, so the server
 // layout pulls in only this one client component.
 import { RouteDensity, type DensityStep } from '../../components/layout/RouteDensity';
-import { fetchMenuNamespace } from '../../modules/menu/server';
+import { buildMenuIconSeed, collectMenuIconNames, fetchMenuNamespace } from '../../modules/menu/server';
 import type { IMenuSeed } from '../../modules/menu/types';
 import { getServerSession, type ISSRSession } from '../../modules/user/lib/session-server';
 import { CONSENT_COOKIE_NAME, DEFAULT_LANGUAGE, serializeInlineJson } from '@/types';
@@ -389,6 +389,16 @@ export default async function RootLayout({ children, params }: { children: React
     ssrMenus[namespace] = extraMenus[index];
   });
 
+  // Render every icon those menus and the sign-in tray name here on the
+  // server. Resolving an icon name in the browser needs the whole
+  // lucide-react library, over 500 KB that ran as a long task on every page;
+  // with the icons in the server HTML, MenuNodeIcon loads it only for a name
+  // this seed lacks, such as one added by a live menu update.
+  const ssrMenuIcons = buildMenuIconSeed([
+    ...collectMenuIconNames(ssrMenus),
+    ...collectWidgetIconNames(widgetBundle.widgets)
+  ]);
+
   const { language, direction, config: localizationConfig } = localizationSeed;
 
   // hreflang links naming every language version of this page. Empty for a
@@ -434,7 +444,7 @@ export default async function RootLayout({ children, params }: { children: React
         ))}
       </head>
       <body>
-        <Providers ssrSession={ssrSession} ssrMenus={ssrMenus} ssrLocalization={localizationSeed} ssrConsent={consentSeed}>
+        <Providers ssrSession={ssrSession} ssrMenus={ssrMenus} ssrMenuIcons={ssrMenuIcons} ssrLocalization={localizationSeed} ssrConsent={consentSeed}>
           {/* The site header is built entirely from widgets an operator places
               in site-top: the Site logo, a Menu showing `main`, and the Sign-in button. The
               zone sits inside <header> so the page keeps its header landmark

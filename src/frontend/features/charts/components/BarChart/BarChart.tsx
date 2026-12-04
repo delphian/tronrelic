@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatNumber } from '@/types';
 import { cn } from '../../../../lib/cn';
+import { useHydrationSafeDateFormatter } from '../../../../lib/hooks/useHydrationSafeDateFormatter';
 import styles from './BarChart.module.scss';
 
 /**
@@ -75,7 +76,13 @@ interface BarChartProps {
     height?: number;
     /** Custom formatter for Y-axis labels and tooltip values */
     yAxisFormatter?: (value: number) => string;
-    /** Custom formatter for X-axis tick labels (kept compact — date only by default) */
+    /**
+     * Custom formatter for X-axis tick labels (kept compact — date only by
+     * default). The default writes en-US UTC dates until the chart mounts and
+     * the visitor's local date afterwards, so the server render and the first
+     * browser render agree. A custom formatter runs during server rendering
+     * too, so it must not depend on the runtime's locale or time zone.
+     */
     xAxisFormatter?: (value: Date) => string;
     /**
      * Custom formatter for the tooltip's date heading. Defaults to date plus
@@ -362,7 +369,7 @@ export function BarChart({
     mode = 'normal',
     height: propHeight,
     yAxisFormatter = value => formatNumber(value, 'en'),
-    xAxisFormatter = value => value.toLocaleDateString(),
+    xAxisFormatter: xAxisFormatterProp,
     tooltipDateFormatter = defaultTooltipDateFormatter,
     tooltipMetadataFormatter,
     className,
@@ -379,6 +386,8 @@ export function BarChart({
     // Tri-state: an explicit prop overrides the mode default, so a compact
     // widget can opt into the legend as its key. Left undefined, the mode rules.
     const resolvedShowLegend = showLegend ?? chrome.showLegend;
+    const defaultXAxisFormatter = useHydrationSafeDateFormatter();
+    const xAxisFormatter = xAxisFormatterProp ?? defaultXAxisFormatter;
 
     const [container, setContainer] = useState<HTMLElement | null>(null);
     const [containerWidth, setContainerWidth] = useState(Math.max(SSR_DEFAULT_WIDTH, chrome.minWidth));

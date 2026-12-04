@@ -115,3 +115,4 @@ export interface IUseMenuConfigResult extends IMenuNamespaceConfig {
 }
 
 export type { IMenuSeed } from './IMenuSeed';
+export type { MenuIconSeed } from './MenuIconSeed';
