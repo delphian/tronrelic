@@ -169,19 +169,48 @@ async function readJson(filePath) {
 /**
  * Extracts the plugin identifier from its manifest.
  *
- * It scans the manifest source for the `id` field and returns the matched value. This keeps the identifier in sync with the manifest without hardcoding directory names.
+ * The id this returns is load-bearing at runtime rather than a label: the
+ * widget registry keys each plugin's loader by it, and the backend names that
+ * same id on every widget it places, so a key that disagrees with the
+ * evaluated manifest id makes every widget from that plugin resolve to
+ * nothing in production. The generator reads `manifest.ts` as text and cannot
+ * evaluate a constant expression such as `id: PLUGIN_ID`, so a manifest that
+ * does not state its id as a string literal stops the generation run with a
+ * clear message instead of quietly falling back to the package-name suffix.
+ *
+ * A manifest file that is absent altogether still uses the fallback, because
+ * a plugin shipping no `src/manifest.ts` has no id that could disagree.
+ *
+ * @param manifestPath - The plugin's `src/manifest.ts`, read as text because
+ *   the generator cannot execute TypeScript.
+ * @param fallbackId - The package-name suffix, used only when no manifest
+ *   file exists on disk.
+ * @returns The manifest's literal id, or the fallback when there is no
+ *   manifest to read.
  */
 async function readPluginId(manifestPath, fallbackId) {
+    let contents = null;
     try {
-        const contents = await fs.readFile(manifestPath, 'utf8');
-        const match = contents.match(/id\s*:\s*['"]([^'\"]+)['"]/);
-        if (match && match[1]) {
-            return match[1];
-        }
+        contents = await fs.readFile(manifestPath, 'utf8');
     } catch {
-        // Fall through to the fallback identifier.
+        // No manifest on disk, so the caller's fallback identifier is all there is.
     }
-    return fallbackId;
+
+    let pluginId = fallbackId;
+    if (contents !== null) {
+        const match = contents.match(/\bid\s*:\s*['"]([^'\"]+)['"]/);
+        if (!match || !match[1]) {
+            throw new Error(
+                `Plugin manifest at ${manifestPath} does not state its id as a string literal. ` +
+                `The registry generators read the id from the file's text and cannot evaluate an ` +
+                `expression, and the widget loader registry is keyed by that id, so write ` +
+                `\`id: 'my-plugin'\` directly in the manifest.`
+            );
+        }
+        pluginId = match[1];
+    }
+
+    return pluginId;
 }
 
 /**
@@ -378,10 +407,10 @@ async function discoverWidgetDirectories() {
 }
 
 /**
- * Collects widget component metadata for static import generation.
+ * Collects widget component metadata for loader generation.
  *
- * Unlike plugin loaders which use dynamic imports, widget components use
- * static imports so they're available during server-side rendering.
+ * Each plugin with widgets gets one dynamic-import loader in
+ * `widgets.generated.ts`, keyed by the plugin id read from its manifest.
  */
 async function collectWidgetMetadata() {
     const directories = await discoverWidgetDirectories();
@@ -442,116 +471,124 @@ async function writeCompiledWidgetTypes(metadata) {
 }
 
 /**
- * Renders the TypeScript source for the widget registry module.
- *
- * Generates static imports for widget components, making them available
- * during SSR. Each plugin exports a widgetComponents record mapping
- * widget IDs to React components.
+ * Header shared by the populated and the empty widget registry, so the two
+ * shapes describe themselves the same way.
  */
-function renderWidgetsModule(metadata) {
-    const header = `/**
+const WIDGETS_MODULE_HEADER = `/**
  * AUTO-GENERATED FILE. DO NOT EDIT.
  *
  * This module is produced by scripts/generate-frontend-plugin-registry.mjs
- * and provides static imports for widget components enabling SSR.
+ * and maps each plugin id to a component that renders that plugin's widgets.
  *
- * Widget components are statically imported (not lazy-loaded) so they're
- * available during server-side rendering. This enables full widget HTML
- * to be rendered on the server for instant display without loading flash.
+ * Each entry is a \`next/dynamic\` component around an \`import()\`, so webpack
+ * puts every plugin's widgets in a chunk of their own and a page loads only
+ * the plugins whose widgets it shows. The site layout reaches this file on
+ * every page, so a static import here would put every plugin's widgets into
+ * every page's first scripts. \`next/dynamic\` rather than \`React.lazy\` makes
+ * the server send the \`<link>\` for each chunk's stylesheet, so a widget
+ * renders on the server and paints styled from the first byte.
  */
-import type { WidgetComponent } from '@/types';
-
 `;
 
-    if (metadata.length === 0) {
-        return `${header}/**
- * Combined widget component registry from all plugins.
- * Empty because no plugins export widget components.
+/**
+ * Renders the TypeScript source for the widget registry module.
+ *
+ * Generates one `next/dynamic` component per plugin, keyed by the plugin id.
+ * The id is the one each widget's data carries as `pluginId`, so the renderer
+ * can pick the component without knowing the plugin's widget ids in advance;
+ * the component takes the widget id as a prop. Each plugin exports a
+ * widgetComponents record mapping widget IDs to React components;
+ * `readWidgetMap` checks its shape when the chunk arrives.
+ *
+ * Each entry keeps the literal `import()` inside its `dynamic()` call,
+ * because that is where Next.js's compiler finds the chunk whose stylesheet
+ * the server must link.
  */
-export const widgetComponentRegistry: Record<string, WidgetComponent> = {};
+function renderWidgetsModule(metadata) {
+    if (metadata.length === 0) {
+        return `${WIDGETS_MODULE_HEADER}import type { ComponentType } from 'react';
+import type { IPluginWidgetProps } from './createPluginWidgetPicker';
 
 /**
- * Look up a widget component by ID.
+ * Plugin widget components keyed by plugin id. Empty because no plugins
+ * export widget components.
  */
-export function getWidgetComponent(widgetId: string): WidgetComponent | undefined {
-    return widgetComponentRegistry[widgetId];
-}
+export const pluginWidgetComponents: Record<string, ComponentType<IPluginWidgetProps>> = {};
 `;
     }
 
-    // Generate namespace imports for each plugin's widget module. Using a
-    // namespace import (rather than `import { widgetComponents }`) means a
-    // plugin that fails to export `widgetComponents` resolves to an empty
-    // namespace at load time — the spread below would otherwise throw
-    // "Cannot read properties of undefined" and take down every page that
-    // hosts a widget zone.
-    const imports = metadata
+    // Each entry reads the module's widgetComponents through readWidgetMap
+    // rather than destructuring it, so a plugin that fails to export the map
+    // costs only its own widgets instead of throwing inside every zone.
+    const entries = metadata
         .map(({ id, importPath }) => {
-            const safeId = id.replace(/[^a-zA-Z0-9_]/g, '_');
-            return `import * as ${safeId}_widgets_module from '${importPath}';`;
+            const key = JSON.stringify(id);
+            return [
+                `    ${key}: dynamic(() =>`,
+                `        import('${importPath}').then((mod) => createPluginWidgetPicker(readWidgetMap(${key}, mod)))`,
+                `            .catch(handlePluginLoadFailure(${key}))),`
+            ].join('\n');
         })
         .join('\n');
 
-    const mergeCalls = metadata
-        .map(({ id }) => {
-            const safeId = id.replace(/[^a-zA-Z0-9_]/g, '_');
-            return `safeMergeWidgets(${JSON.stringify(id)}, (${safeId}_widgets_module as { widgetComponents?: unknown }).widgetComponents);`;
-        })
-        .join('\n');
+    const registry = `import type { ComponentType } from 'react';
+import dynamic from 'next/dynamic';
+import type { WidgetComponent } from '@/types';
+import { createPluginWidgetPicker, type IPluginWidgetProps } from './createPluginWidgetPicker';
 
-    const registry = `
 /**
- * Validates a plugin's widget map and merges it into the registry.
+ * Validates a plugin's widget map when its chunk arrives.
  *
- * Refuses missing or non-object exports rather than crashing the spread at
- * module load. A plugin whose frontend bundle is missing widgetComponents is
- * dropped with a logged warning instead of poisoning every widget zone on
- * the site.
+ * Returns an empty map, with a logged error, for a missing or non-object
+ * export. A plugin whose frontend bundle lacks widgetComponents then renders
+ * none of its widgets instead of throwing inside every zone that shows one.
  */
-function safeMergeWidgets(
-    pluginId: string,
-    widgets: unknown
-): void {
+function readWidgetMap(pluginId: string, mod: unknown): Record<string, WidgetComponent> {
+    const widgets = (mod as { widgetComponents?: unknown }).widgetComponents;
+    let result: Record<string, WidgetComponent> = {};
     if (widgets == null) {
         console.error(
             \`[widgets.generated] Plugin '\${pluginId}' module did not export widgetComponents. \` +
             \`Ensure src/frontend/widgets/index.ts contains \\\`export const widgetComponents = {...}\\\`.\`
         );
-        return;
-    }
-    if (typeof widgets !== 'object') {
+    } else if (typeof widgets !== 'object') {
         console.error(
             \`[widgets.generated] Plugin '\${pluginId}' widgetComponents export is not an object (got \${typeof widgets}).\`
         );
-        return;
+    } else {
+        result = widgets as Record<string, WidgetComponent>;
     }
-    Object.assign(widgetComponentRegistry, widgets);
+    return result;
 }
 
 /**
- * Combined widget component registry from all plugins.
+ * Builds the \`.catch\` handler for one plugin's widget chunk.
  *
- * Maps widget IDs to their React components. Widget IDs must match
- * the IDs used in backend widget registration. Plugins whose widgetComponents
- * export is malformed are skipped with a logged error instead of crashing the
- * spread at module load.
+ * A chunk can disappear between deploys, so a browser holding an older page
+ * can ask for a file the server no longer has. The handler logs the failure
+ * and resolves to a picker over an empty map, so the plugin's widgets render
+ * the missing-widget stand-in instead of taking the page section down.
  */
-export const widgetComponentRegistry: Record<string, WidgetComponent> = {};
-
-${mergeCalls}
+function handlePluginLoadFailure(pluginId: string): (error: unknown) => ComponentType<IPluginWidgetProps> {
+    /** Log the failed import and hand \`next/dynamic\` a picker with no widgets. */
+    function onLoadFailure(error: unknown): ComponentType<IPluginWidgetProps> {
+        console.error(\`[widgets.generated] Failed to load the widgets of plugin '\${pluginId}'.\`, error);
+        return createPluginWidgetPicker({});
+    }
+    return onLoadFailure;
+}
 
 /**
- * Look up a widget component by ID.
- *
- * @param widgetId - Widget identifier (e.g., 'whale-alerts:recent')
- * @returns Component if registered, undefined otherwise
+ * Plugin widget components keyed by plugin id. Each renders the widget its
+ * \`widgetId\` prop names; widget ids inside each plugin's map must match the
+ * ids used in backend widget registration.
  */
-export function getWidgetComponent(widgetId: string): WidgetComponent | undefined {
-    return widgetComponentRegistry[widgetId];
-}
+export const pluginWidgetComponents: Record<string, ComponentType<IPluginWidgetProps>> = {
+${entries}
+};
 `;
 
-    return `${header}${imports}\n${registry}`;
+    return `${WIDGETS_MODULE_HEADER}${registry}`;
 }
 
 /**
@@ -681,8 +718,9 @@ async function copyPluginPublicAssets() {
 /**
  * Orchestrates registry generation.
  *
- * Generates both the plugin loader registry (lazy imports for pages/components)
- * and the widget component registry (static imports for SSR), then mirrors
+ * Generates both the plugin registry (static imports of each plugin's
+ * frontend entry) and the widget loader registry (one dynamic import per
+ * plugin), then mirrors
  * each plugin's `src/frontend/public/` directory into the frontend's public
  * folder so Next.js can serve plugin-owned static assets at stable URLs.
  */
@@ -697,7 +735,7 @@ async function run() {
     // without each plugin shipping its own declarations.
     await writeCompiledPluginTypes(pluginMetadata);
 
-    // Generate widget component registry (static imports for SSR)
+    // Generate widget loader registry (one dynamic import per plugin)
     const widgetMetadata = await collectWidgetMetadata();
     const widgetModuleSource = renderWidgetsModule(widgetMetadata);
     await writeIfChanged(widgetsOutputPath, widgetModuleSource);

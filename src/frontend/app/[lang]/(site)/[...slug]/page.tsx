@@ -4,8 +4,7 @@ import type { IPageStructureLanding, IPluginPageMetadata } from '@/types';
 import { cache } from 'react';
 import { PluginPageWithZones } from '../../../../components/PluginPageWithZones';
 import { CorePageZones } from '../../../../components/widgets';
-import { CategoryLandingPage } from '../../../../modules/menu';
-import { CATEGORY_MENU_NAMESPACE, fetchMenuCategory } from '../../../../modules/menu/server';
+import { CATEGORY_MENU_NAMESPACE, CategoryLandingPage, fetchMenuCategory } from '../../../../modules/menu/server';
 import type { IMenuCategory } from '../../../../modules/menu/server';
 import { CmsPageArticle, PageStructureLanding } from '../../../../modules/pages/server';
 import {

@@ -20,7 +20,10 @@
 import type { IPageTrailStep } from '@/types';
 import { localizeHref, localizePath } from '@/types';
 import { absoluteUrl } from '../../../lib/seo';
-import { CATEGORY_MENU_NAMESPACE } from '../../menu/server';
+// Imported from its own file rather than the `menu/server` barrel, which
+// also re-exports `CategoryLandingPage` and through it the whole
+// lucide-react library.
+import { CATEGORY_MENU_NAMESPACE } from '../../menu/lib/CATEGORY_MENU_NAMESPACE';
 import { menuTranslationKey } from '../../menu/lib/menuTranslationKey';
 import { fetchLocalizationSeed } from '../../localization/server';
 import { createTranslator } from '../../localization/lib/createTranslator';

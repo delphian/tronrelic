@@ -6,36 +6,23 @@
  * The widget registry in `widgets.core.ts` maps that id to this component.
  * The server sends no data for it, so the `data` prop is ignored.
  *
- * - The registry is loaded with the site layout, so anything this file
- *   imports statically is downloaded on every page. The tracer is the largest
- *   tool, with its own panel, chain, and rung components and a streaming
- *   hook, so it is loaded through `next/dynamic` instead: it still renders on
- *   the server, and its code is a separate chunk fetched only on a page that
- *   embeds it.
+ * - The registry loads this file, and with it the tracer, which is the
+ *   largest tool, only on a page that embeds the widget, so the tracer is
+ *   imported directly.
  * - The address chip menu links here with an `?address=` value, which the
  *   widget passes to the tool. Reading the query string needs a Suspense
  *   boundary in the App Router; its fallback is the same tool with an empty
  *   first row, so the tool is in the server HTML either way.
  *
- * The file is a client module, as every widget component must be: a CMS
- * page renders its embeds on the server and hands each widget's component to
- * the client-side `WidgetWithContext`, and React can pass a component across
- * that boundary only when its module is marked `'use client'`.
+ * The file is a client module because every widget is loaded and rendered
+ * by the client component `WidgetWithContext`; it still renders on the server.
  */
 'use client';
 
 import { Suspense } from 'react';
-import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import type { IWidgetComponentProps } from '@/types';
-
-/**
- * The tracer in its own chunk, rendered on the server as usual so the page
- * arrives with the tool drawn.
- */
-const AddressOriginsTool = dynamic(
-    () => import('./AddressOriginsTool').then((mod) => mod.AddressOriginsTool)
-);
+import { AddressOriginsTool } from './AddressOriginsTool';
 
 /**
  * The tracer with its first row filled from the page link's `?address=`

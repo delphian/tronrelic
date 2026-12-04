@@ -12,10 +12,8 @@
  * needs a Suspense boundary in the App Router; its fallback is the same form
  * with an empty field, so the card is in the server HTML either way.
  *
- * The file is a client module, as every widget component must be: a CMS
- * page renders its embeds on the server and hands each widget's component to
- * the client-side `WidgetWithContext`, and React can pass a component across
- * that boundary only when its module is marked `'use client'`.
+ * The file is a client module because every widget is loaded and rendered
+ * by the client component `WidgetWithContext`; it still renders on the server.
  */
 'use client';
 

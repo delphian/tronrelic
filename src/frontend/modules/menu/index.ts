@@ -30,7 +30,9 @@
 // Components
 export { PriorityNav } from './components';
 export type { IPriorityNavProps, IPriorityNavItem } from './components';
-export { CategoryLandingPage } from './components';
+// CategoryLandingPage is exported from `./server`, not here: it imports the
+// whole lucide-react library, and this barrel is loaded by the site menu on
+// every page.
 export { MenuSeedProvider, useMenuSeed } from './components';
 export { TabBar } from './components';
 export type { ITabBarProps } from './components';

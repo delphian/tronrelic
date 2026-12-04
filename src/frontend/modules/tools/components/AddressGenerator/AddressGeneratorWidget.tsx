@@ -6,29 +6,16 @@
  * block. The widget registry in `widgets.core.ts` maps that id to this
  * component. The server sends no data for it, so the `data` prop is ignored.
  *
- * The registry is loaded with the site layout, so anything this file imports
- * statically is downloaded on every page. The generator brings a QR code
- * library with it, so the form is loaded through `next/dynamic` instead: it
- * still renders on the server inside the CMS page, and its code is a separate
- * chunk fetched only on a page that embeds it.
+ * The registry loads this file, and with it the form and its QR code library,
+ * only on a page that embeds the widget, so the form is imported directly.
  *
- * The file is a client module, as every widget component must be: a CMS
- * page renders its embeds on the server and hands each widget's component to
- * the client-side `WidgetWithContext`, and React can pass a component across
- * that boundary only when its module is marked `'use client'`.
+ * The file is a client module because every widget is loaded and rendered
+ * by the client component `WidgetWithContext`; it still renders on the server.
  */
 'use client';
 
-import dynamic from 'next/dynamic';
 import type { IWidgetComponentProps } from '@/types';
-
-/**
- * The generator form in its own chunk, rendered on the server as usual so
- * the page arrives with the tool drawn.
- */
-const AddressGeneratorForm = dynamic(
-    () => import('./AddressGeneratorForm').then((mod) => mod.AddressGeneratorForm)
-);
+import { AddressGeneratorForm } from './AddressGeneratorForm';
 
 /**
  * Render the generator inside a page body, without page chrome, so the
