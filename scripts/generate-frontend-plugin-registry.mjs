@@ -523,9 +523,15 @@ export const pluginWidgetComponents: Record<string, ComponentType<IPluginWidgetP
     const entries = metadata
         .map(({ id, importPath }) => {
             const key = JSON.stringify(id);
+            // Emit the specifier as a JSON string literal, so a path holding a
+            // quote or a backslash cannot close the literal and inject code into
+            // the generated module. A double-quoted specifier is still a plain
+            // string literal, which is what Next's compiler reads to find the
+            // chunk whose stylesheet the server links.
+            const specifier = JSON.stringify(importPath);
             return [
                 `    ${key}: dynamic(() =>`,
-                `        import('${importPath}').then((mod) => createPluginWidgetPicker(readWidgetMap(${key}, mod)))`,
+                `        import(${specifier}).then((mod) => createPluginWidgetPicker(readWidgetMap(${key}, mod)))`,
                 `            .catch(handlePluginLoadFailure(${key}))),`
             ].join('\n');
         })
