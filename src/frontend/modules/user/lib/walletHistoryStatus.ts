@@ -12,6 +12,7 @@
  */
 
 import type { IAccountIngestionProgress } from '@/types';
+import { formatCount } from './walletFormat';
 
 /** Badge tone vocabulary shared with the {@link Badge} component. */
 export type WalletHistoryTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -42,7 +43,7 @@ export interface IWalletHistoryStatus {
  * @returns The tone, label, tooltip, and completeness for this wallet.
  */
 export function describeHistoryStatus(progress: IAccountIngestionProgress): IWalletHistoryStatus {
-    const rows = progress.rowsIngested.toLocaleString();
+    const rows = formatCount(progress.rowsIngested);
     switch (progress.status) {
         case 'queued':
             return {

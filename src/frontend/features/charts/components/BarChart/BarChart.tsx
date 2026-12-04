@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatNumber } from '@/types';
 import { cn } from '../../../../lib/cn';
 import styles from './BarChart.module.scss';
 
@@ -360,7 +361,7 @@ export function BarChart({
     actions,
     mode = 'normal',
     height: propHeight,
-    yAxisFormatter = value => value.toLocaleString(),
+    yAxisFormatter = value => formatNumber(value, 'en'),
     xAxisFormatter = value => value.toLocaleDateString(),
     tooltipDateFormatter = defaultTooltipDateFormatter,
     tooltipMetadataFormatter,

@@ -26,6 +26,7 @@ interface IFrontendPluginContext {
     useImageGen: () => IImageGenClient;       // prompt→saved image; provider-delivered
     useTranslation: () => ITranslator;        // t(key, englishText) in the page's language
     useLocalizedHref: () => (href: string) => string;   // keeps on-site links in the page's language
+    useNumberFormat: (language?: string) => INumberFormatter;   // writes figures without breaking hydration
 }
 ```
 
@@ -252,6 +253,15 @@ Render a link to another page of the site with `ui.Link` rather than a plain `<a
 ```typescript
 const localize = context.useLocalizedHref();
 return <context.ui.Link href={localize(`/resource-markets/${slug}`)}>{name}</context.ui.Link>;
+```
+
+**Numbers.** `useNumberFormat()` returns `{ format, language }`. Write every figure with `format(value, options)` rather than `toLocaleString()`. A call with no locale formats in the server's default during server rendering and in the visitor's browser settings afterwards, so the page fails to hydrate for anyone whose browser is not set to English. Pick a style when the default `decimal` does not fit: `integer`, `percent` (pass a fraction), `compact` ("1.2M"), or `id` for block heights, timestamps, and other values a reader may copy, which are written as plain digits in every language. Write a currency symbol around the result yourself.
+
+With no argument the formatter follows the page's language, so a Vietnamese reader sees "1.234,5". Pass `'en'` to keep figures in English on a page where other figures are not yet formatted through the hook, because a page that mixes the two styles is harder to read. A helper outside a component takes the `format` function as a parameter, the same way it takes `t`. See the [Localization README](../../src/backend/modules/localization/README.md#translating-text-in-code).
+
+```typescript
+const { format } = context.useNumberFormat();
+return <span>{format(energy, { style: 'integer' })} energy · block {format(blockNumber, { style: 'id' })}</span>;
 ```
 
 ## Detail Documents

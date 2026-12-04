@@ -19,6 +19,7 @@
  */
 
 import type { ReactNode } from 'react';
+import { formatNumber } from '@/types';
 import { cn } from '../../../../lib/cn';
 import styles from './CalendarHeatmap.module.scss';
 
@@ -236,7 +237,7 @@ export function CalendarHeatmap({ data, title, actions, emptyLabel = 'No activit
                         rx={2}
                         style={{ fill: cell.level === 0 ? 'var(--color-border-strong)' : INTENSITY_COLORS[cell.level - 1] }}
                     >
-                        <title>{`${cell.count.toLocaleString()} transaction${cell.count === 1 ? '' : 's'} on ${cell.day}`}</title>
+                        <title>{`${formatNumber(cell.count, 'en')} transaction${cell.count === 1 ? '' : 's'} on ${cell.day}`}</title>
                     </rect>
                 ))}
             </svg>

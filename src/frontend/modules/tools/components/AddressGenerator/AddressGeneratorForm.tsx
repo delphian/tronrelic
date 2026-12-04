@@ -25,6 +25,7 @@ import { Button } from '../../../../components/ui/Button';
 import { Badge } from '../../../../components/ui/Badge';
 import { useModal } from '../../../../components/ui/ModalProvider';
 import { useTranslation } from '../../../localization/hooks/useTranslation';
+import { useNumberFormat } from '../../../localization/hooks/useNumberFormat';
 import styles from './AddressGenerator.module.scss';
 
 /** Valid Base58 characters — excludes 0, O, I, l. */
@@ -121,11 +122,6 @@ function getDifficultyEstimate(pattern: string, caseSensitive: boolean, t: ITran
     }
 
     return t('tools.addressGenerator.difficulty.billions', '~{count}B attempts', { count: (expected / 1_000_000_000).toFixed(1) });
-}
-
-/** Format a large number with thousand separators. */
-function formatNumber(num: number): string {
-    return num.toLocaleString();
 }
 
 /**
@@ -503,6 +499,8 @@ function AddressRow({ entry, index, pattern, caseSensitive }: {
  */
 export function AddressGeneratorForm() {
     const { t } = useTranslation();
+    // Pinned to English until every figure on the page follows the page's language.
+    const { format } = useNumberFormat('en');
     const workerRef = useRef<Worker | null>(null);
     // A page can embed the generator more than once, so each instance needs
     // its own input ids for the labels to point at the right field.
@@ -688,8 +686,8 @@ export function AddressGeneratorForm() {
                             </Badge>
                             <span className={styles.stats__text}>
                                 {t('tools.addressGenerator.vanity.progress', '{checked} attempts — ~{rate}/sec', {
-                                    checked: formatNumber(stats.checked),
-                                    rate: formatNumber(stats.rate)
+                                    checked: format(stats.checked),
+                                    rate: format(stats.rate)
                                 })}
                             </span>
                             {matches.length > 0 && (

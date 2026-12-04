@@ -128,6 +128,7 @@ Reach for tokens in `semantic-tokens.scss` first. Tokens are immutable — selec
 import { Card } from '../../../../components/ui/Card';
 import { Stack } from '../../../../components/layout';
 import { Badge } from '../../../../components/ui/Badge';
+import { useNumberFormat } from '../../../localization';
 import styles from './MarketCard.module.scss';
 
 /**
@@ -135,6 +136,7 @@ import styles from './MarketCard.module.scss';
  * Composes Card, Stack, and Badge; adds domain-specific styling via SCSS Module.
  */
 export function MarketCard({ name, price, availability }: MarketCardProps) {
+    const { format } = useNumberFormat();
     return (
         <Card className={styles.card}>
             <Stack gap="sm">
@@ -142,7 +144,7 @@ export function MarketCard({ name, price, availability }: MarketCardProps) {
                     <h3 className={styles.title}>{name}</h3>
                     <Badge variant="success">{availability}</Badge>
                 </div>
-                <div className={styles.price}>{price.toLocaleString()} TRX</div>
+                <div className={styles.price}>{format(price)} TRX</div>
             </Stack>
         </Card>
     );

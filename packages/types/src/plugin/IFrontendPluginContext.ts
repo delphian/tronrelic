@@ -17,6 +17,7 @@ import type { IPriceRailProps } from '../ui/IPriceRailProps.js';
 import type { IAdminPageProps } from '../ui/IAdminPageProps.js';
 import type { IPaginationProps } from '../ui/IPaginationProps.js';
 import type { ITranslator } from '../localization/ITranslator.js';
+import type { INumberFormatter } from '../localization/INumberFormatter.js';
 import type { IEmbeddedContentProps } from '../ui/IEmbeddedContentProps.js';
 import type { IWidgetEmbedPickerClient } from '../widget/IWidgetEmbedPickerClient.js';
 
@@ -2178,4 +2179,25 @@ export interface IFrontendPluginContext {
      * ```
      */
     useLocalizedHref: () => (href: string) => string;
+
+    /**
+     * Number formatting hook — writes figures with the digit grouping and
+     * decimal mark of a language, so a reader of a comma-decimal language
+     * such as Vietnamese does not read "1,234" as about 1.2. With no argument
+     * the formatter follows the current page's language. Pass `'en'` to keep
+     * figures in English on a page whose other figures are not yet formatted
+     * through this hook, because a page that mixes the two styles is harder to
+     * read than one in English throughout. The server and the browser bind the
+     * same language, so the first client render matches the server HTML. Use
+     * the `id` style for block heights, timestamps, and other values a reader
+     * may copy. Must be called within a component context (React hooks
+     * pattern).
+     *
+     * @example
+     * ```typescript
+     * const { format } = context.useNumberFormat();
+     * return <span>{format(energy, { style: 'integer' })} energy</span>;
+     * ```
+     */
+    useNumberFormat: (language?: string) => INumberFormatter;
 }

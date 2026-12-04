@@ -35,6 +35,9 @@ export type { ILanguageSwitchDay } from './ILanguageSwitchDay.js';
 export type { ILanguageSwitchPair } from './ILanguageSwitchPair.js';
 export type { ILanguageSwitchRoute } from './ILanguageSwitchRoute.js';
 export type { ILanguageSwitchStats } from './ILanguageSwitchStats.js';
+export type { NumberFormatStyle } from './NumberFormatStyle.js';
+export type { INumberFormatOptions } from './INumberFormatOptions.js';
+export type { INumberFormatter } from './INumberFormatter.js';
 
 export { DEFAULT_LANGUAGE } from './DEFAULT_LANGUAGE.js';
 export { MAX_TRANSLATION_SUGGESTION_KEYS } from './MAX_TRANSLATION_SUGGESTION_KEYS.js';
@@ -50,3 +53,4 @@ export { canNavigateInPage } from './canNavigateInPage.js';
 export { findPublishedLanguages } from './findPublishedLanguages.js';
 export { resolveLocalizedPath } from './resolveLocalizedPath.js';
 export { interpolateTranslation } from './interpolateTranslation.js';
+export { formatNumber } from './formatNumber.js';

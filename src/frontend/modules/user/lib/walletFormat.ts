@@ -7,7 +7,16 @@
  * never shows "1,000 TRX" while another shows "1000.000000") and keeps the unit
  * math (sun → TRX, raw → decimal token) in one audited place instead of scattered
  * across components.
+ *
+ * Figures are written in English through the shared formatter rather than with
+ * no locale, so the server and the browser write the same text. They follow the
+ * page's language once the rest of the wallet view does.
  */
+
+import { formatNumber } from '@/types';
+
+/** Language the wallet view's figures are written in until the view is translated. */
+const WALLET_FIGURE_LANGUAGE = 'en';
 
 /** Sun per TRX — TRON's smallest unit is 1e-6 TRX. */
 const SUN_PER_TRX = 1_000_000;
@@ -33,7 +42,7 @@ export function formatTrxFromSun(sun: number): string {
     if (trx > 0 && trx < 0.005) {
         return '<0.01 TRX';
     }
-    return `${trx.toLocaleString(undefined, { maximumFractionDigits: 2 })} TRX`;
+    return `${formatNumber(trx, WALLET_FIGURE_LANGUAGE, { maximumFractionDigits: 2 })} TRX`;
 }
 
 /**
@@ -47,7 +56,7 @@ export function formatTrxFromSun(sun: number): string {
  */
 export function formatTokenAmount(raw: number, decimals: number, symbol: string): string {
     const value = raw / Math.pow(10, decimals);
-    return `${value.toLocaleString(undefined, { maximumFractionDigits: decimals })} ${symbol}`;
+    return `${formatNumber(value, WALLET_FIGURE_LANGUAGE, { maximumFractionDigits: decimals })} ${symbol}`;
 }
 
 /**
@@ -94,5 +103,5 @@ export function truncateAddress(address: string): string {
  * @returns The grouped count string, e.g. `"12,345"`.
  */
 export function formatCount(value: number): string {
-    return value.toLocaleString();
+    return formatNumber(value, WALLET_FIGURE_LANGUAGE);
 }

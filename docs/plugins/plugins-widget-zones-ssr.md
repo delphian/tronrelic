@@ -57,6 +57,8 @@ interface WhaleData { transactions: Array<{ txId: string; amountTRX: number }>; 
 
 export function RecentWhalesWidget({ data, context }: IWidgetComponentProps) {
     const [whaleData, setWhaleData] = useState<WhaleData>(data as WhaleData);
+    // Never toLocaleString() with no locale: server and browser would disagree.
+    const { format } = context.useNumberFormat();
 
     useEffect(() => {
         const handler = (tx: WhaleData['transactions'][number]) => {
@@ -75,7 +77,7 @@ export function RecentWhalesWidget({ data, context }: IWidgetComponentProps) {
     return (
         <div className="surface">
             {whaleData.transactions.map(tx => (
-                <div key={tx.txId} className="surface--padding-sm">{tx.amountTRX.toLocaleString()} TRX</div>
+                <div key={tx.txId} className="surface--padding-sm">{format(tx.amountTRX)} TRX</div>
             ))}
         </div>
     );

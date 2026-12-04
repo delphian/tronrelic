@@ -75,6 +75,7 @@ import { useImageGen } from './imageGenRegistry';
 // with stylesheets, which this client bundle has no use for.
 import { useTranslation } from '../modules/localization/hooks/useTranslation';
 import { useLocalizedHref } from '../modules/localization/hooks/useLocalizedHref';
+import { useNumberFormat } from '../modules/localization/hooks/useNumberFormat';
 
 /**
  * Build the `useTranslation` hook a plugin receives on its context.
@@ -483,7 +484,8 @@ export function FrontendPluginContextProvider({ children }: { children: React.Re
             useWidgetEmbedPicker,
             useImageGen,
             useTranslation: useCoreTranslation,
-            useLocalizedHref
+            useLocalizedHref,
+            useNumberFormat
         };
     }, []);
 
@@ -619,6 +621,7 @@ export function createPluginContext(pluginId: string): IFrontendPluginContext {
         useWidgetEmbedPicker,
         useImageGen,
         useTranslation: createTranslationHook(pluginId),
-        useLocalizedHref
+        useLocalizedHref,
+        useNumberFormat
     };
 }
