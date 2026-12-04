@@ -32,6 +32,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { IWidgetComponentProps } from '@/types';
 import { useAppSelector } from '../../store/hooks';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { useNumberFormat } from '../../modules/localization/hooks/useNumberFormat';
 import styles from './NetworkActivityWidget.module.scss';
 
 /**
@@ -98,31 +99,6 @@ const MIN_ROTATE_SECONDS = 10;
 const MAX_ROTATE_SECONDS = 300;
 
 /**
- * Format a large count/volume into a compact K/M/B string for the Y-axis.
- *
- * Why: TRX transfer volume reaches millions and dense count axes overflow with
- * full thousands separators, so abbreviate above 1,000 while keeping small
- * values exact and readable.
- *
- * @param value - Raw numeric value for the axis tick or bar.
- * @returns A compact label (e.g. "1.2M", "3.4K", "950").
- */
-function formatCompact(value: number): string {
-    const abs = Math.abs(value);
-    let result: string;
-    if (abs >= 1_000_000_000) {
-        result = `${(value / 1_000_000_000).toFixed(1)}B`;
-    } else if (abs >= 1_000_000) {
-        result = `${(value / 1_000_000).toFixed(1)}M`;
-    } else if (abs >= 1_000) {
-        result = `${(value / 1_000).toFixed(1)}K`;
-    } else {
-        result = Math.round(value).toLocaleString();
-    }
-    return result;
-}
-
-/**
  * Build a hydration-safe relative X-axis label (e.g. "-6h", "-30m", "now").
  *
  * Why: absolute clock labels differ between the UTC server and the local client
@@ -159,6 +135,8 @@ function elapsedLabel(dateMs: number, refMs: number): string {
 export function NetworkActivityWidget({ data, context, instanceConfig }: IWidgetComponentProps) {
     const { charts, api } = context;
     const BarChart = charts.BarChart;
+    // Pinned to English until every figure on the page follows the page's language.
+    const { format } = useNumberFormat('en');
 
     const config = (instanceConfig ?? {}) as NetworkActivityConfig;
     const chartMode = config.display === 'widget' ? 'widget' : 'normal';
@@ -317,10 +295,15 @@ export function NetworkActivityWidget({ data, context, instanceConfig }: IWidget
         return Number.isNaN(parsed) ? null : parsed;
     }, [points]);
 
-    /** Format a Y-axis value for the active metric: compact TRX for volume, integer counts otherwise. */
+    /**
+     * Format a Y-axis value for the active metric. TRX volume reaches millions,
+     * so it is abbreviated ("1.2M"); counts stay whole and grouped.
+     */
     const formatValue = useCallback((value: number): string => {
-        return activeMetric.kind === 'trx' ? formatCompact(value) : Math.round(value).toLocaleString();
-    }, [activeMetric]);
+        return activeMetric.kind === 'trx'
+            ? format(value, { style: 'compact', maximumFractionDigits: 1 })
+            : format(value, { style: 'integer' });
+    }, [activeMetric, format]);
 
     /** Format an X-axis tick relative to the latest bucket (hydration-safe). */
     const formatAxisDate = useCallback((date: Date): string => {

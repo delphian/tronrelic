@@ -19,6 +19,7 @@ import { Card } from '../../../../components/ui/Card';
 import { Input } from '../../../../components/ui/Input';
 import { Button } from '../../../../components/ui/Button';
 import { useTranslation } from '../../../localization/hooks/useTranslation';
+import { useNumberFormat } from '../../../localization/hooks/useNumberFormat';
 import { convertTimestamp } from '../../api/client';
 import { formatRelativeTime } from '../../lib/formatRelativeTime';
 import type { ITimestampConversionResult } from '../../types';
@@ -44,7 +45,9 @@ const INPUT_CONFIG: Record<InputType, { placeholder: string; type: string }> = {
  * Users select an input type, enter a value, and receive all three
  * representations (timestamp, date, block number) plus relative time.
  * Nothing is shown until the visitor converts, so the server renders the
- * empty form and the loading state belongs to a user action.
+ * empty form and the loading state belongs to a user action. Timestamps and
+ * block numbers are written as plain digits, because a visitor converts them
+ * to paste somewhere else.
  */
 export function TimestampConverterForm() {
     const [inputType, setInputType] = useState<InputType>('timestamp');
@@ -53,6 +56,7 @@ export function TimestampConverterForm() {
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const { t } = useTranslation();
+    const { format } = useNumberFormat('en');
     // A page can embed the converter more than once, so each instance needs
     // its own input id for the label to point at the right field.
     const inputId = useId();
@@ -163,11 +167,11 @@ export function TimestampConverterForm() {
                             <div className={styles.stat_grid}>
                                 <div className={styles.stat}>
                                     <span className={styles.stat__label}>{t('tools.timestampConverter.result.timestamp', 'Unix Timestamp')}</span>
-                                    <span className={styles.stat__value}>{result.timestamp.toLocaleString()}</span>
+                                    <span className={styles.stat__value}>{format(result.timestamp, { style: 'id' })}</span>
                                 </div>
                                 <div className={styles.stat}>
                                     <span className={styles.stat__label}>{t('tools.timestampConverter.result.milliseconds', 'Milliseconds')}</span>
-                                    <span className={styles.stat__value}>{result.timestampMs.toLocaleString()}</span>
+                                    <span className={styles.stat__value}>{format(result.timestampMs, { style: 'id' })}</span>
                                 </div>
                                 <div className={styles.stat}>
                                     <span className={styles.stat__label}>{t('tools.timestampConverter.result.utcDate', 'UTC Date')}</span>
@@ -180,7 +184,7 @@ export function TimestampConverterForm() {
                                             <span className={styles.estimate_badge}> {t('tools.timestampConverter.result.estimate', '(estimate)')}</span>
                                         )}
                                     </span>
-                                    <span className={styles.stat__value}>{result.blockNumber.toLocaleString()}</span>
+                                    <span className={styles.stat__value}>{format(result.blockNumber, { style: 'id' })}</span>
                                 </div>
                                 <div className={styles.stat}>
                                     <span className={styles.stat__label}>{t('tools.timestampConverter.result.relative', 'Relative')}</span>
@@ -197,7 +201,7 @@ export function TimestampConverterForm() {
                                 {t(
                                     'tools.timestampConverter.disclaimer',
                                     'Block numbers are estimated using a 3-second interval from block #{block}. Accuracy decreases for timestamps far from the reference point.',
-                                    { block: result.referenceBlock.number.toLocaleString() }
+                                    { block: format(result.referenceBlock.number, { style: 'id' }) }
                                 )}
                             </p>
                         </div>

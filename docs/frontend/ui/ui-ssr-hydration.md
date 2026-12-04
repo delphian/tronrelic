@@ -34,6 +34,23 @@ import { ClientTime } from '../../components/ui/ClientTime';
 
 TronRelic always shows clock times in 24-hour form, never AM/PM. `ClientTime` forces this with `hourCycle: 'h23'` whatever the visitor's locale, so use it rather than calling `toLocaleString()` yourself. Where a component has to format a time directly, such as a chart axis, pass `hourCycle: 'h23'` too. Prefer it to `hour12: false`, which shows midnight as 24:00 in some locales.
 
+## Numbers Formatted With No Locale
+
+**Problem:** `toLocaleString()` and `new Intl.NumberFormat()` with no locale, or with `undefined`, format in the server's default locale during server rendering and in the visitor's browser locale afterwards:
+
+```tsx
+// Bad - causes hydration mismatch for a browser set to German or Vietnamese
+<td>{amount.toLocaleString()} TRX</td>
+// Server: "1,234.5" | Client: "1.234,5"
+```
+
+**Solution:** Format through `useNumberFormat()` from `modules/localization` (plugins: `context.useNumberFormat()`), which binds a language both sides know. Use the `id` style for block numbers and timestamps, which keeps them as plain digits. Code outside a component calls `formatNumber(value, language)` from `@/types`. A test in `modules/localization/lib/__tests__/numberFormatting.test.ts` fails on a locale-less call in public frontend code. See the [Localization README](../../../src/backend/modules/localization/README.md#translating-text-in-code).
+
+```tsx
+const { format } = useNumberFormat();
+<td>{format(amount)} TRX</td>
+```
+
 ## Other Common Hydration Causes
 
 **Browser-only APIs during render:**
@@ -114,7 +131,8 @@ xAxisFormatter={(date) => {
 | Static timestamps in tables/lists | `ClientTime` component |
 | Chart axis formatters, live dashboards | Two-phase rendering |
 | Client-only components (no SSR) | Direct `toLocaleTimeString()` |
-| Non-timezone data (block numbers, hashes) | No special handling needed |
+| Numbers, block numbers | `useNumberFormat()`, with the `id` style for block numbers |
+| Hashes, addresses | No special handling needed |
 
 ### Reference Implementation
 

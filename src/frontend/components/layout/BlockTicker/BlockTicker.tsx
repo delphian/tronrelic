@@ -14,6 +14,9 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useAppSelector } from '../../../store/hooks';
 import { cn } from '../../../lib/cn';
+// Imported by direct path: the localization barrel also exports components
+// with stylesheets, which would load into every page's layout bundle.
+import { useNumberFormat } from '../../../modules/localization/hooks/useNumberFormat';
 import type { BlockSummary } from '../../../features/blockchain/slice';
 import styles from './BlockTicker.module.scss';
 
@@ -45,7 +48,7 @@ interface ITickerMetric {
     label: string;
     /** Lucide glyph standing in for the text label to reclaim horizontal space. */
     icon: LucideIcon;
-    /** Pre-formatted display value (locale-grouped or compacted). */
+    /** Pre-formatted display value: grouped, compacted, or plain digits for the block number. */
     value: string;
     /** Highlights the block number as the primary metric. */
     primary?: boolean;
@@ -80,11 +83,17 @@ interface ITickerMetric {
  * - Tablet: Reduced spacing, maintained visibility
  * - Mobile: Tightest spacing with horizontal scroll
  *
+ * Figures are written in English on every page, through the shared formatter
+ * pinned to `en`, until the rest of the site's figures follow the page's
+ * language too. The block number is written as plain digits so it can be
+ * copied into a search.
+ *
  * @param props - Component properties including optional SSR initial block data
  * @returns A fixed-position ticker bar or null if no data available
  */
 export function BlockTicker({ initialBlock }: IBlockTickerProps) {
     const reduxBlock = useAppSelector(state => state.blockchain.latestBlock);
+    const { format } = useNumberFormat('en');
 
     // SSR + Live Updates: Use Redux data when available, fall back to SSR initial data
     const latestBlock = reduxBlock || initialBlock;
@@ -98,44 +107,44 @@ export function BlockTicker({ initialBlock }: IBlockTickerProps) {
             key: 'block',
             label: 'Block',
             icon: Box,
-            value: latestBlock.blockNumber.toLocaleString(),
+            value: format(latestBlock.blockNumber, { style: 'id' }),
             primary: true,
         },
         {
             key: 'transactions',
             label: 'Transactions',
             icon: Activity,
-            value: latestBlock.transactionCount.toLocaleString(),
+            value: format(latestBlock.transactionCount),
         },
         {
             key: 'transfers',
             label: 'Transfers',
             icon: ArrowRightLeft,
-            value: latestBlock.stats.transfers.toLocaleString(),
+            value: format(latestBlock.stats.transfers),
         },
         {
             key: 'contracts',
             label: 'Contracts',
             icon: FileCode,
-            value: latestBlock.stats.contractCalls.toLocaleString(),
+            value: format(latestBlock.stats.contractCalls),
         },
         {
             key: 'delegations',
             label: 'Delegations',
             icon: Handshake,
-            value: latestBlock.stats.delegations.toLocaleString(),
+            value: format(latestBlock.stats.delegations),
         },
         {
             key: 'stakes',
             label: 'Stakes',
             icon: Lock,
-            value: latestBlock.stats.stakes.toLocaleString(),
+            value: format(latestBlock.stats.stakes),
         },
         {
             key: 'tokens',
             label: 'Tokens',
             icon: Coins,
-            value: latestBlock.stats.tokenCreations.toLocaleString(),
+            value: format(latestBlock.stats.tokenCreations),
         },
     ];
 
@@ -149,7 +158,7 @@ export function BlockTicker({ initialBlock }: IBlockTickerProps) {
             key: 'energy',
             label: 'Energy',
             icon: Zap,
-            value: formatCompactNumber(latestBlock.stats.totalEnergyUsed),
+            value: format(latestBlock.stats.totalEnergyUsed, { style: 'compact', maximumFractionDigits: 1 }),
         });
     }
 
@@ -179,31 +188,4 @@ export function BlockTicker({ initialBlock }: IBlockTickerProps) {
             </div>
         </div>
     );
-}
-
-/**
- * Formats large numbers with abbreviated suffixes for compact display.
- *
- * Converts numeric values into space-efficient abbreviated formats:
- * - 1,234 → "1.2K"
- * - 1,234,567 → "1.2M"
- * - 1,234,567,890 → "1.2B"
- *
- * Used in the ticker to keep metrics concise while remaining readable.
- * Numbers under 1,000 are displayed with full locale formatting.
- *
- * @param num - The number to format
- * @returns Formatted string with abbreviated suffix (K/M/B) or full number
- */
-function formatCompactNumber(num: number): string {
-    if (num >= 1_000_000_000) {
-        return (num / 1_000_000_000).toFixed(1) + 'B';
-    }
-    if (num >= 1_000_000) {
-        return (num / 1_000_000).toFixed(1) + 'M';
-    }
-    if (num >= 1_000) {
-        return (num / 1_000).toFixed(1) + 'K';
-    }
-    return num.toLocaleString();
 }

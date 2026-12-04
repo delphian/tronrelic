@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatNumber } from '@/types';
 import { cn } from '../../../../lib/cn';
 import { buildNiceTicks } from '../../../../lib/buildNiceTicks';
 import styles from './LineChart.module.scss';
@@ -171,9 +172,11 @@ const Y_LABEL_CHAR_WIDTH = 7;
 /**
  * Value-axis formatter used when the caller passes none. Declared once at
  * module level so its identity is stable and the memoized chart layout, which
- * measures the formatted labels, is not rebuilt on every render.
+ * measures the formatted labels, is not rebuilt on every render. It writes in
+ * English rather than with no locale, so the server and the browser draw the
+ * same labels; a caller that wants the page's language passes its own.
  */
-const DEFAULT_Y_AXIS_FORMATTER = (value: number): string => value.toLocaleString();
+const DEFAULT_Y_AXIS_FORMATTER = (value: number): string => formatNumber(value, 'en');
 
 /**
  * Width, in viewBox units, the chart assumes before its ResizeObserver measures
@@ -742,7 +745,7 @@ export function LineChart({
                                 <div>Blocks: {tooltip.items[0].metadata.blockRange}</div>
                             )}
                             {tooltip.items[0].metadata.transactions !== undefined && (
-                                <div>{tooltip.items[0].metadata.transactions.toLocaleString()} transactions</div>
+                                <div>{formatNumber(tooltip.items[0].metadata.transactions, 'en')} transactions</div>
                             )}
                         </div>
                     )}

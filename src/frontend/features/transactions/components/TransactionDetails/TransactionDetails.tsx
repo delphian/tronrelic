@@ -5,6 +5,7 @@ import type { TronTransactionDocument } from '@/shared';
 import { Card } from '../../../../components/ui/Card';
 import { Badge } from '../../../../components/ui/Badge';
 import { ClientTime } from '../../../../components/ui/ClientTime';
+import { useNumberFormat } from '../../../../modules/localization/hooks/useNumberFormat';
 import { cn } from '../../../../lib/cn';
 import styles from './TransactionDetails.module.scss';
 
@@ -35,11 +36,14 @@ interface TransactionDetailsProps {
  *
  * Resource costs are calculated from consumed units multiplied by unit price.
  * Transaction types are formatted from camelCase to Title Case for readability.
+ * Figures are written in English, through the shared formatter pinned to
+ * `en`, until the rest of the page's figures follow the page's language.
  *
  * @param props - Component properties with transaction document
  * @returns A card displaying complete transaction details
  */
 export function TransactionDetails({ transaction }: TransactionDetailsProps) {
+    const { format } = useNumberFormat('en');
     const energyCost = transaction.energy?.totalCost ?? 0;
     const bandwidthCost = transaction.bandwidth?.totalCost ?? 0;
 
@@ -63,11 +67,11 @@ export function TransactionDetails({ transaction }: TransactionDetailsProps) {
                 </header>
 
                 <section className={styles.metrics_grid}>
-                    <Metric label="TRX value" value={`${transaction.amountTRX.toLocaleString()} TRX`} />
+                    <Metric label="TRX value" value={`${format(transaction.amountTRX)} TRX`} />
                     {transaction.amountUSD != null && (
                         <Metric
                             label="USD value"
-                            value={`$${transaction.amountUSD.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
+                            value={`$${format(transaction.amountUSD, { maximumFractionDigits: 2 })}`}
                         />
                     )}
                     <Metric label="From" value={transaction.from.address} muted />
@@ -84,12 +88,12 @@ export function TransactionDetails({ transaction }: TransactionDetailsProps) {
                 <section className={styles.stats_grid}>
                     <StatBlock
                         title="Energy"
-                        primary={transaction.energy ? `${transaction.energy.consumed.toLocaleString()} units` : '—'}
+                        primary={transaction.energy ? `${format(transaction.energy.consumed)} units` : '—'}
                         secondary={transaction.energy ? `${energyCost.toFixed(2)} TRX` : ''}
                     />
                     <StatBlock
                         title="Bandwidth"
-                        primary={transaction.bandwidth ? `${transaction.bandwidth.consumed.toLocaleString()} units` : '—'}
+                        primary={transaction.bandwidth ? `${format(transaction.bandwidth.consumed)} units` : '—'}
                         secondary={transaction.bandwidth ? `${bandwidthCost.toFixed(2)} TRX` : ''}
                     />
                     {transaction.contract && (

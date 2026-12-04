@@ -25,7 +25,7 @@ import { Select } from '../../../../../components/ui/Select';
 import { Input } from '../../../../../components/ui/Input';
 import { useModal } from '../../../../../components/ui/ModalProvider';
 import { fetchWalletFlow } from '../../../api/account-history-user.api';
-import { trxFromSun, truncateAddress, usdtFromRaw } from '../../../lib/walletFormat';
+import { formatCount, trxFromSun, truncateAddress, usdtFromRaw } from '../../../lib/walletFormat';
 import styles from './WalletDetail.module.scss';
 
 /** Which denomination the chart currently plots. */
@@ -573,7 +573,7 @@ export function WalletFlowChart({ address, flow, counterparties, labels }: IWall
                 tooltipDateFormatter={formatTooltipPeriod}
                 yAxisMin={appliedYMin}
                 yAxisMax={appliedYMax}
-                yAxisFormatter={(value) => `${Math.abs(value).toLocaleString(undefined, { maximumFractionDigits: 0 })} ${unit}`}
+                yAxisFormatter={(value) => `${formatCount(Math.round(Math.abs(value)))} ${unit}`}
                 emptyLabel={`No ${unit} inflow or outflow recorded.`}
             />
         </Panel>

@@ -24,6 +24,7 @@ import { ClientTime } from '../../../../../components/ui/ClientTime';
 import { AddressDisplay } from './WalletDetailPrimitives';
 import { fetchWalletTransactions, type IWalletTransactionPage } from '../../../api/account-history-user.api';
 import { decodeTronTransaction } from '../../../lib/decodeTronTransaction';
+import { formatCount } from '../../../lib/walletFormat';
 import styles from './WalletDetail.module.scss';
 
 /** Rows per page in the feed. */
@@ -143,7 +144,7 @@ export function WalletTransactionFeed({ address }: IWalletTransactionFeedProps) 
     return (
         <Panel
             title="Transactions"
-            meta={hasRows ? `${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${total.toLocaleString()}` : undefined}
+            meta={hasRows ? `${formatCount(rangeStart)}–${formatCount(rangeEnd)} of ${formatCount(total)}` : undefined}
             actions={hasRows && total > PAGE_SIZE ? (
                 <Pagination
                     total={total}

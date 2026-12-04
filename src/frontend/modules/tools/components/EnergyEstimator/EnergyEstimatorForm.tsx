@@ -20,6 +20,7 @@ import { Input } from '../../../../components/ui/Input';
 import { Button } from '../../../../components/ui/Button';
 import { Badge } from '../../../../components/ui/Badge';
 import { useTranslation } from '../../../localization/hooks/useTranslation';
+import { useNumberFormat } from '../../../localization/hooks/useNumberFormat';
 import { estimateEnergy } from '../../api/client';
 import type { IEnergyEstimate } from '../../types';
 import styles from './EnergyEstimator.module.scss';
@@ -42,6 +43,8 @@ export function EnergyEstimatorForm() {
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const { t } = useTranslation();
+    // Pinned to English until every figure on the page follows the page's language.
+    const { format } = useNumberFormat('en');
     // A page can embed the estimator more than once, so each instance needs
     // its own input ids for the labels to point at the right field.
     const contractTypeId = useId();
@@ -117,19 +120,19 @@ export function EnergyEstimatorForm() {
                         <div className={styles.stat_grid}>
                             <div className={styles.stat}>
                                 <span className={styles.stat__label}>{t('tools.energyEstimator.requiredEnergy', 'Required Energy')}</span>
-                                <span className={styles.stat__value}>{result.requiredEnergy.toLocaleString()}</span>
+                                <span className={styles.stat__value}>{format(result.requiredEnergy)}</span>
                             </div>
                             <div className={styles.stat}>
                                 <span className={styles.stat__label}>{t('tools.energyEstimator.recommendedStake', 'Recommended Stake')}</span>
-                                <span className={styles.stat__value}>{result.recommendedStake.toLocaleString()} TRX</span>
+                                <span className={styles.stat__value}>{format(result.recommendedStake)} TRX</span>
                             </div>
                             <div className={styles.stat}>
                                 <span className={styles.stat__label}>{t('tools.energyEstimator.burnCostDay', 'Burn Cost / Day')}</span>
-                                <span className={styles.stat__value}>{result.burnCostPerDayTRX.toLocaleString()} TRX</span>
+                                <span className={styles.stat__value}>{format(result.burnCostPerDayTRX)} TRX</span>
                             </div>
                             <div className={styles.stat}>
                                 <span className={styles.stat__label}>{t('tools.energyEstimator.burnCostMonth', 'Burn Cost / Month')}</span>
-                                <span className={styles.stat__value}>{result.burnCostPerMonthTRX.toLocaleString()} TRX</span>
+                                <span className={styles.stat__value}>{format(result.burnCostPerMonthTRX)} TRX</span>
                             </div>
                             <div className={styles.stat}>
                                 <span className={styles.stat__label}>{t('tools.energyEstimator.burnEqualsStake', 'Burn Equals Stake After')}</span>
@@ -153,7 +156,7 @@ export function EnergyEstimatorForm() {
                             {t(
                                 'tools.energyEstimator.burnNote',
                                 'Burn cost is the TRX the network burns, at {sun} SUN per unit, when an account has no staked or rented energy. Staked TRX is locked rather than spent and can be unstaked later. Renting energy from a market usually costs less than burning.',
-                                { sun: result.burnPriceSun.toLocaleString() }
+                                { sun: format(result.burnPriceSun) }
                             )}
                         </p>
                     </div>

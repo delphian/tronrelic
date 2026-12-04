@@ -19,6 +19,7 @@ import { Card } from '../../../../components/ui/Card';
 import { Input } from '../../../../components/ui/Input';
 import { Button } from '../../../../components/ui/Button';
 import { useTranslation } from '../../../localization/hooks/useTranslation';
+import { useNumberFormat } from '../../../localization/hooks/useNumberFormat';
 import { estimateStakeFromTrx, estimateStakeFromEnergy } from '../../api/client';
 import type { IStakeEstimate } from '../../types';
 import styles from './StakeCalculator.module.scss';
@@ -39,6 +40,8 @@ export function StakeCalculatorForm() {
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const { t } = useTranslation();
+    // Pinned to English until every figure on the page follows the page's language.
+    const { format } = useNumberFormat('en');
     // A page can embed the calculator more than once, so each instance needs
     // its own input ids for the labels to point at the right field.
     const trxInputId = useId();
@@ -136,15 +139,15 @@ export function StakeCalculatorForm() {
                             <div className={styles.stat_grid}>
                                 <div className={styles.stat}>
                                     <span className={styles.stat__label}>{t('tools.stakeCalculator.trxRequired', 'TRX Required')}</span>
-                                    <span className={styles.stat__value}>{result.trx.toLocaleString()}</span>
+                                    <span className={styles.stat__value}>{format(result.trx)}</span>
                                 </div>
                                 <div className={styles.stat}>
                                     <span className={styles.stat__label}>{t('tools.stakeCalculator.energy', 'Energy')}</span>
-                                    <span className={styles.stat__value}>{result.energy.toLocaleString()}</span>
+                                    <span className={styles.stat__value}>{format(result.energy)}</span>
                                 </div>
                                 <div className={styles.stat}>
                                     <span className={styles.stat__label}>{t('tools.stakeCalculator.bandwidth', 'Bandwidth')}</span>
-                                    <span className={styles.stat__value}>{result.bandwidth.toLocaleString()}</span>
+                                    <span className={styles.stat__value}>{format(result.bandwidth)}</span>
                                 </div>
                                 <div className={styles.stat}>
                                     <span className={styles.stat__label}>{t('tools.stakeCalculator.energyPerTrx', 'Energy / TRX')}</span>
