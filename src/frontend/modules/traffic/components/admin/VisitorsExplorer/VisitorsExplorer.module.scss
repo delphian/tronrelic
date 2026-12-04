@@ -1,17 +1,14 @@
 /**
- * VisitorsExplorer Styles
- *
- * The unified Visitors table: one row per visitor (identity, behaviour,
- * acquisition) with an expandable page-hit clickstream, inside a single
- * Panel whose header carries the window size and the pager. Responsive rules
- * query the Panel's own container (named `panel` by the core component), so
- * the table adapts to whatever holds it rather than to the viewport.
+ * VisitorsExplorer styles: one row per visitor (identity, behaviour,
+ * acquisition) with an expandable page-hit clickstream, inside one Panel
+ * whose header holds the window size and pager. Responsive rules query the
+ * Panel's own container (`panel`), not the viewport.
  */
 
 @use '../../../../../app/breakpoints' as *;
 
-/* Everything under the panel header: the collapsed explanation, the notes,
-   and the table, which stays last so it can run to the panel's edges. */
+/* Everything under the panel header; the table stays last so it can run to
+   the panel's edges. */
 .container {
     display: flex;
     flex-direction: column;
@@ -19,12 +16,11 @@
     min-width: 0;
 }
 
-/* One type step down from body, the same density the market detail tables use. */
+/* One type step down from body, matching the market detail tables. */
 .dense_table {
     --table-font-size: var(--font-size-body-sm);
 }
 
-/* Pager in the panel header. */
 .pager {
     display: inline-flex;
     align-items: center;
@@ -40,17 +36,15 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* Clicking the row toggles the drill-down, so it needs the affordance. It is
-   NOT focusable: keeping it a plain <tr> preserves the cell/header semantics
-   that role="button" would strip, and the chevron below carries the keyboard
-   and assistive-technology path instead. */
+/* Clicking the row toggles the drill-down. It is not focusable: a plain <tr>
+   keeps the cell semantics role="button" would strip, and the chevron below
+   is the keyboard and assistive-technology path. */
 .row {
     cursor: pointer;
 }
 
-/* The real disclosure control. Reset to a bare icon so it reads as an
-   affordance rather than a second button competing with the row; the global
-   :focus-visible outline in globals.scss still gives it a keyboard ring. */
+/* The real disclosure control, reset to a bare icon. The global
+   :focus-visible outline still gives it a keyboard ring. */
 .disclosure {
     display: inline-flex;
     align-items: center;
@@ -73,8 +67,7 @@
     max-width: var(--max-width-xs);
 }
 
-/* Identity is three inline parts (new marker, id, bot tag) that must stay on
-   one line while the id itself truncates. */
+/* New marker, id, and bot tag on one line while the id truncates. */
 .id_inner {
     display: flex;
     align-items: center;
@@ -82,8 +75,8 @@
     min-width: 0;
 }
 
-/* Marks a visitor first seen inside the window. Decorative — the accessible
-   name on the identity element carries "new visitor" in words. */
+/* Visitor first seen in the window. Decorative; the identity element's
+   accessible name says "new visitor". */
 .new_marker {
     color: var(--color-primary);
     font-weight: var(--font-weight-bold);
@@ -96,7 +89,7 @@
     white-space: nowrap;
 }
 
-/* An account id is actionable: it filters the table to that account's tids. */
+/* An account id filters the table to that account's tids. */
 .account_link {
     font-family: inherit;
     font-size: inherit;
@@ -114,8 +107,7 @@
     }
 }
 
-/* Non-human classification, shown inline so "is this a bot?" is answerable
-   without leaving the table. Absent for human and unclassified rows. */
+/* Non-human classification; absent for human and unclassified rows. */
 .bot_tag {
     font-family: var(--font-body);
     font-size: var(--font-size-caption);
@@ -155,13 +147,13 @@
     color: var(--color-text-subtle);
 }
 
-/* Marks a Source whose network was flagged high-volume (possible automation). */
+/* Source whose network was flagged high-volume (possible automation). */
 .flag_icon {
     color: var(--color-warning);
     flex-shrink: 0;
 }
 
-/* Inline annotation summarizing how many source networks were flagged. */
+/* Count of flagged source networks. */
 .flagged_note {
     display: flex;
     align-items: flex-start;
@@ -176,7 +168,7 @@
     }
 }
 
-/* Active account filter, carrying its own escape hatch. */
+/* Active account filter with its clear control. */
 .filter_note {
     display: flex;
     flex-wrap: wrap;
@@ -213,29 +205,18 @@
 }
 
 /*
- * Columns dropped at tablet width and below (First Seen, Paths, Channel, Device).
- *
- * Chosen because each is either recoverable from another column or the least
- * load-bearing of its kind: Last Seen answers recency, Source carries
- * acquisition more specifically than Channel, Views already conveys how much a
- * visitor read and Paths only refines it, and device is rarely the reason an
- * operator opens this table. Nothing is lost — the expanded row publishes every
- * attribute at every width, so hiding a column narrows the summary rather than
- * the record.
- *
- * Marked with an explicit class rather than :nth-child so reordering a column
- * cannot silently hide the wrong one.
- *
- * At phone width the shared Table stacks each row into a labelled entry
- * (`stackAt="mobile"`), and its stacked cell rules outrank this class, so the
- * four columns reappear there as labelled lines. Each entry is then longer but
- * complete; the expanded row still carries the full record.
+ * Columns dropped at tablet width (First Seen, Paths, Channel, Device): each
+ * is recoverable from another column or the least needed of its kind, and the
+ * expanded row shows every attribute at every width. An explicit class, not
+ * :nth-child, so reordering columns cannot hide the wrong one. At phone width
+ * the Table's stacked rules (`stackAt="mobile"`) outrank this, so they return
+ * as labelled lines.
  */
 .col_optional {
     display: table-cell;
 }
 
-/* Expanded per-row detail: full attribute set, then the page-hit clickstream */
+/* Expanded row: full attribute set, then the page-hit clickstream. */
 .detail_row td {
     background: var(--color-surface-muted);
     padding: var(--padding-sm) var(--padding-md);
@@ -257,13 +238,9 @@
     letter-spacing: var(--letter-spacing-normal);
 }
 
-/*
- * Attribute grid. `auto-fit` with a floor rather than a fixed column count so
- * the panel reflows on its own — it renders inside a cell spanning the whole
- * table, so its width tracks the table. The floor is three quarters of the
- * narrowest max width: wide enough for a hashed id to wrap to two lines rather
- * than five, narrow enough to fit four or five fields per row on a desktop.
- */
+/* Attribute grid. `auto-fit` with a floor so it reflows with the table's
+ * width; the floor lets a hashed id wrap to two lines, not five, while
+ * fitting four or five fields per desktop row. */
 .detail_grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--max-width-xs) * 0.75)), 1fr));
@@ -278,12 +255,8 @@
     min-width: 0;
 }
 
-/*
- * Full-width field for values with no useful length ceiling — the User-Agent
- * runs past 200 characters. Confined to one auto-fit column it wraps to several
- * lines and stretches every sibling in that grid row to match; spanning the grid
- * lets it wrap once or twice instead.
- */
+/* Full-width field for long values such as the User-Agent, which in one
+ * column would wrap many lines and stretch its whole grid row. */
 .detail_field_wide {
     grid-column: 1 / -1;
 }
@@ -293,7 +266,7 @@
     color: var(--color-text-subtle);
 }
 
-/* dd carries a default indent that would misalign every value from its label. */
+/* dd's default indent would misalign values from their labels. */
 .detail_value {
     margin: 0;
     font-size: var(--font-size-body-sm);
@@ -329,7 +302,7 @@
     flex-direction: column;
 }
 
-/* Hairline-separated rows, the same rhythm as the tables around them. */
+/* Hairline-separated rows, matching the tables around them. */
 .hit {
     display: flex;
     align-items: baseline;
@@ -377,9 +350,7 @@
     font-size: var(--font-size-body-sm);
 }
 
-/* Container query responsive overrides, against the Panel's own width. */
-
-/* iPad and below: drop the optional columns — see .col_optional. */
+/* Tablet and below: drop the optional columns (see .col_optional). */
 @container panel (max-width: #{$breakpoint-tablet}) {
     .col_optional {
         display: none;

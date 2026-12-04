@@ -1,19 +1,14 @@
 /**
  * TronRelic Consumable Tokens (Layer 2)
  *
- * The complete surface component code may reference. If a token is not declared
- * here (or in the density block below), component code must not use it.
+ * Every token component code may reference. If a token is not declared here
+ * (or in the density block below), component code must not use it.
  *
- * Naming is deliberately mixed. `--color-primary` describes a use case,
- * `--gap-md` describes a value, and both belong here because both are endpoints
- * for component code. The Layer 1 / Layer 2 boundary is input-vs-endpoint, not
- * primitive-vs-semantic — the same boundary Material draws between md.ref.* and
- * md.sys.*, where the consumable layer also mixes the two naming styles.
- *
- * Prefer the use-case name when one fits (`--card-padding-md` over `--gap-md`
- * inside a card); it carries intent and gives themes a narrower handle. This is
- * guidance, not a rule — the value-named scales exist precisely for everything
- * a use-case name does not cover, and reaching for one is not a violation.
+ * Naming is deliberately mixed: `--color-primary` names a use case and
+ * `--gap-md` names a value, and both are endpoints for component code. The
+ * Layer 1 / Layer 2 boundary is input versus endpoint, not primitive versus
+ * semantic. Prefer the use-case name when one fits (`--card-padding-md` over
+ * `--gap-md` inside a card); this is guidance, not a rule.
  *
  * See docs/frontend/ui/ui-design-token-layers.md for the consumption rule.
  */
@@ -26,10 +21,9 @@
     /* ========================================================================
      * DESIGN CONSTANTS
      *
-     * Endpoints with no composition step — the token IS the value. They live
-     * here rather than in primitives.scss because component code consumes them
-     * directly; a name like --shadow-sm reading "primitive" is irrelevant to
-     * where it belongs.
+     * Endpoints with no composition step: the token is the value. They live
+     * here rather than in primitives.scss because component code uses them
+     * directly.
      * ======================================================================== */
 
     /* Typography - Font Family (system fonts for zero-latency rendering) */
@@ -44,11 +38,9 @@
 
     /* Typography - Line Heights
      *
-     * --line-height-dense sits below the browser's `normal` (about 1.2 for the
-     * system font stack), which is what text gets when nothing sets a line
-     * height. Use it for a value stacked over a short note inside a dense
-     * table cell, where the gap repeats on every row. Never use it for prose
-     * or for text that may wrap, because wrapped lines start to touch. */
+     * --line-height-dense sits below the browser's `normal` (about 1.2). Use it
+     * only for a value stacked over a short note in a dense table cell, never
+     * for prose or text that may wrap, because wrapped lines touch. */
     --line-height-dense: 1.1;
     --line-height-tight: 1.25;
     --line-height-normal: 1.4;
@@ -99,25 +91,16 @@
     --z-index-modal-backdrop: 1100;
     --z-index-modal: 1110;
     --z-index-toast: 1200;
-    /* Popover a control opens for itself — a typeahead dropdown, an anchored
-       menu — rendered in a <body> portal so no ancestor's overflow or stacking
-       context can clip it. Above the modal layer because such a control is
-       routinely placed inside a modal form, and a dropdown painting behind the
-       dialog that owns it is unusable. Above toasts for the same reason: a
-       toast can carry an address chip, and the chip's tools menu opened behind
-       the toast it came from. A popover only exists after the user opens it,
-       so covering a toast while it is open hides nothing they did not ask to
-       cover. Distinct from --z-index-dropdown, which is for an in-flow dropdown
-       that stays inside its parent's stacking context. */
+    /* A popover a control opens for itself (typeahead, anchored menu), portaled
+       to <body>. Above modals because such controls sit inside modal forms, and
+       above toasts because a toast's address chip opens its tools menu. It only
+       exists while the user has it open, so covering a toast hides nothing
+       unasked. --z-index-dropdown is for an in-flow dropdown that stays inside
+       its parent's stacking context. */
     --z-index-popover: 1250;
-    /* Tooltips, also body-portaled. Top of the scale because a tooltip explains
-       whatever is under the pointer — including a control inside an open
-       dropdown, a dialog, or a toast — so it is the last thing that may be
-       covered. It used to sit below toasts, and a tooltip opened from an
-       address chip inside a toast was painted over by that same toast, which
-       looked like the toast's border cutting it off. Covering a toast is
-       harmless: the tooltip is pointer-events: none and only exists while the
-       pointer rests on its trigger. */
+    /* Tooltips, also portaled. Top of the scale because a tooltip may explain a
+       control inside a dropdown, dialog, or toast. It is pointer-events: none
+       and only exists while hovered, so covering anything is harmless. */
     --z-index-tooltip: 1300;
 
     /* Transitions */
@@ -129,16 +112,13 @@
     --duration-flash: 2.4s;
     --duration-pulse: 2s;
     --duration-slide: 0.25s;
-    /* One turn of the shared Spinner. The reduced step is for visitors whose
-       system asks for less motion: it keeps turning, because a still spinner
-       reads as a hang, but slowly enough not to draw the eye. */
+    /* One turn of the shared Spinner. The reduced step, for visitors who ask
+       for less motion, keeps turning slowly because a still spinner reads as
+       a hang. */
     --duration-spin: 0.9s;
     --duration-spin-reduced: 2.4s;
 
-    /* Icon Sizes
-     *
-     * --button-height-* deliberately does not sit alongside these: "button" is
-     * a component, so that ladder lives with the button tokens below. */
+    /* Icon Sizes (the --button-height-* ladder lives with the button tokens) */
     --icon-size-xs: 14px;
     --icon-size-sm: 18px;
     --icon-size-md: 20px;
@@ -158,11 +138,8 @@
     --container-padding-tablet: 1.5rem;    /* 24px */
     --container-padding-desktop: 3rem;     /* 48px */
 
-    /* Chart Color Palette (10 distinct, accessible colors for data series)
-     *
-     * A palette rather than a scale: chart components consume these directly
-     * because a series colour encodes data identity, not brand. Inventing ten
-     * use-case aliases would be ceremony without a caller. */
+    /* Chart Color Palette — a series colour encodes data identity, not brand,
+       so charts use these directly rather than through use-case aliases. */
     --chart-color-1: #3b82f6;    /* Blue */
     --chart-color-2: #22c55e;    /* Green */
     --chart-color-3: #f59e0b;    /* Amber */
@@ -178,11 +155,9 @@
     /* ========================================================================
      * GENERIC LAYOUT & TYPOGRAPHY TOKENS
      *
-     * Use these in component code instead of reaching for primitives like
-     * --spacing-* or --font-size-xs/sm/lg/xl/2xl/3xl directly. Component-scoped
-     * tokens (e.g. --card-padding-md, --button-gap, --stack-gap-md) remain
-     * preferred where the component fits — these generic tiers cover the
-     * non-component cases (one-off blocks, plugin pages, ad-hoc layouts).
+     * Use these instead of --spacing-* or the raw --font-size-* scale.
+     * Component-scoped tokens (--card-padding-md, --stack-gap-md) are preferred
+     * where the component fits; these cover one-off blocks and plugin pages.
      * ======================================================================== */
 
     /* Typography — purpose-named font sizes */
@@ -202,23 +177,16 @@
     --avatar-size-md: 48px;
     --avatar-size-lg: 64px;
 
-    /* Site Logo Image — the height of the image the site-logo widget draws
-       before its wordmark. It matches the sign-in button's image (the medium
-       avatar size) so the two ends of the header row line up. The width
-       follows the image's own proportions, so a wide logo stays wide. Named
-       for the use case so a theme can resize the logo on its own. */
+    /* Site Logo Image — height of the site-logo widget's image. Matches the
+       sign-in button's image so both ends of the header line up; width follows
+       the image's proportions. */
     --site-logo-image-height: var(--avatar-size-md);
 
-    /* Widget Intrinsic Width — the width a widget zone reports for a widget
-       that sets `container-type: inline-size` on its root. That containment
-       makes the browser ignore the widget's contents when measuring it, so
-       without a stand-in the widget measures zero wide and an unweighted row
-       item collapses to nothing while its content spills out of the zone.
-       WidgetZone.module.scss applies this through
-       `contain-intrinsic-inline-size`; it is a starting width, not a cap, so
-       the item still shrinks to fit a narrower zone. A widget can declare its
-       own value on its root, and an operator can set this property in a
-       zone's or placement's custom CSS. */
+    /* Widget Intrinsic Width — the width WidgetZone reports (through
+       contain-intrinsic-inline-size) for a widget whose root sets
+       `container-type: inline-size`. That containment makes the widget measure
+       zero wide, so an unweighted row item would collapse. A starting width,
+       not a cap; a widget or a zone's custom CSS may override it. */
     --widget-intrinsic-width: var(--max-width-md);
 
     /* ========================================================================
@@ -227,18 +195,17 @@
 
     /* Button - Base Properties */
     --button-gap: var(--spacing-4);                    /* 0.5rem - icon spacing */
-    --button-border-width: var(--border-width-thin);   /* 1px */
-    --button-font-weight: var(--font-weight-semibold); /* 600 */
-    --button-letter-spacing: var(--letter-spacing-normal); /* 0.01em */
+    --button-border-width: var(--border-width-thin);
+    --button-font-weight: var(--font-weight-semibold);
+    --button-letter-spacing: var(--letter-spacing-normal);
     --button-transition: background-color var(--transition-base),
                          transform var(--transition-base),
                          box-shadow var(--transition-base),
                          border-color var(--transition-base);
 
-    /* Button - Size Variants */
-    /* xs derives from sm at half scale. Height and font-size stop at a floor
-       instead: half of sm would be a 17px target (under the WCAG 2.5.8 minimum
-       of 24px) carrying 6.8px text. */
+    /* Button - Size Variants
+       xs is half of sm, except height and font size, which hold at a floor:
+       half of sm would be a 17px target (under WCAG 2.5.8's 24px) with 6.8px text. */
     --button-height-xs: 24px;                                /* WCAG 2.5.8 minimum target */
     --button-padding-xs: calc(var(--spacing-3) * 0.5) calc(var(--spacing-6) * 0.5); /* half of sm */
     --button-font-size-xs: var(--font-size-xs);              /* 0.72rem - legibility floor */
@@ -295,6 +262,13 @@
      * Square buttons containing only an icon (e.g., theme toggle, close buttons)
      * ======================================================================== */
 
+    /* The smallest box a pointer or touch target may have, from WCAG 2.2 SC
+       2.5.8 (Target Size, Minimum), which Lighthouse and axe both check. A
+       control drawn smaller than this, such as a bare 14px icon button in a
+       dense row, sets `min-width` and `min-height` to this value. Not scaled by
+       density: an accessibility floor must not shrink on a compact admin page. */
+    --target-size-min: 24px;
+
     /* Icon Button - Padding around icon */
     --icon-button-padding: var(--spacing-4);
     --icon-button-padding-touch: var(--spacing-5); /* 0.75rem - WCAG dense-UI minimum with --icon-size-xs */
@@ -312,12 +286,9 @@
     --icon-button-color: var(--color-text-muted);
     --icon-button-color-hover: var(--color-text);
 
-    /*
-     * Icon Button Bare — borderless, transparent icon-only button used for
-     * inline row actions (edit, delete, copy) where an outlined icon button
-     * would visually dominate. Color of the icon flips on hover based on the
-     * semantic tone of the action (primary / danger / success / text).
-     */
+    /* Icon Button Bare — borderless icon button for inline row actions (edit,
+       delete, copy), where an outlined button would dominate. The icon takes
+       the action's tone colour on hover. */
     --icon-button-bare-padding-xs: calc(var(--spacing-1) * 0.25); /* half of sm */
     --icon-button-bare-padding-sm: calc(var(--spacing-1) * 0.5);
     --icon-button-bare-padding-md: var(--spacing-1);
@@ -330,9 +301,8 @@
 
     /* ========================================================================
      * SWITCH COMPONENT TOKENS
-     * Icon-rendered toggle for on/off state (tool enable, flag flip, etc.).
-     * Base color is state-driven (on = success, off = muted); the component
-     * deliberately has no hover-color change because the click flips state.
+     * Icon-rendered on/off toggle. Colour follows state (on = success, off =
+     * muted), with no hover colour because a click flips the state.
      * ======================================================================== */
 
     --switch-padding-xs: calc(var(--spacing-1) * 0.25); /* half of sm */
@@ -341,10 +311,8 @@
     --switch-padding-lg: var(--spacing-2);
     --switch-on-color: var(--color-success);
     --switch-off-color: var(--color-text-muted);
-    /* The visible text a <Switch label> draws beside its icon. Plain text
-       colour rather than the state colour, so the words read the same whether
-       the switch is on or off, at the size of a <Field> label so a labelled
-       switch and a labelled field read as the same kind of control. */
+    /* <Switch label> text: plain text colour so it reads the same in either
+       state, sized like a <Field> label. */
     --switch-label-color: var(--color-text);
     --switch-label-font-size: var(--font-size-body-sm);
     --switch-label-font-weight: var(--font-weight-medium);
@@ -372,50 +340,45 @@
     --card-shadow-elevated: var(--shadow-lg);
 
     /* Card - Background Image Customization */
-    --card-bg-image: none;                      /* Default: no background image */
+    --card-bg-image: none;
     --card-bg-opacity: 0.08;                    /* Subtle watermark opacity */
-    --card-bg-size: 140px;                      /* Background image size */
-    --card-bg-position: bottom right;           /* Position in card corner */
+    --card-bg-size: 140px;
+    --card-bg-position: bottom right;
 
     /* ========================================================================
      * STAT TILE COMPONENT TOKENS
      *
-     * One labelled figure — uppercase label, prominent value, optional note.
-     * The pattern was rebuilt locally in ~20 places before it became a
-     * primitive, so these tokens are what stops the next KPI strip from
-     * inventing a twenty-first set of class names.
-     *
-     * Padding, internal gap and the corner live in the density block below;
-     * everything here is colour and type, which density does not scale.
+     * One labelled figure: uppercase label, prominent value, optional note.
+     * Padding, gap, and corner are in the density block; these are colour and
+     * type, which density does not scale.
      * ======================================================================== */
 
     --stat-tile-background: var(--color-surface-muted);
     --stat-tile-border: var(--border-width-thin) solid var(--color-border);
 
-    /* Label — uppercase, tracked out, deliberately quiet against the value */
+    /* Label — uppercase, tracked out, quiet against the value */
     --stat-tile-label-color: var(--color-text-muted);
-    --stat-tile-label-font-size: var(--font-size-caption);      /* 0.72rem */
+    --stat-tile-label-font-size: var(--font-size-caption);
     --stat-tile-label-font-weight: var(--font-weight-semibold);
     --stat-tile-label-letter-spacing: var(--letter-spacing-wide);
 
-    /* Value — the figure the tile exists to publish */
+    /* Value */
     --stat-tile-value-font-size-md: var(--font-size-heading-md); /* 1.6rem  */
     --stat-tile-value-font-size-sm: var(--font-size-heading-sm); /* 1.05rem */
     --stat-tile-value-font-weight: var(--font-weight-bold);
     --stat-tile-value-color: var(--color-text);
-    /* Overridable so a telemetry surface can set its figures in mono (the
-       system console's StatStrip does) without forking the tile. */
+    /* Overridable so a telemetry surface (the system console's StatStrip) can
+       set figures in mono without forking the tile. */
     --stat-tile-value-font-family: var(--font-body);
 
-    /* Value tone variants. The -text steps are calibrated for coloured text on
-       a dark surface; the solid status colours are not, and fail contrast here. */
+    /* Value tones. The -text steps are calibrated for coloured text on a dark
+       surface; the solid status colours fail contrast here. */
     --stat-tile-value-color-primary: var(--color-primary);
     --stat-tile-value-color-success: var(--color-success-text);
     --stat-tile-value-color-warning: var(--color-warning-text);
     --stat-tile-value-color-danger: var(--color-danger-text);
 
-    /* Note — the one-line qualifier that keeps a figure from being read
-       out of context */
+    /* Note — the one-line qualifier under the value */
     --stat-tile-note-color: var(--color-text-muted);
     --stat-tile-note-font-size-md: var(--font-size-body-sm);    /* 0.85rem */
     --stat-tile-note-font-size-sm: var(--font-size-caption);    /* 0.72rem */
@@ -436,21 +399,14 @@
     /* Badge - Base Properties */
     --badge-gap: var(--spacing-2);                     /* 0.25rem */
     --badge-font-size: var(--font-size-xs);            /* 0.72rem */
-    --badge-letter-spacing: var(--letter-spacing-wide);/* 0.08em */
-    --badge-border-width: var(--border-width-thin);    /* 1px */
+    --badge-letter-spacing: var(--letter-spacing-wide);
+    --badge-border-width: var(--border-width-thin);
 
     /* Badge - Size Variants
      *
-     * Padding only. The badge's own font size already sits at the 0.72rem
-     * legibility floor, so unlike the button and input ladders there is no type
-     * step to take underneath it — a font ladder here would be four names for
-     * one value. What actually makes a badge too heavy in a dense list is the
-     * pill around the word, which is what these steps shrink.
-     *
-     * md is the long-standing value, so a caller that passes no `size` is
-     * unaffected. Vertical padding holds at 0.25rem from md down to sm because
-     * that is the lowest rung the spacing scale offers above zero; xs halves
-     * both axes off the same rungs, matching --button-padding-xs. */
+     * Padding only: the font already sits at the 0.72rem legibility floor, so
+     * there is no smaller type step. md is the default when no `size` is
+     * passed; xs halves sm, matching --button-padding-xs. */
     --badge-padding-xs: calc(var(--spacing-1) * 0.5) calc(var(--spacing-3) * 0.5); /* half of sm */
     --badge-padding-sm: var(--spacing-1) var(--spacing-3);  /* 0.25rem 0.5rem */
     --badge-padding-md: var(--spacing-2) var(--spacing-5);  /* 0.25rem 0.75rem */
@@ -486,46 +442,29 @@
     /* ========================================================================
      * TRON ADDRESS COMPONENT TOKENS
      *
-     * The canonical address chip marks an address that carries address-tags with
-     * a dotted underline — the same "there is an annotation here" convention as
-     * <abbr title> and a spell-check squiggle, so it reads as *hover me* without
-     * instruction. A decoration is used rather than a badge, chip, or padding
-     * change because tags resolve after hydration: anything that alters the
-     * chip's box would reflow every dense table on the page a beat after paint.
+     * An address chip with address-tags gets a dotted underline, the same
+     * "annotation here" convention as <abbr title>. A decoration rather than a
+     * badge because tags resolve after hydration, and anything that changes the
+     * chip's box would reflow dense tables a beat after paint. Primary at an
+     * alpha step, not full strength, because primary means "interactive" and a
+     * tagged address is not clickable; 38% proved too faint to notice.
      *
-     * Deliberately not --color-primary at full strength: primary means
-     * "interactive" site-wide, and a tagged address is not clickable. The alpha
-     * step keeps the mark subordinate to the text while still theming. It sits
-     * high on the ladder rather than low because the first version, at 38%,
-     * was reported as too faint to notice against the address it marks — a
-     * signal nobody sees does not do the job the underline exists for.
-     *
-     * The warning marker below is the deliberate exception to all of that. A
-     * sanctions listing or a Tether freeze has to be readable before the
-     * operator hovers, which a decoration cannot manage, so that one signal does
-     * take up space. It applies only to the handful of tags the address-tags
-     * module classifies as warnings, so the reflow lands on flagged rows rather
-     * than on every address the site renders.
+     * The warning marker is the exception: a sanctions listing or Tether freeze
+     * must be readable without hovering, so it takes space. It applies only to
+     * tags the address-tags module classifies as warnings.
      * ======================================================================== */
 
     --tron-address-tagged-underline: var(--color-primary-alpha-70);
-    /* Thickness of the dotted rule. A dotted decoration draws round dots whose
-       diameter is the thickness, so this sets how big each dot is as well as
-       how heavy the line reads. Medium rather than thin because 1px dots on a
-       dark surface disappear at the chip's --font-size-body-sm. */
+    /* Dotted decorations draw round dots as wide as the thickness. 1px dots
+       vanish on a dark surface at --font-size-body-sm. */
     --tron-address-tagged-underline-thickness: var(--border-width-medium);
-    /* Clears the descenders of the monospace face so the dots stay legible
-       rather than colliding with g/y/p at --font-size-body-sm. Set against the
-       thickness above: a fatter dot reaches further down, so the offset grew
-       with it rather than staying at the 0.25em the 1px rule needed. */
+    /* Clears monospace descenders (g/y/p); keep it in step with the thickness. */
     --tron-address-tagged-underline-offset: 0.3em;
 
-    /* Colour of the triangle the chip shows ahead of an address whose tags
-       include a sanctions listing or a Tether freeze. Danger rather than
-       warning: the assertion behind it is a legal restriction on dealing with
-       the address or a frozen balance, which is a stronger claim than caution.
-       Named for the use case so a theme can retune the mark on its own —
-       remapping --color-danger would move every destructive button with it. */
+    /* Triangle ahead of an address tagged with a sanctions listing or Tether
+       freeze. Danger, not warning, because the claim is a legal restriction or
+       a frozen balance. Its own token so a theme can retune it without moving
+       every destructive button. */
     --tron-address-warning-color: var(--color-danger);
 
     /* ========================================================================
@@ -539,36 +478,20 @@
     --input-padding-sm: var(--spacing-1) var(--spacing-2); /* 0.25rem 0.35rem — dense filter/search/inline inputs */
     --input-padding-md: var(--spacing-5) var(--spacing-7); /* 0.75rem 1rem — default */
     --input-padding-lg: var(--spacing-7) var(--spacing-9); /* 1rem 1.25rem */
-    /* The padding an unsized form control takes in a compact region, such as
-       an admin page. It sits between sm and md on purpose: sm leaves 4px
-       beside the text, which suits an inline filter and is too tight for a
-       labelled form field, and md is the public-page size. With the sm type
-       size it makes a one-line field about 34px tall, the height of a sm
-       button, so a field and the button beside it line up.
-
-       It is not a `size` step. The ladder stays xs | sm | md | lg, and this
-       token is selected by the compact density, in the same way a narrow
-       table selects --table-cell-padding-compact. */
+    /* Padding of an unsized control under compact density. Between sm (too
+       tight for a labelled field) and md; with the sm type size a one-line
+       field is about 34px, matching an sm button. Not a `size` step; the
+       compact density selects it. */
     --input-padding-compact: var(--spacing-3) var(--spacing-5); /* 0.5rem 0.75rem */
-    /* The unsuffixed --input-padding and --input-font-size are not declared
-       here. They name the step a control takes when its caller passes no
-       `size`, which the density setting selects, so they live with the other
-       default control steps in the density block below. */
+    /* The unsuffixed --input-padding and --input-font-size live in the density
+       block, because density selects them. */
 
-    /* Type ladder, shared by <Input>, <Textarea>, and <Select>.
-     *
-     * The three primitives used to hold one font size across every density step,
-     * so a `size="sm"` control tightened its padding while its text stayed at the
-     * default. That reads correctly in a form, where a dropdown sits beside a
-     * full-size text field, and wrongly in a dense strip of secondary controls,
-     * where the untouched text made the control the loudest thing in the row.
-     *
-     * md keeps the previous single value, so nothing that does not pass `size`
-     * moves. xs holds at the 0.72rem legibility floor rather than halving sm, the
-     * same floor and for the same reason as --button-font-size-xs. */
+    /* Type ladder, shared by <Input>, <Textarea>, and <Select>, so a dense
+       control's text shrinks with its padding. md is the default; xs holds at
+       the 0.72rem legibility floor, like --button-font-size-xs. */
     --input-font-size-xs: var(--font-size-xs);   /* 0.72rem - legibility floor */
     --input-font-size-sm: var(--font-size-sm);   /* 0.85rem */
-    --input-font-size-md: 0.98rem;               /* the long-standing default */
+    --input-font-size-md: 0.98rem;
     --input-font-size-lg: var(--font-size-lg);   /* 1.05rem */
     --input-transition: border-color var(--transition-base),
                         box-shadow var(--transition-base);
@@ -578,12 +501,9 @@
     --input-shadow-focus: 0 0 0 3px var(--color-primary-alpha-30);
 
     /* Input - Invalid State
-     * Shared by Input, Select, and Textarea through their `invalid` prop, so a
-     * refused value looks the same whichever control holds it. The border is
-     * solid danger rather than an alpha step, because the resting border sits
-     * at 18% primary and an equally faint red would read as a theme tint rather
-     * than as a problem. The focus ring keeps the resting ring's geometry and
-     * only swaps its hue, so a field does not change shape when it is focused. */
+     * Shared by Input, Select, and Textarea through `invalid`. Solid danger,
+     * because a faint red beside the 18% primary resting border reads as a
+     * tint. The focus ring keeps its geometry and only changes hue. */
     --input-border-invalid: var(--border-width-thin) solid var(--color-danger);
     --input-border-focus-invalid: var(--color-danger);
     --input-shadow-focus-invalid: 0 0 0 3px var(--color-danger-alpha-30);
@@ -596,10 +516,8 @@
      * FIELD COMPONENT TOKENS
      * ======================================================================== */
 
-    /* The gap between a field's label, its control, and its message. Tighter
-     * than a Stack gap on purpose: the three parts are one control to the
-     * reader, and spacing them like siblings makes a form read as a list of
-     * unrelated items rather than as a set of labelled fields. */
+    /* Gap between label, control, and message. Tighter than a Stack gap so the
+     * three read as one labelled field rather than a list of items. */
     --field-gap: var(--gap-2xs);
     --field-label-font-size: var(--font-size-body-sm);
     --field-label-font-weight: var(--font-weight-medium);
@@ -651,15 +569,12 @@
     --toast-viewport-position-right: var(--spacing-7);     /* 1rem */
     --toast-viewport-gap: var(--spacing-3);                /* 0.5rem */
     --toast-viewport-z-index: var(--z-index-toast);
-    /* 504px is 20% wider than the original 420px, giving a toast that carries
-       two address chips room to keep them on one line. The min() still caps it
-       at the screen width less the viewport's two side offsets (2 x 1rem), so a
-       narrow phone gets a toast that fits rather than one that runs off the
-       edge. Keep the subtracted amount in step with the position tokens above. */
+    /* Wide enough to keep two address chips on one line. The min() caps it at
+       the screen width less the two side offsets (2 x 1rem); keep that in step
+       with the position tokens above. */
     --toast-viewport-max-width: min(504px, calc(100vw - 2rem));
-    /* Scroll cap applied when the deck fans open on hover/focus, so a burst of
-       persistent toasts becomes a scrollable column instead of hiding its
-       oldest cards. Mirrors the modal dialog's bounded-height pattern. */
+    /* Height cap when the deck fans open, so many toasts scroll instead of
+       hiding the oldest. */
     --toast-viewport-max-height: min(80vh, 640px);
 
     /* Toast - Item */
@@ -670,11 +585,7 @@
     --toast-item-shadow: var(--shadow-md);
     --toast-item-backdrop-filter: blur(18px);
 
-    /* Toast - Type
-       The title sits one step above the description so it reads as the
-       heading of the card. Before these tokens existed the title used the raw
-       15px step while the description set no size and inherited the browser's
-       16px, which left the body text larger than the title above it. */
+    /* Toast - Type (the title is one step above the description) */
     --toast-title-font-size: var(--font-size-body);          /* 0.9375rem */
     --toast-description-font-size: var(--font-size-body-sm); /* 0.85rem */
 
@@ -691,17 +602,13 @@
     --toast-action-padding: var(--spacing-1) var(--spacing-3); /* 0.25rem 0.5rem */
     --toast-action-font-size: var(--font-size-body-xs);   /* 0.72rem */
     --toast-action-border-radius: var(--radius-xs);
-    /* 24px is the WCAG 2.2 SC 2.5.8 minimum target size, so this is as small
-       as the dismiss button may go. */
-    --toast-dismiss-size: 24px;
+    --toast-dismiss-size: 24px;                           /* WCAG 2.2 SC 2.5.8 minimum target */
     --toast-dismiss-font-size: var(--font-size-body-lg);  /* 1rem */
 
     /* Toast - Collated stack (deck)
-       When more than one toast is visible they pile up as an overlapping deck
-       (newest in front, older cards peeking behind and scaled back) instead of
-       a tall vertical column, conserving screen space. Hover or keyboard focus
-       fans the deck out so older cards' titles and dismiss controls stay
-       reachable. These steps drive ToastProvider.module.scss. */
+       Several toasts overlap as a deck (newest in front, older ones peeking
+       and scaled back); hover or focus fans it out so every title and dismiss
+       control is reachable. Used by ToastProvider.module.scss. */
     --toast-stack-offset-collapsed: var(--spacing-4);  /* 8px peek per card */
     --toast-stack-offset-expanded: var(--spacing-15);  /* 48px fan gap on hover/focus */
     --toast-stack-scale-step: 0.05;                    /* each deeper card shrinks 5% */
@@ -740,16 +647,11 @@
     --page-bg-size: 140px;
     --page-bg-position: bottom right;
 
-    /* PageHeader Layout — --page-header-gap is declared in the density block
-       below; it separates page-level content rather than sizing a control. */
+    /* PageHeader Layout (--page-header-gap is in the density block) */
     --page-header-bg-image: none;
     --page-header-bg-opacity: 0.08;
     --page-header-bg-size: 140px;
     --page-header-bg-position: bottom right;
-
-    /* Main Content Area Padding — declared in the density block below, since
-       the shell gutter scales with --density alongside the other layout
-       spacing. See --main-padding-lg/md/sm/xs there. */
 
     /* Site-wide Body Background Image */
     --body-bg-image: none;
@@ -759,27 +661,17 @@
     --body-bg-repeat: no-repeat;
     --body-bg-attachment: fixed;
 
-    /* Input Group and Form Footer spacing — declared in the density block
-       below. These space controls apart rather than sizing them, so they scale.
-       See --input-group-gap, --form-footer-gap, --form-footer-margin-top. */
-
     /* ========================================================================
      * NAVIGATION COMPONENT TOKENS
      * ======================================================================== */
 
-    /* Navigation - Tab Active State
-     *
-     * The selected/active tab in the main nav bar uses a pair of subtle
-     * white-alpha overlays — fill at 0.10 over the dark surface, border at
-     * 0.20 — that don't have a generic surface/border equivalent. They
-     * exist as use-case semantics so the active treatment can be themed
-     * (e.g. brand-tinted) without touching every nav component. */
+    /* Navigation - Tab Active State: white-alpha fill and border with no generic
+       equivalent, named so a theme can retint the active tab. */
     --color-nav-tab-active-background: rgba(255, 255, 255, 0.1);
     --color-nav-tab-active-border: rgba(255, 255, 255, 0.2);
 
-    /* Navigation - Layout (responsive shell overrides in globals.scss)
-       --nav-padding and --nav-gap are declared in the density block below: the
-       nav shell is layout chrome, so its gutter tracks the <main> gutter. */
+    /* --nav-padding and --nav-gap are in the density block, so the nav gutter
+       tracks the <main> gutter. */
 
     /* ========================================================================
      * TABLE COMPONENT TOKENS
@@ -791,28 +683,17 @@
     /* Table - Header */
     --table-header-background: rgba(255, 255, 255, 0.05);
     --table-header-font-size: var(--font-size-xs);        /* 0.72rem */
-    --table-header-letter-spacing: var(--letter-spacing-wide); /* 0.08em */
+    --table-header-letter-spacing: var(--letter-spacing-wide);
 
-    /* Table - Cells (--table-cell-padding and --table-cell-padding-compact are
-       declared in the density block below: cell padding is the row rhythm of a
-       data table, which is exactly what a density setting should reach.) */
+    /* Table - Cells (cell padding is in the density block) */
     --table-cell-border: var(--border-width-thin) solid rgba(255, 255, 255, 0.05);
 
     /* Table - Stacked Rows
-     * Width of the column-name track when a <Table stackAt> lays a row out as
-     * a labelled entry at phone width, where each value takes a line with its
-     * name to the left. Wider containers put the name above the value and do
-     * not use this. Column widths rather than spacing, so neither scales with
-     * --density.
-     *
-     * md is wide enough for the longest header in use, such as "Network
-     * address", on one line. compact is for admin pages, whose labels are
-     * mostly short words such as "Rows" or "Size": at md those labels took 40%
-     * of a phone's entry and squeezed the values beside them, so a long label
-     * wraps to a second line there instead. The unsuffixed
-     * --table-stack-label-width names the one the table uses, which the
-     * density setting selects; see STACKED TABLE LABEL COLUMN in the density
-     * block below. */
+     * Width of the column-name track when <Table stackAt> puts each value on
+     * a line beside its name at phone width. Not density-scaled. md fits the
+     * longest header in use ("Network address"); compact suits admin pages'
+     * short labels and leaves the values more room. Density selects one
+     * through --table-stack-label-width (STACKED TABLE LABEL COLUMN below). */
     --table-stack-label-width-md: 8.5rem;
     --table-stack-label-width-compact: 6rem;
 
@@ -839,13 +720,9 @@
     /* ========================================================================
      * CODE BLOCK TOKENS
      *
-     * Preformatted machine output an operator scans rather than reads — stack
-     * traces, command output, raw payloads. The scroll cap is what stops one
-     * long trace from pushing everything after it off the screen; the block
-     * scrolls internally instead. Fixed rather than density-scaled for the same
-     * reason --modal-dialog-max-height is: it bounds a scroll container against
-     * the screen, and shrinking it under a compact density would hide more
-     * output exactly where the operator asked to see more at once.
+     * Machine output such as stack traces. The cap makes a long trace scroll
+     * inside its block. Not density-scaled: it bounds a scroll container, and
+     * shrinking it on compact pages would hide more output.
      * ======================================================================== */
 
     --code-block-max-height: 200px;
@@ -853,11 +730,9 @@
     /* ========================================================================
      * MARKDOWN EDITOR TOKENS
      *
-     * The smallest height of a markdown editing pane and its preview, such as
-     * the page translation editor on /system/pages. Tall enough to show a
-     * frontmatter block and the start of the body without scrolling. Fixed
-     * rather than density-scaled because it sizes a control, not the space
-     * between pieces of content.
+     * Minimum height of a markdown editing pane and its preview, enough for a
+     * frontmatter block and the start of the body. Sizes a control, so it is
+     * not density-scaled.
      * ======================================================================== */
 
     --markdown-editor-min-height: 420px;
@@ -866,8 +741,7 @@
      * ALERT COMPONENT TOKENS
      * ======================================================================== */
 
-    /* Alert - Base (--alert-padding is declared in the density block below: an
-       alert is a content block, not a control with a fixed touch target.) */
+    /* Alert - Base (--alert-padding is in the density block) */
     --alert-border-width: var(--border-width-thin);
     --alert-font-size: var(--font-size-sm);       /* 0.85rem */
     --alert-background: rgba(10, 15, 26, 0.88);
@@ -904,10 +778,8 @@
     --color-primary-alpha-38: color-mix(in srgb, var(--color-primary) 38%, transparent);
     --color-primary-alpha-70: color-mix(in srgb, var(--color-primary) 70%, transparent);
 
-    /* Text Contrast Companions
-     * Foreground color paired with each brand color for use as text/icon on top
-     * of that color's solid surface. Themes override when the brand value's
-     * luminance demands the opposite end of the contrast scale. */
+    /* Text Contrast Companions — text/icon colour on a solid brand surface.
+       Themes override when the brand colour's luminance needs the other end. */
     --color-on-primary: #0b1020;
 
     /* Surface Colors */
@@ -932,10 +804,9 @@
     --color-warning-text: #ffe2a6;
 
     /* Danger Color Alphas
-     * The 18/50 steps predate the alpha-ladder convention and bake in the
-     * literal danger RGB, so a theme remapping --color-danger does not reach
-     * them. New steps derive via color-mix; collapse the older two onto the
-     * same form when their call sites are next touched. */
+     * The 18/50 steps bake in the literal danger RGB, so a theme remapping
+     * --color-danger does not reach them. New steps use color-mix; convert
+     * those two when their call sites are next touched. */
     --color-danger-alpha-18: rgba(255, 111, 125, 0.18);
     --color-danger-alpha-30: color-mix(in srgb, var(--color-danger) 30%, transparent);
     --color-danger-alpha-50: rgba(255, 111, 125, 0.5);
@@ -951,23 +822,11 @@
     /* Secondary Color */
     --color-secondary: #3fd1ff;                   /* Link hover color */
 
-    /* Value Transfer
-     *
-     * The colour of the glyph that marks value moving from one address to
-     * another — the arrow drawn between a sender and a recipient in a transfer
-     * row. It exists because those rows put the arrow between the muted tools
-     * icons of the two address chips, and an arrow drawn in --color-text-muted
-     * reads as one more of those buttons instead of as the thing that says
-     * which way the value went.
-     *
-     * Deliberately not --color-primary: primary means "interactive" site-wide
-     * and the arrow is not clickable. Deliberately not success, warning, or
-     * danger either, because each of those states an outcome and a transfer has
-     * none — it is a direction, not a result. That leaves the secondary accent,
-     * which the BlockTicker already uses for chain-activity figures nobody can
-     * click. Named for the use case rather than aliased at the call site so a
-     * theme can retune the arrow on its own; remapping --color-secondary would
-     * move link hover with it. */
+    /* Value Transfer — the arrow between sender and recipient in a transfer
+     * row. In --color-text-muted it would read as another of the chips' tools
+     * buttons. Not primary (not clickable) and not a status colour (a
+     * direction, not an outcome). Its own token so a theme can retune it
+     * without moving link hover. */
     --color-value-transfer: var(--color-secondary);
 
     /* ========================================================================
@@ -1010,18 +869,11 @@
     /* ========================================================================
      * PAGINATION TOKENS
      *
-     * The frame <Pagination> draws around its page buttons, in two sets.
-     * Framed is the public-page look: a muted, bordered bar, so the control
-     * reads as one object beneath the list it pages. Bare draws no frame, so
-     * the buttons sit in a footer row like any other control. An admin table
-     * footer needs bare, because the framed bar was taller than the controls
-     * beside it and the tallest object on a compact page.
-     *
-     * The unsuffixed --pagination-padding, --pagination-background and
-     * --pagination-border name the set in use, which the density setting
-     * selects; see PAGINATION FRAME in the density block below. The framed
-     * padding is declared there as well, because it spaces the buttons from
-     * the frame's edge and so scales with --density.
+     * Two frame sets for <Pagination>. Framed (public pages) is a bordered bar;
+     * bare draws no frame, so in an admin table footer the bar is no taller
+     * than the controls beside it. Density selects the set through the
+     * unsuffixed tokens (PAGINATION FRAME in the density block, which also
+     * holds the framed padding because it scales).
      * ======================================================================== */
 
     --pagination-background-framed: var(--color-surface-muted);
@@ -1037,20 +889,15 @@
     --meter-height: 8px;
     --meter-background: var(--color-border-strong);
     --meter-value-background: var(--gradient-meter);
-    /* --meter-margin-top is declared in the density block below: it separates
-       the meter from preceding content, so it scales like any other gap. The
-       bar's own --meter-height stays fixed for legibility. */
+    /* --meter-margin-top is in the density block; the bar height stays fixed. */
 
     /* ========================================================================
      * ACCOUNT TRAY TOKENS
      *
-     * The tray of links that slides out of the sign-in / profile button. Each
-     * placement sets how transparent the tray is, so the background here is
-     * a solid colour and the component mixes it toward transparent by that
-     * placement's percentage. It is the page background leaning slightly
-     * toward primary rather than a card surface, so the tray reads as part
-     * of the button that opened it, and the blur keeps the labels legible
-     * over whatever shows through.
+     * The tray that slides out of the sign-in / profile button. The background
+     * is solid; each placement mixes it toward transparent by its own
+     * percentage. It leans toward primary so it reads as part of the button,
+     * and the blur keeps labels legible over what shows through.
      * ======================================================================== */
 
     --account-tray-background: color-mix(in srgb, var(--color-background) 88%, var(--color-primary));
@@ -1062,26 +909,19 @@
     --account-tray-entry-background-hover: var(--color-primary-alpha-15);
     --account-tray-entry-icon-color: var(--color-primary);
     --account-tray-signin-background: var(--color-primary-alpha-18);
-    /* The tray is portaled to <body> and positioned against the button, so it
-       takes the popover layer like any other anchored control. */
+    /* Portaled to <body> and anchored to the button, like any popover. */
     --account-tray-z-index: var(--z-index-popover);
-    /* The reveal decelerates hard at the end, so the tray reads as sliding
-       out of the button and settling rather than easing into place. */
+    /* Hard deceleration, so the tray slides out and settles. */
     --account-tray-reveal-duration: var(--duration-slide);
     --account-tray-reveal-easing: cubic-bezier(0.16, 1, 0.3, 1);
 
     /* ========================================================================
      * TAB BAR TOKENS
      *
-     * The phone navigation stuck to the bottom of the screen by the Mobile tab
-     * bar zone. The height is the minimum height of each tab, a fixed control
-     * size rather than a density-scaled gap, because each tab is a touch target
-     * and must not shrink under a compact density. 56px matches the common
-     * phone tab bar height and keeps every tab well above the WCAG 2.5.8
-     * minimum target.
-     *
-     * The background leans slightly toward primary like the account tray, so
-     * the bar reads as site chrome rather than as a card floating over the page.
+     * The phone navigation fixed to the bottom of the screen. The height is
+     * each tab's minimum height, a touch target, so it is not density-scaled;
+     * 56px is the common phone tab bar height. The background leans toward
+     * primary, like the account tray, so the bar reads as site chrome.
      * ======================================================================== */
 
     --tab-bar-height: 56px;
@@ -1089,23 +929,19 @@
     --tab-bar-border: var(--border-width-thin) solid var(--color-border-strong);
     --tab-bar-backdrop-filter: blur(14px) saturate(140%);
     --tab-bar-color: var(--color-text-muted);
-    /* Primary marks the tab for the page being viewed, which is also how the
-       header menu marks its active link. */
+    /* Marks the current page's tab, as the header menu marks its active link. */
     --tab-bar-color-active: var(--color-primary);
     --tab-bar-font-size: var(--font-size-caption);
-    /* Above page content and sticky elements, below dialogs and popovers, so
-       the Menu tab's own panel and any toast or tooltip paint over the bar. */
+    /* Above page content, below dialogs and popovers, so the Menu tab's panel,
+       toasts, and tooltips paint over the bar. */
     --tab-bar-z-index: var(--z-index-fixed);
 
     /* ========================================================================
      * CONSENT BANNER TOKENS
      *
-     * The cookie banner is fixed to the bottom of the screen and must sit
-     * above the mobile tab bar, which occupies the same edge, so a visitor can
-     * always reach Reject all. It stays below dialogs, toasts, and popovers.
-     * The background is the high-contrast surface rather than the default
-     * card surface, because the banner floats over page content and its text
-     * must not compete with what shows through.
+     * Fixed to the bottom of the screen, above the mobile tab bar on the same
+     * edge so Reject all is always reachable, and below dialogs, toasts, and
+     * popovers. Uses the high-contrast surface because it floats over content.
      * ======================================================================== */
 
     --consent-banner-z-index: calc(var(--z-index-fixed) + 1);
@@ -1117,53 +953,29 @@
 /* ============================================================================
  * DENSITY MULTIPLIER + DENSITY-SCALED TOKENS
  *
- * Scales layout spacing only — generic gaps and padding, card padding,
- * stack/grid gaps, the page gap, the <main> shell padding, and the remaining
- * content-level spacing (page header, nav shell, input group, form footer,
- * table cells, alert, meter offset). Identity by default; the named steps below
- * set it, and `data-density` on <html> applies one site-wide.
+ * Scales content spacing: gaps, padding, card padding, the page gap, the
+ * <main> gutter, table cells, alerts, and the corner radii. The rule is what
+ * a value spaces: a token that separates content scales, a token that sizes a
+ * control does not. Control internals hold their px heights and touch targets
+ * (WCAG 2.5.8), and overlay chrome is positioned against the viewport.
  *
- * `[data-density]` is in this selector list on purpose. A custom property is
- * substituted where it is DECLARED, not where it is used, so a scaled token
- * declared only on :root bakes in density 1 and silently ignores any override
- * set further down the tree. Any element that sets --density must also match a
- * selector that declares these tokens.
+ * A custom property is substituted where it is DECLARED, so a scaled token
+ * declared only on :root bakes in density 1 and ignores a subtree override.
+ * That is why `[data-density]` is in this selector list, and why every new
+ * `calc(… * var(--density))` token, and every token a density step
+ * reselects, must be declared in THIS block. The main block must not take
+ * `[data-density]`: that would redeclare ~300 tokens on every density element
+ * and reset an active theme's overrides inside it.
  *
- * Only these tokens live here, equally on purpose. Adding `[data-density]` to
- * the main block's selector list instead would redeclare all ~300 other tokens
- * on every density-scoped element, resetting an active theme's overrides
- * (trp-themes writes [data-theme="active"]) to default-theme values inside
- * that subtree. The corollary is a footgun in the other direction: a new
- * density-scaled token added to the main block would silently lose subtree
- * overrides. New `calc(… * var(--density))` tokens belong in THIS block.
+ * `:root, [data-theme="default"]` must stay in the list, because <html> may
+ * carry no data-density attribute.
  *
- * `:root, [data-theme="default"]` must stay in this list: <html> may carry no
- * data-density attribute, and these tokens would otherwise be undefined.
+ * Density also SELECTS the size an unsized button or form control takes (see
+ * DEFAULT CONTROL STEP). Named steps keep fixed values at every density.
  *
- * Control internals (button, icon-button, switch, input, badge, chip and
- * segmented-control padding) deliberately do NOT scale: their heights, icon
- * sizes and touch targets are px and would distort against shrinking padding,
- * and holding them fixed keeps tap targets above the WCAG 2.5.8 minimum.
- * Overlay chrome (modal and toast padding, offsets) is likewise fixed — it is
- * positioned against the viewport, not against page content.
- *
- * Density reaches controls a different way: it SELECTS which size a button
- * or a form control takes when its caller passes no `size`. See DEFAULT
- * CONTROL STEP at the end of this block. Every `xs | sm | md | lg` step keeps
- * its own fixed values, so a `size="md"` control is the same size at every
- * density, and only the unsized ones follow the setting.
- *
- * The dividing line is what the value spaces, not which component owns it: a
- * token that separates content scales, a token that sizes a control does not.
- * --meter-margin-top scales while --meter-height holds; --table-cell-padding
- * scales because it is the row rhythm of a data table.
- *
- * These tokens are density-relative by design and compute to different values
- * under different density steps — a deliberate carve-out from the
- * token-immutability rule in ui-design-token-layers.md.
- *
- * This block MUST sit after the main token block and before the density steps
- * below: all these selectors are (0,1,0), so source order breaks the tie.
+ * These tokens are a deliberate exception to token immutability (see
+ * ui-design-token-layers.md). This block MUST sit after the main block and
+ * before the density steps: all selectors are (0,1,0), so source order wins.
  * ========================================================================== */
 :root,
 [data-theme="default"],
@@ -1174,9 +986,8 @@
     --gap-2xs: calc(var(--spacing-1)  * var(--density));   /* base 0.25rem */
     --gap-xs:  calc(var(--spacing-2)  * var(--density));   /* base 0.25rem */
     --gap-sm:  calc(var(--spacing-4)  * var(--density));   /* base 0.5rem  */
-    /* The 12px step between sm and md, for gaps that are too loose at 8px and
-       too wide at 16px and that no use-case token (input group, grid, section)
-       describes, such as the space between figures in an admin stats bar. */
+    /* The 12px step, for gaps no use-case token describes, such as figures
+       in an admin stats bar. */
     --gap-sm-md: calc(var(--spacing-5) * var(--density));  /* base 0.75rem */
     --gap-md:  calc(var(--spacing-7)  * var(--density));   /* base 1rem    */
     --gap-lg:  calc(var(--spacing-10) * var(--density));   /* base 1.5rem  */
@@ -1186,8 +997,7 @@
     --padding-2xs: calc(var(--spacing-1)  * var(--density));   /* base 0.25rem */
     --padding-xs:  calc(var(--spacing-2)  * var(--density));   /* base 0.25rem */
     --padding-sm:  calc(var(--spacing-4)  * var(--density));   /* base 0.5rem  */
-    /* The 12px step between sm and md, for compact blocks such as inline
-       alerts and stats bars that are not a Card and so have no card padding. */
+    /* The 12px step, for compact non-Card blocks such as inline alerts. */
     --padding-sm-md: calc(var(--spacing-5) * var(--density));  /* base 0.75rem */
     --padding-md:  calc(var(--spacing-7)  * var(--density));   /* base 1rem    */
     --padding-lg:  calc(var(--spacing-10) * var(--density));   /* base 1.5rem  */
@@ -1204,9 +1014,8 @@
     --stack-gap-sm: calc(var(--spacing-4)  * var(--density));   /* base 0.5rem */
     --stack-gap-lg: calc(var(--spacing-10) * var(--density));   /* base 1.5rem */
 
-    /* Section gaps — the <Section> component's own rhythm (it previously
-       borrowed --stack-gap-*). md/lg match the stack scale; sm is a step
-       roomier (0.75rem) because a section groups more than a bare stack. */
+    /* Section gaps — sm is a step roomier than the stack scale because a
+       section groups more than a bare stack. */
     --section-gap-sm: calc(var(--spacing-5)  * var(--density));   /* base 0.75rem */
     --section-gap-md: calc(var(--spacing-7)  * var(--density));   /* base 1rem    */
     --section-gap-lg: calc(var(--spacing-10) * var(--density));   /* base 1.5rem  */
@@ -1220,21 +1029,17 @@
     --page-gap: calc(var(--spacing-14) * var(--density));   /* base 3rem */
     --page-gap-sm: calc(var(--spacing-7) * var(--density)); /* base 1rem - mobile/constrained contexts */
 
-    /* Main Content Area Padding (top / sides / bottom)
-     *
-     * The <main> shell gutter, selected per breakpoint in globals.scss. Each
-     * side is multiplied individually because a three-value shorthand cannot
-     * be scaled as a unit. Base values at density 1 are, in order:
+    /* Main Content Area Padding (top / sides / bottom), selected per
+     * breakpoint in globals.scss. Each side is scaled separately because a
+     * shorthand cannot be scaled as a unit. Base values:
      *   lg  desktop    24px / 48px / 24px
      *   md  tablet     16px / 24px / 24px
      *   sm  mobile     12px / 24px / 24px
      *   xs  mobile-sm   4px /  8px /  8px
      *
-     * Each declaration stays on ONE line on purpose: trp-themes builds its
-     * new-theme template by line-matching `--var: value;` out of this file's
-     * served copy, and a wrapped value would emit a valueless declaration.
-     * (That template is currently inert — no /semantic-tokens.css is served —
-     * but keep the constraint so restoring it doesn't silently break.) */
+     * Keep each declaration on ONE line: trp-themes builds its new-theme
+     * template by matching `--var: value;` lines, and a wrapped value would
+     * emit a declaration with no value. */
     --main-padding-lg: calc(var(--spacing-9) * var(--density)) calc(var(--spacing-15) * var(--density)) calc(var(--spacing-11) * var(--density));
     --main-padding-md: calc(var(--spacing-7) * var(--density)) calc(var(--spacing-10) * var(--density)) calc(var(--spacing-10) * var(--density));
     --main-padding-sm: calc(var(--spacing-5) * var(--density)) calc(var(--spacing-9) * var(--density)) calc(var(--spacing-9) * var(--density));
@@ -1252,15 +1057,12 @@
     --form-footer-gap: calc(var(--spacing-5) * var(--density));        /* base 0.75rem */
     --form-footer-margin-top: calc(var(--spacing-10) * var(--density));/* base 1.5rem */
 
-    /* Table cell padding — the row rhythm of a data table.
-     * Both steps scale so the narrow-viewport rule in globals.scss still
-     * selects the compact token rather than redefining the default one. */
+    /* Table cell padding. Both steps scale, so the narrow-viewport rule in
+     * globals.scss selects the compact token instead of redefining one. */
     --table-cell-padding: calc(var(--spacing-6) * var(--density)) calc(var(--spacing-8) * var(--density));         /* base 0.75rem 1rem */
     --table-cell-padding-compact: calc(var(--spacing-3) * var(--density)) calc(var(--spacing-4) * var(--density)); /* base 0.5rem 0.5rem */
 
-    /* Stat tile — a content block, so its padding and internal rhythm scale.
-       The two sizes are the same tile at two densities: md is a page-level KPI
-       band, sm an admin readout strip. */
+    /* Stat tile — md for a page KPI band, sm for an admin readout strip. */
     --stat-tile-padding-md: calc(var(--spacing-7) * var(--density));  /* base 1rem   */
     --stat-tile-padding-sm: calc(var(--spacing-4) * var(--density));  /* base 0.5rem */
     --stat-tile-gap-md: calc(var(--spacing-2) * var(--density));      /* base 0.25rem */
@@ -1273,24 +1075,11 @@
     --meter-margin-top: calc(var(--spacing-5) * var(--density));  /* base 0.75rem */
 
     /* ------------------------------------------------------------------
-     * RADIUS — curated t-shirt scale
-     *
-     * The only tokens component code may use for a corner; the --radius-N
-     * foundation in primitives.scss is off-limits, exactly as --spacing-N is
-     * off-limits behind --gap-*. T-shirt-named to match every other consumable
-     * tier (--gap-*, --padding-*, --avatar-size-*) so authors size a corner the
-     * same way they size a gap.
-     *
-     * The steps are still chosen per role — xs highlights text, sm is control
-     * chrome, md is a contained surface, lg is a card or modal, xl is a sheet
-     * edge — so pick by what you are rounding, not by interpolating the numbers.
-     *
-     * --radius-full and --radius-zero are the two steps that do not scale.
-     * 999px is a sentinel meaning "fully round" and 0 means "square", so
-     * neither is a measurement, and multiplying them changes nothing while
-     * implying it might. --radius-zero exists so a surface that wants square
-     * corners can say so through a token instead of writing a literal 0 that
-     * reads as a missed value in a token audit.
+     * RADIUS — the only corner tokens component code may use (--radius-N in
+     * primitives.scss is off-limits). Pick by what you are rounding: xs text
+     * highlight, sm control chrome, md contained surface, lg card or modal,
+     * xl sheet edge. --radius-full (999px, "fully round") and --radius-zero
+     * are sentinels, not measurements, so they do not scale.
      * ------------------------------------------------------------------ */
     --radius-zero: 0;                                        /* square, unscaled */
     --radius-xs:   calc(var(--radius-1) * var(--density));   /* base 4px  */
@@ -1300,16 +1089,9 @@
     --radius-xl:   calc(var(--radius-5) * var(--density));   /* base 32px */
     --radius-full: var(--radius-6);                          /* 999px, unscaled sentinel */
 
-    /* Component radius handles.
-     *
-     * These live HERE, not in the main token block, and the reason is the
-     * substitution rule at the top of this block: a token is substituted where
-     * it is DECLARED. Declared on :root alone, each of these would resolve its
-     * radius token against density 1 and inherit that frozen value into any
-     * data-density subtree — scaling correctly site-wide while silently
-     * ignoring a local override. They exist so a theme can round all cards
-     * without touching inputs; drop the handle and use the t-shirt token
-     * directly if that granularity is not needed. */
+    /* Component radius handles, so a theme can round all cards without
+     * touching inputs. Declared here, not in the main block, because they
+     * reference density-scaled radii (see the substitution rule above). */
     --button-border-radius: var(--radius-full);
     --badge-border-radius: var(--radius-full);
     --chip-border-radius: var(--radius-full);
@@ -1320,12 +1102,8 @@
     --icon-button-border-radius: var(--radius-md);
     --toast-item-border-radius: var(--radius-sm);
     --table-border-radius: var(--radius-md);
-    /* The corner a <Table flush> rounds where it meets the bottom of the card
-       holding it. One border width inside the card's own corner, so the two
-       arcs sit concentric instead of the table's curve cutting across the
-       card's. Declared here rather than in the main block because
-       --card-border-radius is density-scaled, and a token is substituted where
-       it is DECLARED — on :root alone this would freeze at density 1. */
+    /* Corner of a <Table flush> at the bottom of its card: one border width
+       inside the card's corner, so the two arcs are concentric. */
     --table-flush-border-radius: calc(var(--card-border-radius) - var(--border-width-thin));
     --stat-tile-border-radius: var(--radius-md);
     --alert-border-radius: var(--radius-md);
@@ -1335,25 +1113,11 @@
     /* ------------------------------------------------------------------
      * DEFAULT CONTROL STEP
      *
-     * The size a button or a form control takes when its caller passes no
-     * `size`. <Button>, <Input>, <Textarea> and <Select> read these in their
-     * base rule, and a `size` prop overrides them with one fixed step.
-     *
-     * They point at `md` here. A density step below may point them at other
-     * tokens, and `compact` points the button at its `sm` step and the form
-     * controls at --input-padding-compact with the `sm` type size. This is
-     * how a dense region gets smaller controls without scaling a control's
-     * padding against its fixed height, and without redefining what `md`
-     * means: every named token keeps its value and only the selection moves.
-     *
-     * A stylesheet that draws its own control, such as a raw <input> on a
-     * plugin settings page, uses these same names so the control follows the
-     * density of the page it sits on. Prefer the component where one fits.
-     *
-     * They are declared in this block, not the main one, for the reason given
-     * at the top of the block: a token is substituted where it is declared,
-     * and a density step can only reselect a token that this selector list
-     * also declares.
+     * The size <Button>, <Input>, <Textarea>, and <Select> take when no
+     * `size` is passed. `compact` points the button at `sm` and form controls
+     * at --input-padding-compact with the `sm` type size, so dense regions get
+     * smaller controls without redefining `md`. A stylesheet that draws its
+     * own control uses these names so it follows the page's density.
      * ------------------------------------------------------------------ */
     --button-height: var(--button-height-md);
     --button-padding: var(--button-padding-md);
@@ -1364,19 +1128,10 @@
     /* ------------------------------------------------------------------
      * PAGE TITLE SIZE
      *
-     * The smallest and largest size of the <PageHeader> title, which grows
-     * with the window between them, and the size of the subtitle under it.
-     * A public page uses the large heading range and an emphasized subtitle,
-     * because its title is the first thing a visitor reads. `compact` below
-     * sets both title bounds to one smaller heading and the subtitle to
-     * secondary body text, because an admin page title only names the tool
-     * the operator already chose, and a large header pushes the tool itself
-     * down the screen. On a phone the full-size subtitle ran to four lines
-     * and was the tallest part of the header.
-     *
-     * Declared in this block for the same reason as the default control
-     * step above: a density step can only reselect a token that this
-     * selector list also declares.
+     * The <PageHeader> title's min and max size (it grows with the window)
+     * and the subtitle size. `compact` shrinks both, because an admin title
+     * only names the chosen tool and a large header pushes the tool down; on
+     * a phone the full subtitle was the tallest part of the header.
      * ------------------------------------------------------------------ */
     --page-header-title-font-size-min: var(--font-size-heading-lg);
     --page-header-title-font-size-max: var(--font-size-heading-xl);
@@ -1385,53 +1140,27 @@
     /* ------------------------------------------------------------------
      * PARAGRAPH SPACING
      *
-     * The space above and below a <p> that sets no margin of its own,
-     * applied by the base `p` rule in globals.scss. It is the browser's own
-     * 1em here, so a public page and rendered Markdown keep the spacing
-     * they have always had. `compact` below sets it to zero, because an
-     * admin page spaces its content with Stack and Grid gaps, and the
-     * browser margin added 16px above and below every intro line on top of
-     * those gaps.
-     *
-     * A stylesheet that renders Markdown on an admin page, such as an
-     * editor preview, sets its own paragraph margin so its text keeps
-     * paragraph breaks. The base rule is a bare element selector, so any
-     * class rule beats it.
-     *
-     * Declared in this block for the same reason as the default control
-     * step above: a density step can only reselect a token that this
-     * selector list also declares.
+     * Margin the base `p` rule in globals.scss applies. The browser's 1em by
+     * default; `compact` sets zero because admin pages space content with
+     * layout gaps. Rendered Markdown on an admin page sets its own paragraph
+     * margin (any class rule beats the bare element selector).
      * ------------------------------------------------------------------ */
     --paragraph-margin: 1em;
 
     /* ------------------------------------------------------------------
      * STACKED TABLE LABEL COLUMN
      *
-     * The width of the column-name track in a stacked <Table> row at phone
-     * width. It points at the md width here, and `compact` below points it
-     * at the narrower compact width, so an admin page gives more of a
-     * phone's line to the value. Neither named width changes; only the
-     * selection moves.
-     *
-     * Declared in this block for the same reason as the default control
-     * step above: a density step can only reselect a token that this
-     * selector list also declares.
+     * The width a stacked <Table> row uses for column names; `compact`
+     * selects the narrower width.
      * ------------------------------------------------------------------ */
     --table-stack-label-width: var(--table-stack-label-width-md);
 
     /* ------------------------------------------------------------------
      * PAGINATION FRAME
      *
-     * The frame around the <Pagination> buttons. It points at the framed
-     * set here, and `compact` below points it at the bare set, so a
-     * pagination bar in an admin table footer is no taller than its 34px
-     * buttons. Neither set changes; only the selection moves.
-     *
-     * --pagination-padding-framed is declared here rather than with the
-     * rest of the framed set in the main block because it is spacing and
-     * scales with --density. The selections are declared here for the
-     * same reason as the default control step above: a density step can
-     * only reselect a token that this selector list also declares.
+     * The frame set <Pagination> uses; `compact` selects bare. The framed
+     * padding is declared here, not with the rest of its set, because it
+     * scales with --density.
      * ------------------------------------------------------------------ */
     --pagination-padding-framed: var(--padding-2xs) var(--padding-sm-md);
     --pagination-padding: var(--pagination-padding-framed);
@@ -1442,29 +1171,14 @@
 /* ============================================================================
  * DENSITY STEPS
  *
- * Named multipliers for the scaled spacing tokens above. Applied by stamping
- * `data-density` on an element — <html> in the root layout for a site-wide
- * setting, or any wrapper for a local one.
+ * Named multipliers, applied with `data-density` on <html> (site-wide) or any
+ * wrapper (local). These MUST stay after the token blocks: `:root` and
+ * `[data-density="…"]` have equal (0,1,0) specificity, so source order
+ * decides. Multipliers put values off the 4px grid (0.75 x 8px = 6px).
  *
- * These rules MUST stay after the main token block: `:root` and
- * `[data-density="…"]` have identical (0,1,0) specificity, so source order is
- * the only thing that decides which --density wins on the html element.
- *
- * Steps are multipliers rather than discrete token swaps, so values come off
- * the 4px grid between steps (0.75 x 8px = 6px). Accept that, or add a step
- * whose products land on-grid.
- *
- * `compact` also selects a smaller default control size (see DEFAULT CONTROL
- * STEP above), because spacing alone leaves a dense page full of full-size
- * buttons and fields. An unsized button takes its `sm` step, and an unsized
- * form control takes --input-padding-compact with the `sm` type size, which
- * puts a one-line field at about the button's 34px height. It also sets the
- * page title to one smaller heading and the subtitle to secondary body text
- * (see PAGE TITLE SIZE above), removes the browser's paragraph margins (see
- * PARAGRAPH SPACING above), narrows the column-name track of stacked table
- * rows (see STACKED TABLE LABEL COLUMN above), and drops the frame around
- * pagination buttons (see PAGINATION FRAME above). The other steps keep the
- * defaults.
+ * `compact` also reselects the default control size, page title size,
+ * paragraph margin, stacked label width, and pagination frame (see the
+ * matching sections above). The other steps keep the defaults.
  * ========================================================================== */
 
 [data-density="compact"] {

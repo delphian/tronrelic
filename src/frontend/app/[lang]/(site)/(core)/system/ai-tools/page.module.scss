@@ -1,17 +1,13 @@
 /**
- * Styles for the /system/ai-tools admin dashboard. Tab row and the small layout
- * helpers the tabs share. Visual surfaces come from the Card / Badge / Table /
- * Button primitives; this module only adds structure.
+ * Styles for the /system/ai-tools admin dashboard: the tab panel and the
+ * layout helpers the tabs share. Visual surfaces come from the Card, Badge,
+ * Table, and Button primitives; this module only adds structure.
  */
 
 @use '../../../../../breakpoints' as *;
 
-/* Active tab panel. Declares the `ai-tools-dashboard` container so the tables it
- * hosts (Activity feed, invocation table) can reflow their columns to the panel's
- * own width via `@container` — correct inside the slideout/modal contexts this
- * dashboard renders in. Spacing above it comes from the AdminPage shell, which
- * holds the header, the tab row, and this panel one stack gap apart, so it
- * carries no margin of its own. */
+/* Active tab panel. Declares the `ai-tools-dashboard` container so its tables
+ * reflow to the panel's width. The AdminPage shell supplies the spacing above. */
 .content {
     display: flex;
     flex-direction: column;
@@ -26,17 +22,15 @@
     color: var(--color-text);
 }
 
-/* A description under a name inside a table cell. No width cap: the column
- * already bounds it, and a cap left half of a wide column empty while the
- * text wrapped onto a second line. */
+/* Description under a name in a table cell. No width cap; the column bounds it. */
 .tool_desc {
     margin-top: var(--gap-2xs);
     font-size: var(--font-size-body-sm);
     color: var(--color-text-muted);
 }
 
-/* An explanatory paragraph that opens a Registry section. It stands on its
- * own rather than in a column, so it keeps a readable line length. */
+/* Paragraph opening a Registry section, outside any column, so it keeps a
+ * readable line length. */
 .intro {
     margin: 0;
     font-size: var(--font-size-body-sm);
@@ -51,23 +45,16 @@
     gap: var(--gap-xs);
 }
 
-/* Activity feed Time column: keep a full datetime on one line so it never wraps
-   mid-value. Below the dashboard's mobile breakpoint, allow wrapping so the
-   narrow table can reclaim the width. Scoped here rather than on the shared
-   Table `.th_shrink` so only this column widens. */
+/* Activity feed Time column: one line, except in a narrow panel where the
+   table needs the width. Scoped here so only this column widens. */
 .col_time {
     white-space: nowrap;
 }
 
-/* A control that stands in for one living in a table's header row, shown only
- * while that table is stacked on a phone and its header is hidden — such as
- * the Approvals select-all. The threshold matches the table's
- * `stackAt="mobile"`, and the panel and the table are the same width.
- *
- * Put this class on a wrapper of its own. On an element that also carries a
- * class setting `display`, such as `.check_label`, the two rules have equal
- * specificity and the later one in this file wins, which showed the stand-in
- * on desktop beside the header checkbox it replaces. */
+/* A stand-in for a header-row control (such as the Approvals select-all),
+ * shown only while its table is stacked; the threshold matches
+ * `stackAt="mobile"`. Put it on its own wrapper: on an element whose other
+ * class sets `display`, the later rule in this file wins. */
 .stacked_only {
     display: none;
 }
@@ -133,9 +120,8 @@
     word-break: break-word;
 }
 
-/* Tool name + override badge, inline in the first column. Never wraps, so the
- * column hugs its content (the longest tool name on one line) instead of
- * expanding — no min-width needed. */
+/* Tool name + override badge in the first column. Never wraps, so the column
+ * hugs the longest name. */
 .tool_cell {
     display: flex;
     align-items: center;
@@ -144,20 +130,14 @@
     white-space: nowrap;
 }
 
-/*
- * Policy controls (tri-state selects, numeric inputs) fill their field without
- * forcing it wider — min-width:0 lets the field shrink while width:100% spreads
- * the control across it.
- */
+/* Policy controls fill their field without forcing it wider. */
 .cell_control {
     width: 100%;
     min-width: 0;
 }
 
-/* Inline per-tool policy editor revealed under an expanded Tools row. Declares a
- * container so the field grid reflows to the editor's own width, not the
- * viewport — correct inside the slideout/modal contexts this dashboard renders
- * in. */
+/* Per-tool policy editor under an expanded Tools row. A container, so the
+ * field grid reflows to the editor's width. */
 .tool_policy {
     display: flex;
     flex-direction: column;
@@ -218,9 +198,8 @@
     flex-wrap: wrap;
 }
 
-/* The disclosure button inside a collapsible Registry section's Panel heading.
- * It takes the heading's own type, so the title reads the same open or
- * closed, and the chevron sits on the same line as the words it opens. */
+/* Disclosure button in a collapsible Registry section's Panel heading. Takes
+ * the heading's type, with the chevron on the same line. */
 .section_toggle {
     display: inline-flex;
     align-items: center;
@@ -243,8 +222,7 @@
     color: var(--color-text-muted);
 }
 
-/* An inline create or edit form inside a Registry section, set off from the
- * content around it by a rule above rather than by a box of its own. */
+/* Inline create or edit form in a Registry section, set off by a rule above. */
 .section_body {
     padding-top: var(--padding-md);
     border-top: var(--border-width-thin) solid var(--color-border);
@@ -314,30 +292,23 @@
 /* ============================================================================
  * REGISTRY LIST — TRIAGE LAYOUT
  *
- * Risk + enabled-state lead each row; the full description, schema, and policy
- * editor live in the slide-over (see .detail below), so the row carries only a
- * one-line teaser. The whole row opens the slide-over.
+ * Each row carries risk, enabled state, and a one-line teaser; the whole row
+ * opens the detail slide-over (.detail below).
  * ========================================================================== */
 
-/* Row reads as interactive — clicking it opens the detail slide-over. */
 .tool_row {
     cursor: pointer;
 }
 
-/* Per-provider section header row: names the registering plugin/module once for
- * the tools grouped beneath it, so the provider is not repeated per row. Left
- * aligned; a muted fill sets it apart from the tool rows it heads. */
+/* Per-provider header row naming the plugin or module once for its tools. */
 .provider_group_row {
     background: var(--color-surface-muted);
 }
 
-/* Flex wrapper INSIDE the spanning header cell — never on the `<th>`/`<td>` itself:
- * a table cell whose display computes to flex loses `table-cell`, which drops the
- * colSpan and collapses the header into the first (shrink) column. The header cell
- * is a `<th scope="rowgroup">` (screen-reader association for the tools grouped in
- * the tbody), so neutralize the `.th` typography (xs / uppercase / wide / medium)
- * it would otherwise impose on this content; the name reads at body size in normal
- * case, while the count span keeps its own caption/uppercase treatment. */
+/* Flex wrapper INSIDE the spanning header cell, never on the cell itself: a
+ * cell with display flex loses `table-cell`, drops its colSpan, and collapses
+ * into the first column. The cell is a `<th scope="rowgroup">`, so this resets
+ * the `.th` typography it would otherwise impose. */
 .provider_group_cell {
     display: flex;
     align-items: baseline;
@@ -360,16 +331,13 @@
     color: var(--color-text-subtle);
 }
 
-/* Slight indent on a tool row's leading cell so its tools nest visually under the
- * provider header above them. Set as a margin on the cell's content rather than
- * as cell padding, because the compact table's own cell padding rule is more
- * specific than this class and would cancel it. */
+/* Indent nesting tools under their provider header. A margin on the content,
+ * because the compact table's cell padding rule would override cell padding. */
 .tool_indent > * {
     margin-left: var(--gap-md);
 }
 
-/* Tool name rendered as a bare button so it is keyboard-focusable and opens the
- * slide-over without an extra control competing on the row. */
+/* Tool name as a bare button: keyboard-focusable, opens the slide-over. */
 .tool_name_button {
     padding: 0;
     background: none;
@@ -386,9 +354,8 @@
     text-decoration: underline;
 }
 
-/* Variable row disclosure: the `{%name%}` pattern rendered as a bare, keyboard-
- * focusable button with a leading chevron. Clicking it reveals the variable's
- * current resolved value in an expanded row beneath. */
+/* Variable row disclosure: the `{%name%}` pattern as a bare button with a
+ * chevron, revealing the resolved value in a row beneath. */
 .reveal_toggle {
     display: inline-flex;
     align-items: center;
@@ -406,29 +373,22 @@
     color: var(--color-primary);
 }
 
-/* The chevron hugs the pattern and stays muted so the identifier reads first. */
+/* Muted chevron so the identifier reads first. */
 .reveal_toggle svg {
     flex: 0 0 auto;
     color: var(--color-text-subtle);
 }
 
-/* Expanded-row body wrapping the resolved value: a caption line plus the value
- * block, stacked with the same rhythm as the detail-panel sections. */
+/* Expanded-row body: a caption line plus the value block. */
 .reveal_panel {
     display: flex;
     flex-direction: column;
     gap: var(--gap-xs);
 }
 
-/* One-line description teaser: clamp to a single line with an ellipsis so a long
- * model-facing description never blows the row height — the full text lives in
- * the slide-over.
- *
- * The ellipsis falls at the column's own edge. `width: 0` stops the unbroken
- * line from counting toward the table's narrowest width, which would otherwise
- * push the table wider than its card, and `min-width: 100%` then stretches the
- * teaser across whatever width the column was given. A fixed character cap did
- * the first job but left half of a wide Description column empty. */
+/* One-line description teaser with an ellipsis at the column's edge.
+ * `width: 0` keeps the unbroken line out of the table's minimum width (which
+ * would push it wider than its card); `min-width: 100%` then fills the column. */
 .tool_teaser {
     display: block;
     width: 0;
@@ -440,12 +400,9 @@
     color: var(--color-text-muted);
 }
 
-/* Once the Registry table stacks its rows (its `stackAt="mobile"` step, which
- * queries the Table component's own `table` container at the same width), the
- * teaser's cell is a flex item sized by its content, and a zero-width teaser
- * would leave it nothing. Its natural width moves the cell onto a line of its
- * own, where the stacked cell's `max-width: 100%` caps it and the ellipsis
- * falls at the entry's edge. */
+/* Once the Registry table stacks (`stackAt="mobile"`), the teaser's cell is
+ * sized by its content, so a zero width would leave it nothing. Its natural
+ * width puts it on its own line, capped by the stacked cell's max-width. */
 @container table (max-width: #{$breakpoint-mobile-lg}) {
     .tool_teaser {
         width: auto;
@@ -453,16 +410,13 @@
     }
 }
 
-/* Provider dropdown in the filter bar: the leading control that scopes the tool
- * list to one registering plugin/module. Intrinsic width (sized to the selected
- * option) suits the wrapping inline filter bar; it never grows to crowd the search
- * field beside it. */
+/* Provider dropdown in the filter bar, sized to the selected option. */
 .provider_select {
     flex: 0 0 auto;
 }
 
-/* Search input in the filter bar: grow to fill, but keep a sane floor so it does
- * not collapse beside the risk pills when the bar wraps. */
+/* Search input: grows to fill, with a floor so it does not collapse when the
+ * bar wraps. */
 .search_input {
     flex: 1 1 16rem;
     min-width: 12rem;
@@ -505,8 +459,7 @@
  * TOOL DETAIL — SLIDE-OVER BODY
  * ========================================================================== */
 
-/* Declares a container so the fact grid can stack its labels above the values
- * when the slide-over is narrow, instead of squeezing both into two columns. */
+/* A container, so the fact grid stacks labels above values when narrow. */
 .detail {
     display: flex;
     flex-direction: column;
@@ -515,8 +468,7 @@
     container-name: invocation-detail;
 }
 
-/* Always-on context strip above the tabs: provider + enable toggle, then the
- * full capability badge breakdown. */
+/* Context strip above the tabs: provider, enable toggle, capability badges. */
 .detail_meta {
     display: flex;
     flex-direction: column;
@@ -530,15 +482,14 @@
     gap: var(--gap-md);
 }
 
-/* Tab switcher reuses the global .segmented-control; this only keeps it hugging
- * its content rather than stretching across the panel. */
+/* Keeps the global .segmented-control tab switcher hugging its content. */
 .detail_tabs {
     align-self: flex-start;
     max-width: 100%;
 }
 
-/* Full model-facing description: preserve the author's line breaks and keep a
- * readable measure so the prose the model selects on is legible in full. */
+/* Full model-facing description: keeps the author's line breaks at a
+ * readable measure. */
 .detail_description {
     margin: 0;
     white-space: pre-wrap;
@@ -551,9 +502,7 @@
 /* ============================================================================
  * SHARED DETAIL SURFACES — invocation + approval slide-over bodies
  *
- * Both the Activity record panel and the Approvals panel render the same shapes:
- * a meta strip, labelled fact rows, a JSON argument block, and tone-coded
- * sections. Classes live here so the two panels read identically.
+ * The Activity and Approvals panels share these classes so they read the same.
  * ========================================================================== */
 
 /* A titled block within a detail panel. */
@@ -594,11 +543,9 @@
     gap: var(--gap-xs);
 }
 
-/* Activity table Caller column: the name on one line, the kind of caller
- * beneath it in a quieter tone. An email address breaks after its `@`, where
- * the table inserts a break opportunity; `overflow-wrap` breaks inside a
- * word only when one half still cannot fit. `word-break: break-word` broke
- * at any letter instead, splitting "gmail.com" across lines. */
+/* Activity Caller column: name, then caller kind beneath. `overflow-wrap`
+ * lets an email break after its `@`; `word-break: break-word` would split it
+ * at any letter. */
 .caller_cell {
     display: block;
     overflow-wrap: break-word;
@@ -610,8 +557,8 @@
     color: var(--color-text-muted);
 }
 
-/* A small way onward from a value to the page that manages it. */
-/* Its own line under the value, sized to its text so only the words are clickable. */
+/* A link from a value to the page that manages it, on its own line and only
+ * as wide as its text. */
 .related_link {
     display: flex;
     width: fit-content;
@@ -686,8 +633,7 @@
     word-break: break-word;
 }
 
-/* In a narrow slide-over, put each label above its value so long ids and
- * email addresses get the full width. */
+/* Narrow slide-over: each label above its value. */
 @container invocation-detail (max-width: #{$breakpoint-mobile-md}) {
     .kv {
         grid-template-columns: minmax(0, 1fr);

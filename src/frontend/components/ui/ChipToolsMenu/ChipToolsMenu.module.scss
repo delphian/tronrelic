@@ -18,9 +18,22 @@
 }
 
 /* Keep the wrench at its own width so a narrow cell squeezes the chip's value,
-   not the button. */
+   not the button.
+ *
+ * The drawn wrench is 16px square (a 14px icon plus the `xs` padding), which is
+ * under the 24px minimum target size WCAG 2.2 SC 2.5.8 sets. The button box is
+ * grown to `--target-size-min` so the area a finger or pointer can hit meets it,
+ * and a negative margin of the same growth hands the extra space back to the
+ * layout. The chip therefore takes exactly the room it took before, so dense
+ * tables keep their row height, while the hit area reaches 4px past the icon on
+ * every side. Rows of address chips sit at least 28px apart on the site, so
+ * neighbouring hit areas do not overlap. The margin formula assumes the 14px
+ * `Wrench` and `size="xs"` in `ChipToolsMenu.tsx`; change them together. */
 .trigger {
     flex: 0 0 auto;
+    min-width: var(--target-size-min);
+    min-height: var(--target-size-min);
+    margin: calc((var(--target-size-min) - var(--icon-size-xs) - 2 * var(--icon-button-bare-padding-xs)) / -2);
 }
 
 /*

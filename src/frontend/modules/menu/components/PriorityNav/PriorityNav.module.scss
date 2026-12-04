@@ -1,21 +1,16 @@
 /**
- * PriorityNav Component Styles
- *
- * Styles for the Priority+ navigation pattern. The component measures which
- * items fit and moves the rest into the "More" dropdown; items that don't fit
- * are visually hidden here.
+ * PriorityNav styles: the Priority+ pattern. The component measures which
+ * items fit and moves the rest into the "More" dropdown; overflow items are
+ * visually hidden here.
  */
 
 @use '../../../../app/breakpoints' as *;
 
-/**
- * Root container.
- *
- * Uses flexbox for horizontal layout. `min-width: 0` and `overflow-x: clip`
- * keep the container at its parent's width no matter how wide the items are,
- * which is what the overflow measurement depends on: if the container grew to
- * fit its content, every item would always appear to fit. Vertical overflow
- * stays visible so focus rings and tab borders are not cut off.
+/*
+ * Root. `min-width: 0` and `overflow-x: clip` hold it at its parent's width
+ * whatever the items' width; if it grew to fit them, every item would always
+ * appear to fit. Vertical overflow stays visible so focus rings and tab
+ * borders are not cut off.
  */
 .container {
     display: flex;
@@ -27,19 +22,12 @@
     overflow-y: visible;
 }
 
-/**
- * Primary navigation area.
- *
- * Contains all menu items. Horizontal overflow is clipped so an item never
- * spills past the edge while the layout settles; vertical overflow is visible
- * to prevent clipping of tab borders and button content.
- *
- * This area stretches to the full width, so it is the only layer where the
- * items can be aligned. A host such as the menu widget sets
- * `--priority-nav-justify` on an ancestor to align them. The host should use a
- * `safe` value such as `safe center`, so that when the items overflow they fall
- * back to the start edge and the trailing items are the ones clipped into
- * "More", rather than items spilling off both edges.
+/*
+ * Holds every item, clipped horizontally so none spills while layout settles.
+ * It is the full-width layer, so hosts align items by setting
+ * `--priority-nav-justify` on an ancestor. Use a `safe` value such as
+ * `safe center`, so overflow falls back to the start edge and the trailing
+ * items fold into "More" instead of spilling off both edges.
  */
 .primary {
     display: flex;
@@ -52,44 +40,28 @@
     overflow-y: visible;
 }
 
-/**
- * Individual navigation item wrapper.
- *
- * Each item is wrapped so the component can find and measure it. Items are
- * always in the DOM but visually hidden when in overflow.
- */
+/* Wrapper the component measures. Items stay in the DOM when overflowed. */
 .item {
     flex-shrink: 0;
     white-space: nowrap;
 }
 
-/**
- * Hidden state for overflow items.
- *
- * `position: absolute` takes the item out of the row, so the visible items
- * can use the freed space (to center, or to stretch if the host CSS asks them
- * to). `visibility: hidden` keeps it from being seen or focused. The item stays
- * in the DOM so the measuring pass below can still read its width.
- */
+/* Overflow item. Absolute positioning frees its space for the visible items;
+ * it stays in the DOM so the measuring pass can still read its width. */
 .item_hidden {
     visibility: hidden;
     position: absolute;
     pointer-events: none;
 }
 
-/**
- * Measuring state, applied only for the moment the component reads widths.
+/*
+ * Measuring state, added and removed in one synchronous step so it is never
+ * painted. Every item sits in the row at `min-content` (its full nowrap label)
+ * and "More" is shown so its width can be read too.
  *
- * The component adds this class, reads every width, and removes it again in
- * one synchronous step, so the browser never paints it. While it is applied,
- * every item, hidden or not, sits in the row at its narrowest unclipped width
- * (`min-content`, which with `white-space: nowrap` is the full label), and the
- * "More" button is shown so its width can be read too.
- *
- * The declarations are `!important` because host CSS, such as custom CSS on a
- * widget placement, can stretch or shrink the items. Measurement has to mean
- * the same thing whatever the host does, or which items fit would depend on it.
- * Because the state is never painted, this cannot override a theme.
+ * `!important` because host CSS, such as a widget placement's custom CSS, can
+ * stretch or shrink items, and measurement must not depend on it. Never being
+ * painted, it cannot override a theme.
  */
 .measuring .item {
     position: static !important;
@@ -103,11 +75,7 @@
     display: inline-flex !important;
 }
 
-/**
- * "More" toggle button.
- *
- * Shows when overflow items exist. Displays item count badge.
- */
+/* "More" toggle, shown when overflow items exist. */
 .more_button {
     display: none;
     align-items: center;
@@ -141,14 +109,8 @@
     outline-offset: var(--focus-outline-offset);
 }
 
-/**
- * "More" button while the active item is folded into it.
- *
- * Drawn with the same fill and outline as an active tab, so the row still
- * shows where the current page or tab is. The outline is an inset shadow
- * rather than a border, so the button keeps the width the measuring pass
- * read.
- */
+/* "More" while the active item is folded into it, drawn like an active tab.
+ * The outline is an inset shadow, not a border, so the measured width holds. */
 .more_button_active,
 .more_button_active:hover {
     background: var(--color-nav-tab-active-background);
@@ -156,11 +118,7 @@
     color: var(--color-text);
 }
 
-/**
- * Label of the folded active item, shown on the "More" button when the
- * caller supplies one. It stays on one line and is cut short with an
- * ellipsis when the button reaches the width of the row.
- */
+/* Folded active item's label on "More", ellipsised at the row's width. */
 .more_label {
     min-width: 0;
     overflow: hidden;
@@ -169,11 +127,7 @@
     font-weight: var(--font-weight-medium);
 }
 
-/**
- * Overflow count badge.
- *
- * Small pill showing number of hidden items.
- */
+/* Overflow count pill. */
 .more_count {
     display: inline-flex;
     align-items: center;
@@ -188,11 +142,6 @@
     font-weight: var(--font-weight-medium);
 }
 
-/**
- * Backdrop overlay for dropdown.
- *
- * Semi-transparent overlay to focus attention on dropdown.
- */
 .backdrop {
     position: fixed;
     top: 0;
@@ -213,16 +162,10 @@
     }
 }
 
-/**
- * Dropdown panel.
- *
- * Fixed position panel showing overflow items. On desktop, appears as a
- * positioned dropdown near the More button. On mobile (<768px viewport),
- * transforms into a bottom sheet that slides up from the bottom of the screen.
- *
- * Note: Uses viewport media query because this element is portaled to document.body
- * and not inside any container context. This is an exception to the container
- * query preference for portaled/fixed elements.
+/*
+ * Overflow dropdown: positioned near "More" on desktop, a bottom sheet below
+ * 768px. Uses a viewport media query because it is portaled to document.body,
+ * outside any container.
  */
 .dropdown {
     position: fixed;
@@ -253,33 +196,20 @@
     }
 }
 
-/**
- * Mobile bottom sheet transformation.
- *
- * On mobile viewports, the dropdown becomes a full-width bottom sheet
- * that slides up from the bottom. This is the standard mobile UX pattern
- * used by iOS/Android native apps for overflow menus.
- */
+/* Mobile bottom sheet. */
 @media (max-width: $breakpoint-mobile) {
     .dropdown {
-        /* Position at bottom of viewport */
         top: auto !important;
         right: 0 !important;
         bottom: 0;
         left: 0;
-
-        /* Full width, constrained height */
         width: 100%;
         max-width: 100%;
         min-width: 100%;
         max-height: 70vh;
-
-        /* Bottom sheet styling */
         border-radius: var(--radius-xl) var(--radius-xl) 0 0;
         border-bottom: none;
         padding: var(--padding-md);
-
-        /* Slide up animation */
         animation: slideUp 0.3s ease-out;
     }
 
@@ -295,12 +225,7 @@
     }
 }
 
-/**
- * Drag handle indicator for bottom sheet.
- *
- * Visual affordance showing the sheet can be dismissed.
- * Only visible on mobile when dropdown is a bottom sheet.
- */
+/* Drag handle, shown only on the mobile bottom sheet. */
 .drag_handle {
     display: none;
 }
@@ -319,9 +244,6 @@
     }
 }
 
-/**
- * Close button in dropdown.
- */
 .close_button {
     position: absolute;
     top: var(--padding-xs);
@@ -350,9 +272,6 @@
     outline-offset: var(--focus-outline-offset);
 }
 
-/**
- * Dropdown items container.
- */
 .dropdown_items {
     display: flex;
     flex-direction: column;
@@ -360,16 +279,11 @@
     padding-top: var(--padding-md);
 }
 
-/**
- * Individual dropdown item.
- */
 .dropdown_item {
     display: block;
 }
 
-/**
- * Style dropdown item children (links, buttons).
- */
+/* The item's link or button child. */
 .dropdown_item > * {
     display: block;
     width: 100%;
