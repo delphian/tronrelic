@@ -17,10 +17,9 @@
  * or out updates the session context, which re-renders the button, and the
  * set of links the visitor sees, with no refetch.
  *
- * The `'use client'` directive is required even though this file calls no
- * hooks: every widget is handed to the client component `WidgetWithContext`
- * as a prop, and only a client component reference can cross that boundary
- * (see `RawHtmlWidget.tsx`). It is still rendered on the server.
+ * The file is a client module, although it calls no hooks, because every
+ * widget is loaded and rendered by the client component `WidgetWithContext`
+ * (see `widgets.core.ts`). It is still rendered on the server.
  *
  * @module frontend/components/widgets/AuthButtonWidget
  */

@@ -62,26 +62,24 @@ const widgetStub = `/**
  * AUTO-GENERATED FILE. DO NOT EDIT.
  *
  * This module is produced by scripts/generate-frontend-plugin-registry.mjs
- * and provides static imports for widget components enabling SSR.
+ * and maps each plugin id to a component that renders that plugin's widgets.
  *
- * Widget components are statically imported (not lazy-loaded) so they're
- * available during server-side rendering. This enables full widget HTML
- * to be rendered on the server for instant display without loading flash.
+ * Each entry is a \`next/dynamic\` component around an \`import()\`, so webpack
+ * puts every plugin's widgets in a chunk of their own and a page loads only
+ * the plugins whose widgets it shows. The site layout reaches this file on
+ * every page, so a static import here would put every plugin's widgets into
+ * every page's first scripts. \`next/dynamic\` rather than \`React.lazy\` makes
+ * the server send the \`<link>\` for each chunk's stylesheet, so a widget
+ * renders on the server and paints styled from the first byte.
  */
-import type { WidgetComponent } from '@/types';
+import type { ComponentType } from 'react';
+import type { IPluginWidgetProps } from './createPluginWidgetPicker';
 
 /**
- * Combined widget component registry from all plugins.
- * Empty because no plugins export widget components.
+ * Plugin widget components keyed by plugin id. Empty because no plugins
+ * export widget components.
  */
-export const widgetComponentRegistry: Record<string, WidgetComponent> = {};
-
-/**
- * Look up a widget component by ID.
- */
-export function getWidgetComponent(widgetId: string): WidgetComponent | undefined {
-    return widgetComponentRegistry[widgetId];
-}
+export const pluginWidgetComponents: Record<string, ComponentType<IPluginWidgetProps>> = {};
 `;
 
 const targets = [

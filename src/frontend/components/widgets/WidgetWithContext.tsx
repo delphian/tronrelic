@@ -1,9 +1,10 @@
 'use client';
 
-import type { ComponentType } from 'react';
 import { useMemo } from 'react';
-import type { IWidgetComponentProps } from '@/types';
 import { createPluginContext } from '../../lib/frontendPluginContext';
+import { MissingWidget } from './MissingWidget';
+import { coreWidgetComponents } from './widgets.core';
+import { pluginWidgetComponents } from './widgets.generated';
 
 /**
  * Stable empty-config reference used as the `instanceConfig` fallback.
@@ -20,9 +21,10 @@ const EMPTY_CONFIG: Record<string, unknown> = {};
  */
 interface WidgetWithContextProps {
     /**
-     * The widget component to render.
+     * Widget-type id naming the component to load and render. A string
+     * rather than the component itself, so a server tree can pass it.
      */
-    Component: ComponentType<IWidgetComponentProps>;
+    widgetId: string;
 
     /**
      * Pre-fetched widget data from SSR.
@@ -38,7 +40,8 @@ interface WidgetWithContextProps {
     instanceConfig?: Record<string, unknown>;
 
     /**
-     * Plugin ID for creating namespaced context.
+     * Plugin ID for creating namespaced context, and for choosing which
+     * plugin's widget chunk to load.
      */
     pluginId: string;
 
@@ -54,7 +57,23 @@ interface WidgetWithContextProps {
 }
 
 /**
- * Client component wrapper that provides plugin context to widgets.
+ * Client component wrapper that loads a widget and provides its plugin context.
+ *
+ * Picks the widget's component from the core map by widget id, or else from
+ * the generated map by plugin id, whose component takes the widget id as a
+ * prop. Both maps hold `next/dynamic` components, so only the widgets a page
+ * shows are downloaded, and each brings its own Suspense boundary with no
+ * fallback. On the server, `next/dynamic` links the chunk's stylesheet and
+ * its widget HTML follows in the same response, so the widget arrives
+ * rendered and styled. During hydration React keeps that HTML on screen
+ * until the chunk arrives. After a client-side navigation to a page with a
+ * widget type not loaded yet, the widget appears when its chunk arrives. A
+ * widget found in neither map renders the missing-widget stand-in.
+ *
+ * Core is checked first so a core type resolves without depending on the
+ * generated file. Core ids are namespaced under `core:` or a core module's
+ * id and never overlap plugin ids in practice, but the order keeps the
+ * choice deterministic.
  *
  * Creates a plugin-specific context with proper WebSocket namespacing and
  * passes it to the widget component along with the SSR data. This enables
@@ -65,14 +84,11 @@ interface WidgetWithContextProps {
  * a widget on `/[...slug]` can access `params.slug` to display page-specific
  * content.
  *
- * This wrapper is a client component to ensure the context is created
- * in the browser where WebSocket connections are available.
- *
- * @param props - Component, data, pluginId, route, and params
+ * @param props - Widget id, data, pluginId, route, and params
  * @returns The widget component rendered with context
  */
 export function WidgetWithContext({
-    Component,
+    widgetId,
     data,
     instanceConfig,
     pluginId,
@@ -81,14 +97,24 @@ export function WidgetWithContext({
 }: WidgetWithContextProps) {
     // Memoize context creation to avoid recreating on every render
     const context = useMemo(() => createPluginContext(pluginId), [pluginId]);
+    const CoreWidget = coreWidgetComponents[widgetId];
+    const PluginWidget = pluginWidgetComponents[pluginId];
+    const widgetProps = {
+        data,
+        context,
+        route,
+        params,
+        instanceConfig: instanceConfig ?? EMPTY_CONFIG
+    };
 
-    return (
-        <Component
-            data={data}
-            context={context}
-            route={route}
-            params={params}
-            instanceConfig={instanceConfig ?? EMPTY_CONFIG}
-        />
-    );
+    let result: JSX.Element;
+    if (CoreWidget) {
+        result = <CoreWidget {...widgetProps} />;
+    } else if (PluginWidget) {
+        result = <PluginWidget widgetId={widgetId} {...widgetProps} />;
+    } else {
+        result = <MissingWidget widgetId={widgetId} data={data} />;
+    }
+
+    return result;
 }

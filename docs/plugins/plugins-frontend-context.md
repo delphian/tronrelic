@@ -271,7 +271,7 @@ return <span>{format(energy, { style: 'integer' })} energy · block {format(bloc
 | [plugins-frontend-context-ui.md](./plugins-frontend-context-ui.md) | Layout primitives, UI components, charts, `useUser` identity gating, `useModal` |
 | [plugins-frontend-context-api.md](./plugins-frontend-context-api.md) | `context.api` HTTP client, plugin-scoped paths, admin gating, runtime base URL |
 | [plugins-frontend-context-websocket.md](./plugins-frontend-context-websocket.md) | `context.websocket` helpers, auto-prefixed events and rooms, reliable subscription pattern |
-| [plugins-frontend-context-styling.md](./plugins-frontend-context-styling.md) | CSS Modules colocation, design tokens, SSR + Live Updates, static imports |
+| [plugins-frontend-context-styling.md](./plugins-frontend-context-styling.md) | CSS Modules colocation, design tokens, SSR + Live Updates, generated registries |
 
 ## Don't
 

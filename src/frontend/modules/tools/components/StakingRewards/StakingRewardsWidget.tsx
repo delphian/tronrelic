@@ -7,10 +7,8 @@
  * component. The widget's server-side fetcher sends the stored rewards
  * snapshot as `data.snapshot`, so the table renders in the page's first HTML.
  *
- * The file is a client module, as every widget component must be: a CMS page
- * hands each widget's component to the client-side `WidgetWithContext`, and
- * React can pass a component across that boundary only when its module is
- * marked `'use client'`.
+ * The file is a client module because every widget is loaded and rendered
+ * by the client component `WidgetWithContext`; it still renders on the server.
  */
 'use client';
 

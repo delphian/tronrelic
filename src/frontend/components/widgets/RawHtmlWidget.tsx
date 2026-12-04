@@ -30,16 +30,10 @@
  * The translation lookup reads the catalog the root layout seeded into
  * `LocalizationProvider`, so the server and the browser pick the same text.
  *
- * The `'use client'` directive is mandatory despite that — not optional.
- * Every widget is rendered through `WidgetWithContext`, a client component
- * that receives the resolved component as a `Component` prop. React can
- * only serialize a *client component reference* across that server→client
- * boundary; a plain (non-`'use client'`) function is unserializable and
- * throws "Functions cannot be passed directly to Client Components",
- * crashing the SSR render of whatever zone the widget sits in (fatal for
- * the root-layout `footer` zone, which renders on every route). Marking it
- * a client component still SSRs the markup — App Router renders client
- * components on the server — so the no-flash behavior is preserved.
+ * The file is a client module because every widget is loaded and rendered
+ * by the client component `WidgetWithContext` (see `widgets.core.ts`). App
+ * Router renders client components on the server too, so the markup is in
+ * the server HTML and nothing flashes.
  *
  * @module frontend/components/widgets/RawHtmlWidget
  */

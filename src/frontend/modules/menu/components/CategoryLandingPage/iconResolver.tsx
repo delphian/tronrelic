@@ -11,6 +11,9 @@
  * the whole lucide-react namespace (over 500 KB), so a `'use client'`
  * module may import it only behind a dynamic import. A direct import from
  * a client module puts the whole library into every page's first scripts.
+ * The same happens when a barrel that client code imports re-exports any
+ * module that uses this resolver, which is why `CategoryLandingPage` is
+ * exported from `modules/menu/server` and not from the module's `index.ts`.
  */
 
 import * as LucideIcons from 'lucide-react';

@@ -8,7 +8,9 @@ Widgets are extra vulnerable to hydration mismatch: SSR data arrives via the wid
 
 ## Component Registry
 
-Each plugin exports a `widgetComponents` map from `src/frontend/widgets/index.ts`. Keys must match backend widget IDs exactly. The plugin's `build:frontend` step compiles this to `dist/frontend/widgets/index.js` and `package.json` advertises it via `exports."./frontend/widgets"`. The `npm run generate:plugins` registry generator reads the exports map and emits static imports into `widgets.generated.ts`. Re-run that command after adding or renaming a widget.
+Each plugin exports a `widgetComponents` map from `src/frontend/widgets/index.ts`. Keys must match backend widget IDs exactly. The plugin's `build:frontend` step compiles this to `dist/frontend/widgets/index.js` and `package.json` advertises it via `exports."./frontend/widgets"`. The `npm run generate:plugins` registry generator reads the exports map and writes one `next/dynamic` component per plugin into `widgets.generated.ts`, keyed by the plugin id. Each wraps a dynamic `import()` of the plugin's widget module, so a page downloads a plugin's widgets only when it shows one of them. Re-run that command after adding a plugin with widgets.
+
+Core picks the plugin's component by the widget data's `pluginId` and passes it the widget id, which it looks up in the map the plugin exports. `next/dynamic` matters here: on the server it links the stylesheet of the chunk it loads, so a widget with its own CSS module arrives styled, and the widget's HTML follows in the same response. During hydration React keeps that HTML on screen until the chunk arrives, so the widget renders on the server and does not flash. Import a widget's own components statically; the whole widget module is already loaded on demand.
 
 ```typescript
 // src/plugins/trp-my-plugin/src/frontend/widgets/index.ts
@@ -24,7 +26,7 @@ export const widgetComponents: Record<string, ComponentType<{ data: unknown }>> 
 };
 ```
 
-If no component is registered for a widget ID, dev mode falls back to a JSON dump; production renders nothing.
+If no component is registered for a widget ID, or its chunk fails to load, dev mode falls back to a JSON dump; production renders nothing.
 
 ## IWidgetComponentProps
 
@@ -110,7 +112,7 @@ React 18 dev mode prints the exact mismatched element (`Warning: Text content di
 npm run generate:plugins
 ```
 
-Run after adding, renaming, or removing a widget component. The generator scans every plugin's `src/frontend/widgets/index.ts` and rewrites `widgets.generated.ts` with static imports.
+Run after adding or removing a plugin's widget entry. The generator scans every plugin's `src/frontend/widgets/index.ts` and rewrites `widgets.generated.ts` with one entry per plugin. A widget added to or renamed inside an existing plugin's `widgetComponents` map needs no regeneration, because core looks the id up in that map when the chunk loads.
 
 ## Related
 

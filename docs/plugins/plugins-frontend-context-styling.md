@@ -120,9 +120,9 @@ Rules:
 - WebSocket subscription in `useEffect` — runs after hydration, never during SSR.
 - No spinner on initial render. Spinners are acceptable only for user-triggered actions, pagination, and search.
 
-## Static Imports for SSR
+## Generated Registries for SSR
 
-Plugin components must be statically imported (not lazy-loaded) so SSR can resolve them. The build-time generator scans plugin directories and emits static imports. Export from standard locations:
+The build-time generator scans plugin directories and writes the registries core reads plugin components from. It emits a static import of each plugin's frontend entry, and one dynamic import per plugin for widget components, so a page loads only the plugins whose widgets it shows. Widgets loaded that way still render on the server. Export from standard locations:
 
 | What | Location |
 |------|----------|

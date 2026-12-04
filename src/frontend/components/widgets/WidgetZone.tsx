@@ -289,17 +289,19 @@ function WidgetItem({ widget, route, params }: WidgetRendererProps) {
  * Widget zone component for rendering plugin widgets with SSR support.
  *
  * This is a server component that renders plugin widgets during SSR.
- * Widget components are statically imported at build time via the generated
- * registry, enabling full server-side rendering without loading flash.
+ * Widget components are loaded on demand, one chunk per core widget or
+ * plugin, and the server waits for each before sending its HTML, so the zone
+ * renders fully on the server without loading flash.
  *
  * After hydration, individual widget components can subscribe to WebSocket
  * events for live data updates while maintaining the SSR-rendered initial state.
  *
  * SSR Flow:
- * 1. Build time: Generator creates static imports in widgets.generated.ts
+ * 1. Build time: Generator writes one loader per plugin into widgets.generated.ts
  * 2. Request time: Layout fetches widget data from backend API
  * 3. SSR: WidgetZone renders components with fresh data
- * 4. Hydration: Widget components become interactive, can subscribe to WebSocket
+ * 4. Hydration: each widget's chunk loads and the widget becomes interactive,
+ *    then can subscribe to WebSocket
  *
  * The zone renders as a CSS flex container; each placed widget is a flex
  * item. The arrangement (direction, alignment, wrap, gap) comes from the
