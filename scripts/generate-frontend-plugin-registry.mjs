@@ -471,6 +471,48 @@ async function writeCompiledWidgetTypes(metadata) {
 }
 
 /**
+ * Escapes for the characters `JSON.stringify` leaves as themselves although
+ * generated code should not carry them literally: `<`, `>`, and `/`, which
+ * close a tag or a script element wherever the output is embedded in markup,
+ * and the two Unicode line separators, which older parsers read as a line
+ * break inside a string. The two separators are built with
+ * `String.fromCharCode` so this file never holds one literally: a raw line
+ * separator inside a regular expression literal ends it early.
+ */
+const LINE_SEPARATOR = String.fromCharCode(0x2028);
+const PARAGRAPH_SEPARATOR = String.fromCharCode(0x2029);
+const UNSAFE_CODE_CHAR_ESCAPES = {
+    '<': '\\u003C',
+    '>': '\\u003E',
+    '/': '\\u002F',
+    [LINE_SEPARATOR]: '\\u2028',
+    [PARAGRAPH_SEPARATOR]: '\\u2029'
+};
+
+/** Matches every character in the escape table above. */
+const UNSAFE_CODE_CHARS = new RegExp(`[<>/${LINE_SEPARATOR}${PARAGRAPH_SEPARATOR}]`, 'g');
+
+/**
+ * Renders a value as a string literal that is safe to concatenate into
+ * generated source.
+ *
+ * `JSON.stringify` escapes the quote and the backslash that could close the
+ * literal, but passes the characters above through unchanged, which is why a
+ * code scanner treats it on its own as an incomplete sanitizer for code
+ * construction. Writing them as `\uXXXX` escapes leaves the string a parser
+ * reads out of the literal unchanged, so an escaped import specifier names the
+ * same module and Next records it in the loadable manifest under the same path.
+ *
+ * @param value - A plugin id or import path to embed in the generated module.
+ *   Both come from a plugin's manifest text or directory layout rather than
+ *   from this repository.
+ * @returns The quoted, escaped literal.
+ */
+function toCodeStringLiteral(value) {
+    return JSON.stringify(value).replace(UNSAFE_CODE_CHARS, (char) => UNSAFE_CODE_CHAR_ESCAPES[char]);
+}
+
+/**
  * Header shared by the populated and the empty widget registry, so the two
  * shapes describe themselves the same way.
  */
@@ -522,13 +564,14 @@ export const pluginWidgetComponents: Record<string, ComponentType<IPluginWidgetP
     // costs only its own widgets instead of throwing inside every zone.
     const entries = metadata
         .map(({ id, importPath }) => {
-            const key = JSON.stringify(id);
-            // Emit the specifier as a JSON string literal, so a path holding a
-            // quote or a backslash cannot close the literal and inject code into
-            // the generated module. A double-quoted specifier is still a plain
-            // string literal, which is what Next's compiler reads to find the
-            // chunk whose stylesheet the server links.
-            const specifier = JSON.stringify(importPath);
+            const key = toCodeStringLiteral(id);
+            // Emit the specifier as an escaped string literal, so a path
+            // holding a quote, a backslash, or a character a parser could read
+            // as code cannot inject anything into the generated module. The
+            // escapes leave the string the compiler reads out of the literal
+            // unchanged, so Next still finds the chunk whose stylesheet the
+            // server links and keys it under the same module path.
+            const specifier = toCodeStringLiteral(importPath);
             return [
                 `    ${key}: dynamic(() =>`,
                 `        import(${specifier}).then((mod) => createPluginWidgetPicker(readWidgetMap(${key}, mod)))`,
