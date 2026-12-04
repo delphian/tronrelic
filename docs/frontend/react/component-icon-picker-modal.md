@@ -33,7 +33,7 @@ The component invokes `onSelect` then `onClose` on every selection — there is 
 
 import { useState } from 'react';
 import { useModal } from '../../../components/ui/ModalProvider';
-import { IconPickerModal } from '../../../components/ui/IconPickerModal';
+import { LazyIconPickerModal } from '../../../components/ui/IconPickerModal';
 import { Button } from '../../../components/ui/Button';
 
 export function IconField() {
@@ -45,7 +45,7 @@ export function IconField() {
             title: 'Select Icon',
             size: 'lg',                     // sm/md crowd the grid; lg or xl recommended
             content: (
-                <IconPickerModal
+                <LazyIconPickerModal
                     selectedIcon={icon}
                     onSelect={setIcon}
                     onClose={() => close(id)} // closure over id, not a stale ref
@@ -60,6 +60,8 @@ export function IconField() {
 ```
 
 ## Gotchas
+
+**Import `LazyIconPickerModal`, never `IconPickerModal` itself.** The full component imports every Lucide icon, over 500 KB of code. `components/ui/IconPickerModal/index.ts` exports only the lazy wrapper, which loads the icon library when the modal opens. Do not add the full component back to that file or import it directly from `IconPickerModal.tsx`: any static import of it puts the whole library into the first scripts of every page that imports from the folder, and the lazy wrapper's dynamic import then loads nothing new. Plugins receive the lazy version as `context.ui.IconPickerModal`.
 
 **Capture the modal id.** `useModal().open()` returns the id; `close()` requires it. A common bug is writing `onClose={close}` — that closes nothing because `close` needs an argument. Wrap it as `() => close(id)` inside the `open()` call so the closure captures the freshly-returned id.
 

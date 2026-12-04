@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatNumber } from '@/types';
 import { cn } from '../../../../lib/cn';
 import { buildNiceTicks } from '../../../../lib/buildNiceTicks';
+import { useHydrationSafeDateFormatter } from '../../../../lib/hooks/useHydrationSafeDateFormatter';
 import styles from './LineChart.module.scss';
 
 /**
@@ -64,7 +65,14 @@ interface LineChartProps {
     height?: number;
     /** Custom formatter for Y-axis labels */
     yAxisFormatter?: (value: number) => string;
-    /** Custom formatter for X-axis tick labels (also the tooltip date heading when no tooltipDateFormatter is given) */
+    /**
+     * Custom formatter for X-axis tick labels (also the tooltip date heading
+     * when no tooltipDateFormatter is given). The default writes en-US UTC
+     * dates until the chart mounts and the visitor's local date afterwards,
+     * so the server render and the first browser render agree. A custom
+     * formatter runs during server rendering too, so it must not depend on
+     * the runtime's locale or time zone.
+     */
     xAxisFormatter?: (value: Date) => string;
     /**
      * Custom formatter for the tooltip's date heading; falls back to
@@ -246,7 +254,7 @@ export function LineChart({
     actions,
     height = 320,
     yAxisFormatter = DEFAULT_Y_AXIS_FORMATTER,
-    xAxisFormatter = value => value.toLocaleDateString(),
+    xAxisFormatter: xAxisFormatterProp,
     tooltipDateFormatter,
     className,
     showLegend = true,
@@ -256,6 +264,8 @@ export function LineChart({
     yAxisMin: fixedYMin,
     yAxisMax: fixedYMax
 }: LineChartProps) {
+    const defaultXAxisFormatter = useHydrationSafeDateFormatter();
+    const xAxisFormatter = xAxisFormatterProp ?? defaultXAxisFormatter;
     const containerRef = useRef<HTMLElement | null>(null);
     const [containerWidth, setContainerWidth] = useState(SSR_DEFAULT_WIDTH);
     const [tooltip, setTooltip] = useState<TooltipState | null>(null);

@@ -124,6 +124,10 @@ xAxisFormatter={(date) => {
 }}
 ```
 
+### Chart Axis Defaults
+
+`BarChart` and `LineChart` format their x-axis through `useHydrationSafeDateFormatter` (`lib/hooks/`) when the caller passes no `xAxisFormatter`. It writes en-US UTC dates until the chart mounts and the visitor's local date afterwards, so a chart rendered on the server no longer disagrees with the browser's first render. The default once called `toLocaleDateString()` directly, and on the homepage that mismatch made React discard the server HTML and render the whole page again in the browser. A custom `xAxisFormatter` runs during server rendering too, so either keep it independent of locale and time zone or use the hook in the same way.
+
 ### When to Use Each Pattern
 
 | Scenario | Pattern |

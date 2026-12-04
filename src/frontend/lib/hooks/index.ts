@@ -11,3 +11,5 @@
 // Re-export from menu module for backward compatibility
 export { useMenuConfig } from '../../modules/menu';
 export type { IMenuNamespaceConfig } from '../../modules/menu';
+
+export { useHydrationSafeDateFormatter } from './useHydrationSafeDateFormatter';

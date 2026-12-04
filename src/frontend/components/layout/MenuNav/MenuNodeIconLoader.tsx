@@ -1,11 +1,13 @@
 /**
- * Inner icon renderer for `<MenuNodeIcon>`.
+ * Fallback icon renderer for `<MenuNodeIcon>`.
  *
  * Imported only through `next/dynamic` in `MenuNodeIcon.tsx`, so the
- * `lucide-react` namespace import sits in a separate chunk that loads on
- * the first menu render rather than ballooning the initial bundle. The
- * resolver itself is shared with `CategoryLandingPage` for identical
- * name-resolution behavior across surfaces.
+ * `lucide-react` namespace import sits in a separate chunk. It renders only
+ * for a name the server did not pre-render through `MenuIconSeedProvider`,
+ * such as an icon added by a live menu update or one in an admin page's own
+ * tab row, so ordinary public pages never load the chunk. The resolver is
+ * shared with `CategoryLandingPage` and `buildMenuIconSeed` so every surface
+ * resolves a name the same way.
  */
 'use client';
 

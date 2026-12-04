@@ -5,10 +5,14 @@
  * Displays icon previews with names, supports filtering by name, and
  * handles selection with visual feedback for the currently selected icon.
  *
- * Use LazyIconPickerModal (default export) to avoid bundling all 1,637 icons
- * with the main application. The icon library only loads when the modal opens.
+ * Only `LazyIconPickerModal` is exported. `IconPickerModal` imports the whole
+ * `lucide-react` namespace, and re-exporting it from this file made webpack
+ * keep that module in every bundle that imported anything from here,
+ * including the plugin context loaded on every page. The lazy wrapper's
+ * dynamic import then resolved to code that was already loaded, so the full
+ * icon library (over 500 KB) ran on every page load. Keep the full component
+ * out of this file so the icon library loads only when the modal opens.
  */
 
-export { IconPickerModal } from './IconPickerModal';
 export type { IconPickerModalProps } from './IconPickerModal';
 export { LazyIconPickerModal } from './LazyIconPickerModal';
