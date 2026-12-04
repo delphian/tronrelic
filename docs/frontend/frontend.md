@@ -1,6 +1,6 @@
 # Frontend Overview
 
-TronRelic's frontend is a Next.js 14 application using the App Router. Code is organized by domain module under `src/frontend/modules/`. Every public-facing component is rendered on the server with real data and then takes over live updates in the browser. All styling flows through SCSS Modules backed by a three-layer design token system.
+TronRelic's frontend is a Next.js 16 application using the App Router, built and served with webpack rather than Turbopack because `next.config.mjs` customizes webpack. Code is organized by domain module under `src/frontend/modules/`. Every public-facing component is rendered on the server with real data and then takes over live updates in the browser. All styling flows through SCSS Modules backed by a three-layer design token system.
 
 Two terms are worth defining up front, because the rest of this document uses them. **Server-side rendering** (SSR) means the server produces the finished HTML for a page, so the first thing a visitor sees is real content rather than an empty shell. **Hydration** is the step immediately after, where React attaches to that server-rendered HTML in the browser and makes it interactive. If the markup React produces on its first client render does not match what the server sent, hydration fails. That failure is what several of the rules below exist to prevent.
 

@@ -143,8 +143,12 @@ const nextConfig = {
     // Turning the option off suppresses both the BOM and the `@charset` line.
     // Neither is needed: Next serves CSS as UTF-8 over HTTP, which is what
     // decides the encoding.
+    //
+    // `loadPaths` is the modern Sass API's name for the directories a bare
+    // `@use 'breakpoints'` resolves against. Next's sass-loader uses the modern
+    // API and ignores the legacy `includePaths`.
     sassOptions: {
-        includePaths: [join(__dirname, 'app')],
+        loadPaths: [join(__dirname, 'app')],
         charset: false,
     },
     compiler: {
@@ -155,10 +159,10 @@ const nextConfig = {
     typescript: {
         ignoreBuildErrors: true,
     },
-    eslint: {
-        ignoreDuringBuilds: true,
-    },
     transpilePackages: [...pluginPackages],
+    // Builds and dev servers run with `--webpack` (see package.json). Next 16
+    // defaults to Turbopack, which ignores this function, and these rules are
+    // what let plugin SCSS modules and `.js` import specifiers resolve.
     webpack: (config, { isServer }) => {
         config.resolve = config.resolve || {};
         config.resolve.alias = {
@@ -191,7 +195,7 @@ const nextConfig = {
         //
         // This finds existing SCSS module rules and:
         // 1. Extends their include pattern to cover packages/plugins/
-        // 2. Adds apps/frontend/app/ to sass includePaths for @import resolution
+        // 2. Adds src/frontend/app/ to the Sass load paths for @use resolution
         config.module.rules.forEach(rule => {
             if (rule.oneOf) {
                 rule.oneOf.forEach(oneOfRule => {
@@ -220,8 +224,8 @@ const nextConfig = {
                                 if (loader.loader && loader.loader.includes('sass-loader')) {
                                     loader.options = loader.options || {};
                                     loader.options.sassOptions = loader.options.sassOptions || {};
-                                    loader.options.sassOptions.includePaths = [
-                                        ...(loader.options.sassOptions.includePaths || []),
+                                    loader.options.sassOptions.loadPaths = [
+                                        ...(loader.options.sassOptions.loadPaths || []),
                                         join(__dirname, 'app')
                                     ];
                                 }

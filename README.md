@@ -76,7 +76,7 @@ Everything under `src/backend/`: modules, blockchain sync, the scheduler, databa
 
 | Document | Purpose |
 |----------|---------|
-| [Frontend Overview](docs/frontend/frontend.md) | Next.js 14, module organization, and the SSR + Live Updates pattern |
+| [Frontend Overview](docs/frontend/frontend.md) | Next.js 16, module organization, and the SSR + Live Updates pattern |
 | [Frontend Architecture](docs/frontend/frontend-architecture.md) | Directory structure, and choosing between modules and features |
 | [React Components](docs/frontend/react/react.md) | Server and client components, hooks, and context |
 | [UI System](docs/frontend/ui/ui.md) | Design tokens, SCSS Modules, and layout components |

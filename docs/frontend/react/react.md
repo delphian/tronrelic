@@ -1,6 +1,6 @@
 # React Component Architecture
 
-TronRelic combines Next.js 14 App Router, Redux, context-based DI, and Socket.IO for real-time blockchain UI. Architectural patterns here; component-specific guides live alongside in [`docs/frontend/react/`](.).
+TronRelic combines Next.js 16 App Router, Redux, context-based DI, and Socket.IO for real-time blockchain UI. Architectural patterns here; component-specific guides live alongside in [`docs/frontend/react/`](.).
 
 ## Why This Matters
 
