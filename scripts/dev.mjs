@@ -386,7 +386,8 @@ function startTermuxBackend(runDir) {
 
 /**
  * Starts the frontend server for Termux.
- * Note: Turbopack (--turbo flag) doesn't work on Android/WASM.
+ * Note: Turbopack doesn't work on Android/WASM, and the frontend's
+ * next.config customizes webpack, so the server runs with `--webpack`.
  *
  * @param {string} runDir - Directory for logs and PIDs
  * @returns {object} Child process
@@ -396,8 +397,9 @@ function startTermuxFrontend(runDir) {
 
     const logFile = join(runDir, 'frontend.log');
 
-    // Run next dev directly without turbo flag (not supported on Android)
-    const child = spawn('npx', ['next', 'dev', '--port', '3000'], {
+    // Next 16 defaults to Turbopack, which Android cannot run and which
+    // ignores the webpack customization in next.config.
+    const child = spawn('npx', ['next', 'dev', '--webpack', '--port', '3000'], {
         cwd: join(PROJECT_ROOT, 'src', 'frontend'),
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
