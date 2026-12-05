@@ -84,7 +84,7 @@ Reads are public — the frontend chrome fetches without a token; per-user gatin
 | GET | `/api/menu/namespaces` | Public | All namespace ids |
 | GET | `/api/menu/namespace/:namespace/config` | Public | `IMenuNamespaceConfig` (defaults if unset) |
 | GET | `/api/menu/manage` | `requireAdmin` | Origin-tagged full tree incl. disabled/gated rows (admin UI only) |
-| POST | `/api/menu` | `requireAdmin` | Create persisted node. Body: `label` (required), `description`, `seoTitle` (up to `SEARCH_TITLE_LIMITS.max`, 120 characters; empty clears it), `url`, `icon`, `order`, `parent` (24-hex ObjectId), `enabled`, `hidden`, `requiresGroups`, `requiresAdmin` |
+| POST | `/api/menu` | `requireAdmin` | Create persisted node. Body: `label` (required), `description`, `section` (trimmed, up to `MENU_SECTION_MAX_LENGTH`, 60 characters; empty means none), `seoTitle` (up to `SEARCH_TITLE_LIMITS.max`, 120 characters; empty clears it), `url`, `icon`, `order`, `parent` (24-hex ObjectId), `enabled`, `hidden`, `requiresGroups`, `requiresAdmin` |
 | PATCH | `/api/menu/:id` | `requireAdmin` | Update node (any fields) |
 | DELETE | `/api/menu/:id` | `requireAdmin` | Delete node — no cascade |
 | PUT | `/api/menu/namespace/:namespace/config` | `requireAdmin` | Replace config. Body: `overflow`, `icons`, `layout`, `styling` |
@@ -102,7 +102,7 @@ Reads are public — the frontend chrome fetches without a token; per-user gatin
 | Collection | Keyed by | Contents |
 |------------|----------|----------|
 | `menu_nodes` | `_id` | Persisted (`persist=true`) nodes only — admin-created entries. Memory-only nodes never appear here |
-| `menu_node_overrides` | `(namespace, url)` | Admin customizations of memory-only nodes: `order`, `label`, `description`, `seoTitle`, `icon`, `enabled`, `hidden`. An empty `seoTitle` here is kept, so an admin can clear a title the code sets. Applied over plugin defaults on every re-registration, so customizations survive restarts without plugin code changes. URL is the stable identity — URL-less nodes are ineligible; a URL change on a memory-only node does not survive restart |
+| `menu_node_overrides` | `(namespace, url)` | Admin customizations of memory-only nodes: `order`, `label`, `description`, `section`, `seoTitle`, `icon`, `enabled`, `hidden`. An empty `seoTitle` or `section` here is kept, so an admin can clear a title or section the code sets. Applied over plugin defaults on every re-registration, so customizations survive restarts without plugin code changes. URL is the stable identity — URL-less nodes are ineligible; a URL change on a memory-only node does not survive restart |
 | `menu_namespace_config` | `namespace` | Per-namespace rendering config (`overflow`, `icons`, `layout`, `styling`) |
 
 The Database tab of `/system/menu` browses all three through the core `CollectionBrowser` with the `menu_` prefix, which nothing else uses. Editing is off there: the service loads these collections into memory at startup and serves every read from memory, so an edited document would not reach the live menu until the next restart, and the next save from the Items or Configuration tab would overwrite it. Deleting stays on, because the browser is the only place to remove an override row that a removed plugin left behind; the deletion takes effect at the next restart.
@@ -127,7 +127,21 @@ The Database tab of `/system/menu` browses all three through the core `Collectio
 
 **Icons render on the server.** A node's `icon` is a Lucide export name, and turning a name into a component needs the whole `lucide-react` namespace, over 500 KB. The root layout therefore collects every icon name in the menu trees it fetched (`collectMenuIconNames`) and in the sign-in tray's links (`collectWidgetIconNames`), renders each one on the server (`buildMenuIconSeed`, exported from `src/frontend/modules/menu/server.ts`), and passes them down through `MenuIconSeedProvider`. `MenuNodeIcon` draws from that seed and loads the library in its own chunk only for a name the seed lacks, such as an icon added by a `menu:update` refetch or one on an admin page's own tab row. Never import `iconResolver` from a `'use client'` module except behind `next/dynamic`, or the whole library ships with every page.
 
-Category landing pages (`CategoryLandingPage`) translate through the same keys, so one translation covers an item's menu link and its card. They also translate descriptions, under the label key plus `.description`, and the catch-all route uses both keys for the page's metadata so search engines see the translated description and a translated title. Landing pages resolve in `main`, so their keys use that namespace.
+Category landing pages (`CategoryLandingPage`) translate through the same keys, so one translation covers an item's menu link and its card. They also translate descriptions, under the label key plus `.description`, and the catch-all route uses both keys for the page's metadata so search engines see the translated description and a translated title. Landing pages resolve in `main`, so their keys use that namespace. Section headings are translated under the container's label key plus `.section.<slug>.<hash>` (`menuSectionTranslationKey`), where the slug is a readable form of the heading and the hash is of its exact text, so headings that differ only in case or punctuation keep separate translations. The "On this page" label and the "Other" heading are interface text, under `menu.landing.onThisPage` and `menu.landing.otherSection`.
+
+### Landing page sections
+
+A landing page with many children, such as `/tools`, is hard to scan as one grid, so a child can set `section`, the heading its card is grouped under. `groupLandingSections` (`src/frontend/modules/menu/lib/`) gathers siblings whose trimmed `section` matches exactly, and `CategoryLandingPage` draws one `<h2>` and card grid per group.
+
+| Rule | Behaviour |
+|------|-----------|
+| Section order | The order of each section's lowest-ordered child, so a section moves by changing its members' `order`. A component that owns several sections gives each one a band of `order` values; the tools module's bands are in its [README](../tools/README.md#menu-registration) |
+| No section | Children with an empty or missing `section` go into a last group headed "Other". When no child sets one, the page stays a single grid with no headings |
+| Jump links | With two or more sections, an "On this page" row of links to each heading sits under the page header. It wraps instead of scrolling sideways, so no link is hidden off-screen, and it is not sticky, so it never covers content |
+| Heading ids | `section-<slug>` from the English heading, so a shared `#section-...` link opens the same section on a translated page. A heading with no ASCII letters gets a numbered id, and a repeated id gets `-2`, `-3` |
+| Phone layout | The sections list is a size container. Below 480px wide, `LinkCard` sets its icon beside the heading and uses smaller padding, so each card is shorter |
+
+An admin sets or clears a node's section in the **Landing page section** field of the `/system/menu` item form, which suggests the sections the node's siblings already use, so a typo does not split a group. For a memory-only node the value is saved as an override, like the search title, but the form sends `section` only when the admin changed it. Saving an edit to some other field therefore leaves the section to the code, so a section the code adds or renames later still applies.
 
 **Search titles.** A label is often one word, such as "Tools", which tells a searcher nothing. A container can therefore carry `seoTitle`, the landing page's `<title>`, set in code (the tools module sets one on `/tools`) or in the **Search title** field of the `/system/menu` item form. `resolveLandingSearchTitle` (`src/frontend/modules/menu/lib/`) chooses the title:
 

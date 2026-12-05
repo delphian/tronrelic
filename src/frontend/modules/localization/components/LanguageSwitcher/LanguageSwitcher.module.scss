@@ -33,6 +33,7 @@
 }
 
 .link {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: var(--gap-xs);
@@ -48,10 +49,26 @@
     }
 }
 
+/*
+ * The current language is marked with a 2px underline rather than a background.
+ * It is drawn as a pseudo-element, not text-decoration, because on phones the
+ * label is hidden and the link shows only a flag, which text-decoration cannot
+ * underline. It is inset by the link's side padding so it spans the content and
+ * stays clear of the link's rounded corners.
+ */
 .link_current {
     color: var(--color-text);
     font-weight: var(--font-weight-semibold);
-    background: var(--color-primary-alpha-15);
+
+    &::after {
+        content: '';
+        position: absolute;
+        right: var(--padding-xs);
+        bottom: 0;
+        left: var(--padding-xs);
+        height: var(--border-width-medium);
+        background: var(--color-primary);
+    }
 }
 
 /* The short code a flagless language shows on phones; hidden on wider screens. */

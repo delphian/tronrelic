@@ -23,3 +23,4 @@ export type {
 } from './IMenuEvent.js';
 export type { IMenuService } from './IMenuService.js';
 export type { IMenuNamespaceConfig } from './IMenuNamespaceConfig.js';
+export { MENU_SECTION_MAX_LENGTH } from './MENU_SECTION_MAX_LENGTH.js';

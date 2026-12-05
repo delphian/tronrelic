@@ -253,6 +253,18 @@ The `contractType` value flows into a Redis cache key for energy stats aggregati
 
 The module creates a "Tools" container node in the `main` namespace with child entries for each tool, taken from `TOOL_PAGES` in `services/TOOL_PAGES.ts`. Menu items use memory-only persistence (recreated on each boot). The container sets no URL; the menu derives `/tools` from its label, and that address serves the category landing page listing every tool. The container also sets the landing page's description and `seoTitle`, the `<title>` search engines see, because the label "Tools" is too short to rank on. An admin can change or clear the search title in the item's **Search title** field on `/system/menu`, which saves an override that survives restarts. That form has no description field, so the description changes only in code. Children link to their respective `/tools/*` pages.
 
+**Landing page sections.** The `/tools` landing page groups its cards under headings, with an "On this page" row of links to each, because the core tools and the plugins' cards together made one grid too long to scan on a phone. Each child names its heading through the menu node's `section` field (see the [menu README](../menu/README.md#landing-page-sections)), and the headings live in `TOOLS_MENU_SECTIONS` in `@/types`. A section appears in the order of its lowest-ordered card, so each section owns a band of `order` values:
+
+| Section | `order` band | Core tools | Plugin cards |
+|---|---|---|---|
+| Energy and staking | 10–19 | Energy Estimator, Stake Calculator, Staking Rewards | Energy Pools, Resource Tracker |
+| Safety checks | 20–29 | Counterparty Check, Approval Checker, Address Origins | Dust Tracker |
+| Wallet utilities | 30–39 | Address Generator, Address Converter, Signature Verifier, Timestamp Converter | — |
+| Live network activity | 40–49 | — | Whales, TRC10 Tokens, Relic Tracker |
+| Just for fun | 50–59 | — | Universe, BaZi Fortune |
+
+A plugin that adds a card under Tools sets `section` to one of these headings and an `order` inside its band. It cannot import the constant, because plugins import only types from core, so it writes the string and checks it with `satisfies ToolsMenuSection`, which turns a misspelling into a compile error rather than a section of its own. A card with no section lands in a last section titled "Other". `__tests__/TOOL_PAGES.test.ts` keeps each core tool inside its band and every core icon distinct. An admin can move a card to another section, or clear its section, in the **Landing page section** field on `/system/menu`, which saves an override like the search title does.
+
 ## Sitemap Entries
 
 The module owns `/tools`, so it declares it to the sitemap itself, through the `http.sitemapEntries` hook, rather than core listing it in `src/frontend/app/sitemap.ts`. In `run()` it registers a handler as `'core'` that appends one entry for `/tools` (priority 0.8, `weekly`, without `lastModified`). `services/buildToolsSitemapEntries.ts` builds the entries from the same `TOOL_PAGES` list as the menu, and would add one entry (priority 0.7) for each tool a route in code serves; a `url` not marked `cmsPage` must match a route folder under `src/frontend/app/[lang]/(site)/(core)/tools/`.

@@ -1,0 +1,75 @@
+/**
+ * CategoryLandingPage: the "On this page" jump links and the section headings
+ * of a menu category's landing page.
+ *
+ * The jump links wrap onto as many lines as they need. A single scrolling
+ * row would hide some of them off-screen, and a sticky bar would cover
+ * content and break under zoom, so neither is used. No smooth scrolling is
+ * set, which keeps the jump instant for visitors who ask for less motion.
+ */
+
+/* The list of sections is the size container the cards query, so a phone-
+   width list gets the compact LinkCard layout and a desktop grid does not. */
+.sections {
+    container-type: inline-size;
+    container-name: category-landing;
+}
+
+.jump_nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-sm);
+}
+
+.jump_label {
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text-muted);
+}
+
+.jump_list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-sm);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    /* `flex-wrap` moves a whole chip onto the next row but never breaks the
+       text inside one, so a heading that is a single long word would still run
+       off a phone screen. Holding each item to the row's width lets the chip
+       inside it shrink and its label wrap instead. */
+    li {
+        min-width: 0;
+        max-width: 100%;
+    }
+}
+
+/* Extends the global `.chip` with a touch-sized height and a hover state,
+   since these chips are links. `overflow-wrap: anywhere` is what lets a long
+   heading break mid-word. `break-word` wraps the same way but still reports
+   the whole word as the chip's minimum width, which is the overflow itself. */
+.jump_link {
+    min-height: var(--button-height-sm);
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+
+    &:hover {
+        color: var(--color-text);
+        border-color: var(--color-primary);
+    }
+}
+
+/* A jump lands the heading a little below the top edge rather than flush
+   against it. A heading that is one long word breaks mid-word rather than
+   running off a phone screen, for the same reason as the jump links. */
+.section_heading {
+    margin: 0;
+    font-size: var(--font-size-heading-md);
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+    scroll-margin-top: var(--gap-md);
+}

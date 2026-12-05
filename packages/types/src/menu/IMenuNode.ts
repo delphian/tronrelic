@@ -56,6 +56,26 @@ export interface IMenuNode {
     description?: string;
 
     /**
+     * Heading of the section this node's card appears under on its parent's
+     * category landing page.
+     *
+     * A landing page with many children is hard to scan as one flat grid, so
+     * siblings that share the same section text are drawn together under one
+     * `<h2>`, and the page offers a link to each section at the top. Sections
+     * appear in the order of their lowest-ordered member, so a section's
+     * position is moved by changing its members' `order`. Children with no
+     * section, or an empty one, are gathered into a last section titled
+     * "Other". When no child of a container has a section, its landing page
+     * stays a single grid with no headings.
+     *
+     * The text is matched exactly after trimming, so every sibling that
+     * belongs together must spell it the same way. Empty and `undefined` both
+     * mean no section; an admin override stores an empty string to clear a
+     * section that code sets.
+     */
+    section?: string;
+
+    /**
      * Optional title search engines see for the node's category landing page.
      *
      * The label doubles as the menu text and the landing page heading, so it

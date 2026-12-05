@@ -28,6 +28,7 @@ import type {
     IUserGroup,
     MenuNodeOrigin
 } from '@/types';
+import { MENU_SECTION_MAX_LENGTH } from '@/types';
 import type { MenuNodeSerialized } from '@/shared';
 
 import { AdminPage, Stack } from '../../../../../../components/layout';
@@ -1179,7 +1180,11 @@ interface IMenuNodeFormProps {
     mode: 'create' | 'edit';
     /** The node being edited; omitted when creating. */
     initial?: IMenuNode;
-    /** Nodes the Parent dropdown offers; the edited node itself is left out. */
+    /**
+     * Every other node in the namespace; the edited node itself is left out.
+     * The Parent dropdown offers them, and the Landing page section field
+     * suggests the sections its future siblings already use.
+     */
     availableParents: IMenuNode[];
     /** User groups the Required groups switches offer. */
     availableGroups: IUserGroup[];
@@ -1215,6 +1220,7 @@ function MenuNodeForm({ mode, initial, availableParents, availableGroups, onSubm
         url: initial?.url ?? '',
         icon: initial?.icon ?? '',
         seoTitle: initial?.seoTitle ?? '',
+        section: initial?.section ?? '',
         order: initial?.order ?? 0,
         parent: initial?.parent ?? null,
         enabled: initial?.enabled ?? true,
@@ -1223,6 +1229,25 @@ function MenuNodeForm({ mode, initial, availableParents, availableGroups, onSubm
         requiresAdmin: initial?.requiresAdmin ?? false
     });
     const [saving, setSaving] = useState(false);
+
+    /**
+     * Sections the node's siblings already use, offered as suggestions in the
+     * Landing page section field. Siblings group only when they spell a
+     * section exactly the same way, so picking an existing one avoids a
+     * typo that would split one group into two.
+     */
+    const siblingSections = useMemo(() => {
+        const parent = data.parent ?? null;
+        const names = new Set<string>();
+        for (const candidate of availableParents) {
+            const heading = candidate.section?.trim();
+            if (heading && (candidate.parent ?? null) === parent) {
+                names.add(heading);
+            }
+        }
+
+        return [...names].sort((a, b) => a.localeCompare(b));
+    }, [availableParents, data.parent]);
 
     /**
      * Normalize the fields and hand them to the caller.
@@ -1250,6 +1275,17 @@ function MenuNodeForm({ mode, initial, availableParents, availableGroups, onSubm
                 // accepts an empty search title, and sending it is how an
                 // admin clears one, including a title the code set.
                 seoTitle: (data.seoTitle ?? '').trim(),
+                // Sent only when the admin changed it. Always sending the
+                // current value would turn an unrelated edit to a
+                // code-registered node into a permanent section override,
+                // including an empty one, which would then outrank a section
+                // the registering code supplies later. Clearing a section
+                // still sends `''`, which is how a section the code set is
+                // cleared.
+                section:
+                    (data.section ?? '').trim() === (initial?.section ?? '').trim()
+                        ? undefined
+                        : (data.section ?? '').trim(),
                 // Sent as an explicit boolean so a PATCH can move a hidden
                 // node back into the menu; an omitted key means "unchanged".
                 hidden: Boolean(data.hidden),
@@ -1366,6 +1402,27 @@ function MenuNodeForm({ mode, initial, availableParents, availableGroups, onSubm
                     ))}
                 </Select>
             </Field>
+
+            <Field
+                label="Landing page section"
+                htmlFor="mn-section"
+                hint="Groups this item's card under a heading on its parent's landing page. Siblings with the same text share a heading. Leave empty for no section."
+            >
+                <Input
+                    id="mn-section"
+                    list="mn-section-options"
+                    value={data.section ?? ''}
+                    onChange={(e) => setData({ ...data, section: e.target.value })}
+                    maxLength={MENU_SECTION_MAX_LENGTH}
+                    placeholder="e.g., Safety checks"
+                    disabled={saving}
+                />
+            </Field>
+            <datalist id="mn-section-options">
+                {siblingSections.map((name) => (
+                    <option key={name} value={name} />
+                ))}
+            </datalist>
 
             <fieldset className={styles.fieldset} disabled={saving}>
                 <legend className={styles.legend}>Required groups</legend>

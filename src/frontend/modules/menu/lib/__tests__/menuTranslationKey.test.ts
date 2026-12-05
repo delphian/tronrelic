@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { menuTranslationKey } from '../menuTranslationKey';
+import { menuTranslationKey, menuSectionTranslationKey } from '../menuTranslationKey';
 
 /** The key format `POST /api/localization/observations` accepts. */
 const BACKEND_KEY_PATTERN = /^[A-Za-z0-9_.:-]{1,200}$/;
@@ -93,5 +93,52 @@ describe('menuTranslationKey', () => {
     it('keeps labels apart when different unaccepted characters would flatten alike', () => {
         expect(menuTranslationKey('main', { label: '工具' }))
             .not.toBe(menuTranslationKey('main', { label: '表格' }));
+    });
+});
+
+describe('menuSectionTranslationKey', () => {
+    const tools = { url: '/tools', label: 'Tools' };
+
+    it('starts from the container label key and names the heading readably', () => {
+        const key = menuSectionTranslationKey('main', tools, 'Safety checks');
+        expect(key.startsWith('menu.main.url::tools.section.safety-checks.')).toBe(true);
+        expect(key).toMatch(BACKEND_KEY_PATTERN);
+    });
+
+    it('gives the same heading the same key once trimmed', () => {
+        expect(menuSectionTranslationKey('main', tools, '  Safety checks '))
+            .toBe(menuSectionTranslationKey('main', tools, 'Safety checks'));
+    });
+
+    it('keeps headings apart when they differ only in case or punctuation', () => {
+        expect(menuSectionTranslationKey('main', tools, 'Safety checks'))
+            .not.toBe(menuSectionTranslationKey('main', tools, 'Safety Checks'));
+        expect(menuSectionTranslationKey('main', tools, 'Wallet utilities'))
+            .not.toBe(menuSectionTranslationKey('main', tools, 'Wallet-utilities'));
+    });
+
+    it('keeps one heading apart on two landing pages', () => {
+        expect(menuSectionTranslationKey('main', tools, 'Safety checks'))
+            .not.toBe(menuSectionTranslationKey('main', { url: '/articles', label: 'Articles' }, 'Safety checks'));
+    });
+
+    it('produces accepted keys for non-Latin headings, long headings, and long container URLs', () => {
+        const keys = [
+            menuSectionTranslationKey('main', tools, '趣味'),
+            menuSectionTranslationKey('main', tools, 'x'.repeat(60)),
+            menuSectionTranslationKey('main', { url: `/${'y'.repeat(400)}`, label: 'Long' }, 'Safety checks')
+        ];
+        for (const key of keys) {
+            expect(key).toMatch(BACKEND_KEY_PATTERN);
+        }
+        expect(keys[0]).toMatch(/^menu\.main\.url::tools\.section\.[0-9a-f]{8}$/);
+        expect(keys[2]).toContain('.section.safety-checks.');
+    });
+
+    it('never collides with the label, description, or search title keys of the container', () => {
+        const sectionKey = menuSectionTranslationKey('main', tools, 'description');
+        expect(sectionKey).not.toBe(menuTranslationKey('main', tools, 'description'));
+        expect(sectionKey).not.toBe(menuTranslationKey('main', tools, 'seoTitle'));
+        expect(sectionKey).not.toBe(menuTranslationKey('main', tools));
     });
 });
