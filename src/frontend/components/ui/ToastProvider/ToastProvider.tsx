@@ -448,6 +448,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
  * the only event that resumes countdowns, so a pointer crossing the gaps between
  * cards in the opened deck keeps them paused.
  *
+ * The container is a `<div>` rather than an `<aside>`. An `<aside>` already
+ * carries the `complementary` landmark role, and the ARIA in HTML specification
+ * does not allow `role="status"` on it, so Lighthouse reports the accessibility
+ * tree as malformed. A `<div>` accepts any role, which lets the live region
+ * announce new toasts without that conflict.
+ *
  * @returns The portal holding the current toasts, or null before mount
  */
 export function ToastViewport() {
@@ -477,7 +483,7 @@ export function ToastViewport() {
 
     return mounted
         ? createPortal(
-            <aside
+            <div
                 className={styles.viewport}
                 role="status"
                 aria-live="polite"
@@ -492,7 +498,7 @@ export function ToastViewport() {
                         onHover={() => hoverToast(toast.id)}
                     />
                 ))}
-            </aside>,
+            </div>,
             document.body
         )
         : null;
