@@ -20,10 +20,15 @@
  * A translation can be marked custom: kept for its own readers, for cultural
  * or search reasons, rather than in step with the English. A custom version is
  * never flagged stale, and carries a tick on its language badge instead.
+ *
+ * "Translate all" does what an admin otherwise repeats per language: switch
+ * Published on, press Suggest, and save. After a confirmation it runs every
+ * enabled language that is missing or stale, one at a time, with a toast as
+ * each one is saved.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, Archive, ArrowLeft, Check, Edit, Eye, Inbox, Plus, RotateCcw, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertCircle, Archive, ArrowLeft, Check, Edit, Eye, Inbox, Languages, Plus, RotateCcw, Save, Sparkles, Square, Trash2, X } from 'lucide-react';
 import type {
     IContentTranslation,
     IContentTranslationProposal,
@@ -39,12 +44,16 @@ import { Stack } from '../../../../components/layout';
 import { Badge } from '../../../../components/ui/Badge';
 import { Button } from '../../../../components/ui/Button';
 import { Card } from '../../../../components/ui/Card';
+import { ConfirmDialog } from '../../../../components/ui/ConfirmDialog';
 import { Field } from '../../../../components/ui/Field';
 import { Input } from '../../../../components/ui/Input';
 import { Switch } from '../../../../components/ui/Switch';
 import { Textarea } from '../../../../components/ui/Textarea';
+import { useModal } from '../../../../components/ui/ModalProvider';
 import { useToast } from '../../../../components/ui/ToastProvider';
 import { listLanguages, SuggestionSummary } from '../../../localization';
+import { useTranslateAll } from '../../hooks/useTranslateAll';
+import { selectTranslateAllLanguages } from '../../lib/selectTranslateAllLanguages';
 import {
     deleteTranslation,
     getTranslationOverview,
@@ -144,11 +153,31 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
     const [showPreview, setShowPreview] = useState(false);
     const [preview, setPreview] = useState('');
     const { push } = useToast();
+    const { open, close } = useModal();
     // The language open in the editor now, read when a suggestion returns. A
     // request can take minutes, and its text must not land in another
     // language's editor if the administrator moved on meanwhile.
     const draftLanguageRef = useRef<string | null>(null);
     draftLanguageRef.current = draft?.language.code ?? null;
+    // The open "Translate all" confirmation, if any. The modal provider sits
+    // above the page and is not closed by navigation, so the editor closes the
+    // dialog itself when it unmounts.
+    const translateAllModalRef = useRef<string | null>(null);
+
+    useEffect(
+        /**
+         * Close a "Translate all" confirmation still open when the editor
+         * unmounts, so it is not left on screen for a page that has gone.
+         *
+         * @returns Cleanup that closes the open confirmation.
+         */
+        () => () => {
+            if (translateAllModalRef.current) {
+                close(translateAllModalRef.current);
+            }
+        },
+        [close]
+    );
 
     const markdownField = source?.fields.find((field) => field.kind === 'markdown') ?? null;
 
@@ -175,6 +204,10 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
             setLoading(false);
         }
     }, [typeId, contentId]);
+
+    const translateAll = useTranslateAll(typeId, contentId, load);
+    const translateAllTargets = selectTranslateAllLanguages(languages, translations);
+    const translatingAll = translateAll.progress !== null;
 
     useEffect(
         /**
@@ -352,6 +385,46 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
         } catch (err) {
             setError(err instanceof Error ? err.message : `Failed to ${action} translation`);
         }
+    };
+
+    /**
+     * Ask the administrator to confirm "Translate all", then start it. The
+     * dialog names every language the run will publish and says what it costs
+     * and replaces, because nothing it saves goes through review.
+     */
+    const confirmTranslateAll = () => {
+        const targets = translateAllTargets;
+        const replacedProposals = proposals.filter((proposal) => targets.some((language) => language.code === proposal.language)).length;
+        const count = targets.length === 1 ? '1 language' : `${targets.length} languages`;
+        const modalId = open({
+            title: 'Translate and publish all',
+            content: (
+                <ConfirmDialog
+                    label={title}
+                    confirmLabel="Translate and publish"
+                    message={(
+                        <>
+                            Translate <strong>{title}</strong> into {count} ({targets.map((language) => language.name).join(', ')})
+                            and publish each translation as soon as it is saved, without review. Each language is one
+                            paid AI request, and they run one at a time.
+                            {replacedProposals > 0 && ` Saving closes ${replacedProposals === 1 ? '1 proposal' : `${replacedProposals} proposals`} waiting in the curation queue.`}
+                            {' '}Up-to-date, custom, and deleted translations, and languages that are not enabled, are
+                            skipped. Leaving this page stops the run after the language in progress.
+                        </>
+                    )}
+                    onConfirm={() => {
+                        translateAllModalRef.current = null;
+                        close(modalId);
+                        void translateAll.start(targets);
+                    }}
+                    onCancel={() => {
+                        translateAllModalRef.current = null;
+                        close(modalId);
+                    }}
+                />
+            )
+        });
+        translateAllModalRef.current = modalId;
     };
 
     /**
@@ -593,14 +666,45 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
     return (
         <div className={styles.container}>
             <Card padding="md">
-                <div className={styles.header}>
-                    <h2 className={styles.title}>Translations: {title}</h2>
-                    <div className={styles.actions}>
-                        <Button variant="secondary" icon={<ArrowLeft size={18} />} onClick={onClose}>
-                            Back
-                        </Button>
+                <Stack gap="sm">
+                    <div className={styles.header}>
+                        <h2 className={styles.title}>Translations: {title}</h2>
+                        <div className={styles.actions}>
+                            {translatingAll && (
+                                <Button
+                                    variant="secondary"
+                                    icon={<Square size={18} />}
+                                    onClick={translateAll.stop}
+                                    disabled={translateAll.stopping}
+                                >
+                                    {translateAll.stopping ? 'Stopping…' : 'Stop'}
+                                </Button>
+                            )}
+                            <Button
+                                variant="primary"
+                                icon={<Languages size={18} />}
+                                onClick={confirmTranslateAll}
+                                loading={translatingAll}
+                                disabled={loading || translateAllTargets.length === 0}
+                                title={translateAllTargets.length === 0 && !loading
+                                    ? 'Every enabled language is up to date, custom, or deleted.'
+                                    : undefined}
+                            >
+                                Translate all ({translateAllTargets.length})
+                            </Button>
+                            <Button variant="secondary" icon={<ArrowLeft size={18} />} onClick={onClose}>
+                                Back
+                            </Button>
+                        </div>
                     </div>
-                </div>
+                    {translateAll.progress && (
+                        <p className={styles.row_meta} role="status">
+                            Translating {translateAll.progress.language.name} ({translateAll.progress.position} of {translateAll.progress.total}).
+                            Each language can take a few minutes.
+                            {translateAll.stopping && ' The run stops once this language is saved.'}
+                        </p>
+                    )}
+                </Stack>
             </Card>
 
             {errorCard}
@@ -673,6 +777,7 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
                                                 size="sm"
                                                 icon={<Plus size={16} />}
                                                 onClick={() => openEditor(language, null)}
+                                                disabled={translatingAll}
                                             >
                                                 Translate
                                             </Button>
@@ -684,6 +789,7 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
                                                     size="sm"
                                                     icon={<Edit size={16} />}
                                                     onClick={() => openEditor(language, translation)}
+                                                    disabled={translatingAll}
                                                 >
                                                     Edit
                                                 </Button>
@@ -692,6 +798,7 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
                                                     size="sm"
                                                     icon={<Trash2 size={16} />}
                                                     onClick={() => void changeDeletion(language.code, 'delete')}
+                                                    disabled={translatingAll}
                                                 >
                                                     Delete
                                                 </Button>
@@ -703,6 +810,7 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
                                                 size="sm"
                                                 icon={<RotateCcw size={16} />}
                                                 onClick={() => void changeDeletion(language.code, 'restore')}
+                                                disabled={translatingAll}
                                             >
                                                 Restore
                                             </Button>

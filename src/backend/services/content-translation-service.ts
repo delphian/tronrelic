@@ -72,7 +72,7 @@ import { ContentTranslationStore } from './content-translation-store.js';
 import type { ContentTranslationSettingsService } from './content-translation-settings.js';
 import type { ContentTranslationSuggestionService } from './content-translation-suggestion.js';
 import { CONTENT_TRANSLATION_CURATION_TYPE_ID } from './content-translation-curation.js';
-import { ContentTranslationInputError } from './content-translation-errors.js';
+import { ContentTranslationInputError, ContentTranslationProviderError } from './content-translation-errors.js';
 import { findTranslationMismatches } from './findTranslationMismatches.js';
 
 /** Core collection holding the state of every translation. */
@@ -494,6 +494,10 @@ export class ContentTranslationService implements IContentTranslationService {
      * @param language - Target language code.
      * @param actor - Who asked, for the log.
      * @returns The suggested values, the model's notes, and the cost.
+     * @throws ContentTranslationProviderError when the suggestion adds a TRON
+     *   address or a link to another site that the English does not contain.
+     *   "Translate all" publishes a suggestion with nobody reading it, so the
+     *   model's text faces the same refusals as a proposed translation.
      */
     async suggestTranslation(
         typeId: string,
@@ -510,12 +514,20 @@ export class ContentTranslationService implements IContentTranslationService {
         const [record] = live ? await entry.translation.readTranslations([{ id, language }]) : [];
         const existing = record?.values ?? null;
         const stale = live !== null && isStale(live, this.hashValues(fields, english));
-
-        return this.deps.suggestions.suggest(
+        const suggestion = await this.deps.suggestions.suggest(
             { typeId, id, language },
             { fields, english, previous: stale ? existing : null, existing },
             actor.id
         );
+        // An added TRON address or link to another site is the tampering a
+        // reader who does not know the language would miss, and "Translate
+        // all" publishes each suggestion with no reader at all.
+        const anchors = findTranslationMismatches(fields, english, suggestion.values, language);
+        if (anchors.refusals.length > 0) {
+            throw new ContentTranslationProviderError(`${anchors.refusals.join(' ')} Translate this language by hand instead.`);
+        }
+
+        return suggestion;
     }
 
     // -------------------------------------------------------------- proposals

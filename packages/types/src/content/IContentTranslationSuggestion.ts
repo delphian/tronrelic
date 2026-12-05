@@ -1,10 +1,12 @@
 /**
  * @file IContentTranslationSuggestion.ts
  *
- * What a translation Suggest request returns. The suggestion is never saved:
- * the editor places the values in its fields and the administrator reviews
- * them before saving, so the result also carries what the model said about
- * its work and what the run cost.
+ * What a translation Suggest request returns. The request itself saves
+ * nothing. The editor's Suggest button places the values in its fields for the
+ * administrator to review before saving, and "Translate all" saves them
+ * published straight away. Either way the result also carries what the model
+ * said about its work and what the run cost. A suggestion that adds a TRON
+ * address or a link to another site is refused rather than returned.
  */
 
 import type { TranslationValues } from './TranslationValues.js';
