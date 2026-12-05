@@ -15,13 +15,17 @@
  *   the toasts arrive in list order.
  * - The run lives in the browser. Stopping, or leaving the editor, ends it
  *   after the language in progress has been saved.
+ * - Eligibility is checked again before each language, because the list was
+ *   chosen at confirmation and a long run outlives that reading. A language
+ *   translated, marked custom, or deleted meanwhile is skipped.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ILanguage } from '@/types';
 import { useToast } from '../../../components/ui/ToastProvider';
-import { SuggestionSummary } from '../../localization';
-import { saveTranslation, suggestTranslation } from '../api/client';
+import { listLanguages, SuggestionSummary } from '../../localization';
+import { getTranslationOverview, saveTranslation, suggestTranslation } from '../api/client';
+import { selectTranslateAllLanguages } from '../lib/selectTranslateAllLanguages';
 
 /** Where a running "Translate all" has got to, for the editor to show. */
 export interface ITranslateAllProgress {
@@ -101,14 +105,44 @@ export function useTranslateAll(typeId: string, contentId: string, onSaved: () =
         setStopping(false);
         let saved = 0;
         let failed = 0;
+        let skipped = 0;
         for (let index = 0; index < targets.length && !stopRef.current; index++) {
             const language = targets[index];
             setProgress({ language, position: index + 1, total: targets.length });
             try {
+                // `targets` was chosen when the administrator confirmed, and a
+                // run of several languages lasts long enough for someone else
+                // to translate, mark custom, or delete a language still queued.
+                // Ask again against the stored state with the rule the button
+                // uses, so the run neither pays for a request it no longer
+                // needs nor replaces text saved since it started.
+                const [languageList, overview] = await Promise.all([
+                    listLanguages(),
+                    getTranslationOverview(typeId, contentId)
+                ]);
+                const eligible = selectTranslateAllLanguages(languageList, overview.translations).some(
+                    /**
+                     * Match the queued language against the fresh selection.
+                     *
+                     * @param candidate - A language the rule still picks.
+                     * @returns True when it is the language about to run.
+                     */
+                    (candidate) => candidate.code === language.code
+                );
+                if (!eligible) {
+                    skipped += 1;
+                    push({
+                        tone: 'warning',
+                        title: `Skipped ${language.name}`,
+                        description: 'Its translation was saved, marked custom, or deleted since the run started, so the run left it alone.'
+                    });
+                    continue;
+                }
                 const result = await suggestTranslation(typeId, contentId, language.code);
-                // `custom` is left out, so the route keeps whatever the
-                // translation carries now. A curator who marks it custom while
-                // the run is working keeps that setting.
+                // The check above cannot cover the suggestion itself, which
+                // takes minutes. `custom` is left out so that a curator who
+                // marks the translation custom inside that window keeps the
+                // setting, even though this save still replaces the text.
                 await saveTranslation(typeId, contentId, language.code, {
                     values: result.values,
                     published: true
@@ -139,11 +173,11 @@ export function useTranslateAll(typeId: string, contentId: string, onSaved: () =
                 });
             }
         }
-        const notStarted = targets.length - saved - failed;
+        const notStarted = targets.length - saved - failed - skipped;
         push({
             tone: failed > 0 ? 'warning' : 'success',
             title: notStarted > 0 ? 'Translate all stopped' : 'Translate all finished',
-            description: `${saved} published, ${failed} failed${notStarted > 0 ? `, ${notStarted} not started` : ''}.`
+            description: `${saved} published, ${failed} failed${skipped > 0 ? `, ${skipped} skipped` : ''}${notStarted > 0 ? `, ${notStarted} not started` : ''}.`
         });
         setProgress(null);
         setStopping(false);
