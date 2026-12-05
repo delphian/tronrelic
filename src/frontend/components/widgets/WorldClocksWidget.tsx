@@ -22,11 +22,9 @@
  * WebSocket subscription: the browser clock, not server events, drives the
  * update.
  *
- * Flags come from `country-flag-icons` as inline SVG components, chosen
- * over Unicode emoji flags because Windows does not render the emoji
- * regional-indicator glyphs (it shows the bare country code instead). The
- * flag lookup is isolated in {@link resolveFlag} so swapping the source —
- * e.g. to a curated subset to shrink the bundle — is a one-function change.
+ * Flags are drawn by the shared `CountryFlag` component, which renders
+ * nothing for an unknown code, so a mistyped country degrades the cell to
+ * time only.
  *
  * @module frontend/components/widgets/WorldClocksWidget
  */
@@ -34,25 +32,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { ComponentType, CSSProperties, SVGProps } from 'react';
-import * as FlagComponents from 'country-flag-icons/react/3x2';
+import type { CSSProperties } from 'react';
 import type { IWidgetComponentProps } from '@/types';
+import { CountryFlag } from '../ui/CountryFlag';
 import styles from './WorldClocksWidget.module.scss';
-
-/**
- * Shape of a country-flag SVG component from `country-flag-icons`. The
- * components spread arbitrary SVG props (className, aria-*) onto the root
- * `<svg>`, so the standard SVG prop type describes them.
- */
-type FlagComponent = ComponentType<SVGProps<SVGSVGElement>>;
-
-/**
- * Runtime map of ISO 3166-1 alpha-2 code → flag component. The package
- * exports one named component per code; re-typing the namespace as a
- * record lets the widget look a flag up by the operator's runtime code
- * (unknown at build time, so it cannot be a static import).
- */
-const flagRegistry = FlagComponents as unknown as Record<string, FlagComponent | undefined>;
 
 /**
  * One configured clock. Redeclared locally because the frontend cannot
@@ -84,18 +67,6 @@ interface IWorldClocksData {
     justify?: 'flex-start' | 'center' | 'flex-end' | 'space-between';
     /** Token gap size between clocks (`sm`/`md`/`lg` → `--gap-*`). */
     gap?: 'sm' | 'md' | 'lg';
-}
-
-/**
- * Resolve the flag component for a country code, or null when the code
- * is unknown so the cell degrades to time-only instead of throwing. The
- * single point of coupling to the flag library — change the source here.
- *
- * @param countryCode - ISO 3166-1 alpha-2 code; case-insensitive.
- */
-function resolveFlag(countryCode: string): FlagComponent | null {
-    const flag = flagRegistry[countryCode.toUpperCase()] ?? null;
-    return flag;
 }
 
 /**
@@ -153,13 +124,12 @@ function ClockCell({
         () => buildFormatter(zone.timeZone, hour12),
         [zone.timeZone, hour12]
     );
-    const Flag = resolveFlag(zone.countryCode);
     const label = zone.tooltip || zone.timeZone;
     const time = now && formatter ? formatter.format(now) : '—';
 
     return (
         <li className={styles.clock} title={label} aria-label={label}>
-            {Flag ? <Flag className={styles.flag} aria-hidden /> : null}
+            <CountryFlag code={zone.countryCode} className={styles.flag} />
             <span className={styles.time}>{time}</span>
         </li>
     );

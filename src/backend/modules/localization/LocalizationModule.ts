@@ -35,6 +35,7 @@ import { LocalizationPublicController } from './api/localization-public.controll
 import { LocalizationAdminController } from './api/localization-admin.controller.js';
 import { createLocalizationAdminRouter, createLocalizationPublicRouter } from './api/localization.routes.js';
 import { registerLocalizationAiTools } from './ai-tools.js';
+import { supportedCountryFlags } from '../../lib/supportedCountryFlags.generated.js';
 
 /** Name the read-side service is published under in the service registry. */
 export const LOCALIZATION_SERVICE_NAME = 'localization';
@@ -160,6 +161,7 @@ export class LocalizationModule implements IModule<ILocalizationModuleDependenci
             database: deps.database,
             logger: this.logger,
             listKnownPaths: deps.listKnownPaths,
+            supportedFlags: supportedCountryFlags,
             onChange: () => this.service.invalidate()
         });
 

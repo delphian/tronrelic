@@ -1,15 +1,15 @@
 'use client';
 
 /**
- * @fileoverview Dialog that renames one language.
+ * @fileoverview Dialog that edits one language's names and flag.
  *
- * A language's native name is the text visitors read in the public language
- * switcher, and its English name is what the admin pages show. Both are typed
- * once when the language is added, and either can turn out wrong or read
- * badly, so the Languages tab opens this dialog from each row to correct them
- * without deleting the language and losing its translations.
+ * A language's native name and flag are what visitors see in the public
+ * language switcher, and its English name is what the admin pages show. All
+ * three are set when the language is added, and any of them can turn out wrong
+ * or read badly, so the Languages tab opens this dialog from each row to
+ * correct them without deleting the language and losing its translations.
  *
- * @module modules/localization/components/admin/LanguageNamesDialog
+ * @module modules/localization/components/admin/LanguageDetailsDialog
  */
 
 import { useCallback, useState, type FormEvent } from 'react';
@@ -20,11 +20,13 @@ import { Button } from '../../../../components/ui/Button';
 import { Field } from '../../../../components/ui/Field';
 import { Input } from '../../../../components/ui/Input';
 import { updateLanguage } from '../../api/client';
+import { describeFlagError } from '../../lib/describeFlagError';
+import { LanguageFlagField } from './LanguageFlagField';
 import styles from './LocalizationAdmin.module.scss';
 
-/** Props for {@link LanguageNamesDialog}. */
-export interface ILanguageNamesDialogProps {
-    /** The language being renamed, carrying the saved names to start from. */
+/** Props for {@link LanguageDetailsDialog}. */
+export interface ILanguageDetailsDialogProps {
+    /** The language being edited, carrying the saved values to start from. */
     language: ILanguageSummary;
     /** Closes the dialog without saving. */
     onCancel: () => void;
@@ -53,29 +55,38 @@ function describeNameError(value: string): string | undefined {
 }
 
 /**
- * Edit and save a language's English and native names.
+ * Edit and save a language's English name, native name, and flag.
  *
- * Both fields start from the saved names, and Save stays disabled until one of
- * them differs and both are valid. Only the names that changed are sent, so a
- * save never rewrites a field the administrator did not touch.
+ * Every field starts from the saved value, and Save stays disabled until one
+ * of them differs and all are valid. Only the fields that changed are sent, so
+ * a save never rewrites a field the administrator did not touch. The flag is
+ * only required to be valid when it changed: a deployment whose tree-shake
+ * list drops a flag a language already uses would otherwise block every
+ * name-only edit, even though that save omits the flag and the backend
+ * accepts it. The field still shows the problem, so the administrator can see
+ * that the switcher has no flag for this language.
  *
  * @param props - The language and the callbacks the tab supplies.
  * @returns The dialog body.
  */
-export function LanguageNamesDialog({ language, onCancel, onSaved, onError }: ILanguageNamesDialogProps) {
+export function LanguageDetailsDialog({ language, onCancel, onSaved, onError }: ILanguageDetailsDialogProps) {
     const [name, setName] = useState(language.name);
     const [nativeName, setNativeName] = useState(language.nativeName);
+    const [flag, setFlag] = useState(language.flag);
     const [saving, setSaving] = useState(false);
     const nameId = `localization-language-name-${language.code}`;
     const nativeNameId = `localization-language-native-name-${language.code}`;
+    const flagId = `localization-language-flag-${language.code}`;
     const nameError = describeNameError(name);
     const nativeNameError = describeNameError(nativeName);
+    const flagError = describeFlagError(flag);
     const nameChanged = name.trim() !== language.name;
     const nativeNameChanged = nativeName.trim() !== language.nativeName;
-    const canSave = (nameChanged || nativeNameChanged) && !nameError && !nativeNameError;
+    const flagChanged = flag.trim().toUpperCase() !== language.flag;
+    const canSave = (nameChanged || nativeNameChanged || flagChanged) && !nameError && !nativeNameError && !(flagChanged && flagError);
 
     /**
-     * Save the changed names, then hand control back to the tab. Errors are
+     * Save the changed fields, then hand control back to the tab. Errors are
      * passed up rather than shown here, so the tab reports them in the same
      * toast style as its other actions.
      *
@@ -90,7 +101,8 @@ export function LanguageNamesDialog({ language, onCancel, onSaved, onError }: IL
         try {
             await updateLanguage(language.code, {
                 ...(nameChanged ? { name: name.trim() } : {}),
-                ...(nativeNameChanged ? { nativeName: nativeName.trim() } : {})
+                ...(nativeNameChanged ? { nativeName: nativeName.trim() } : {}),
+                ...(flagChanged ? { flag: flag.trim() } : {})
             });
             onSaved();
         } catch (error) {
@@ -98,7 +110,7 @@ export function LanguageNamesDialog({ language, onCancel, onSaved, onError }: IL
         } finally {
             setSaving(false);
         }
-    }, [canSave, language.code, name, nameChanged, nativeName, nativeNameChanged, onError, onSaved]);
+    }, [canSave, flag, flagChanged, language.code, name, nameChanged, nativeName, nativeNameChanged, onError, onSaved]);
 
     return (
         <form onSubmit={event => void handleSubmit(event)}>
@@ -133,12 +145,13 @@ export function LanguageNamesDialog({ language, onCancel, onSaved, onError }: IL
                         onChange={event => setName(event.target.value)}
                     />
                 </Field>
+                <LanguageFlagField id={flagId} value={flag} onChange={setFlag} />
                 <div className={styles.dialog_actions}>
                     <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
                         Cancel
                     </Button>
                     <Button type="submit" variant="primary" size="sm" loading={saving} disabled={!canSave}>
-                        Save names
+                        Save
                     </Button>
                 </div>
             </Stack>

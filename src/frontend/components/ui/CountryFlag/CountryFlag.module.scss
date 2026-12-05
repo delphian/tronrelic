@@ -1,0 +1,14 @@
+/**
+ * Country flag: one em tall by default so it lines up with the text beside
+ * it. A caller that wants it taller or shorter sets `--country-flag-height`
+ * on its own class rather than overriding `height`, because the two
+ * stylesheets load in no fixed order and a plain override could lose.
+ */
+
+.flag {
+    display: block;
+    flex-shrink: 0;
+    height: var(--country-flag-height, 1em);
+    width: auto;
+    border-radius: var(--radius-xs);
+}

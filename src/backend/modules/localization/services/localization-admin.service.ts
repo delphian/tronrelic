@@ -26,7 +26,7 @@ import type {
     LanguageDirection,
     TranslationStatus
 } from '@/types';
-import { DEFAULT_LANGUAGE, LANGUAGE_CODE_PATTERN, MAX_LANGUAGE_NAME_LENGTH, MAX_LANGUAGE_PROMPT_LENGTH, PLUGIN_ID_PATTERN, isValidRoutePattern, matchRoutePattern } from '@/types';
+import { DEFAULT_LANGUAGE, LANGUAGE_CODE_PATTERN, MAX_LANGUAGE_NAME_LENGTH, MAX_LANGUAGE_PROMPT_LENGTH, PLUGIN_ID_PATTERN, describeUnsupportedFlag, isValidRoutePattern, matchRoutePattern } from '@/types';
 import type { ILanguageDocument, ILocalizedRouteDocument, ITranslationDocument, ITranslationKeyDocument } from '../database/index.js';
 import { KEYS_COLLECTION, LANGUAGES_COLLECTION, ROUTES_COLLECTION, TRANSLATIONS_COLLECTION } from '../database/index.js';
 import { LocalizationConflictError, LocalizationNotFoundError, LocalizationValidationError } from './localization-errors.js';
@@ -56,6 +56,8 @@ export interface ILanguageInput {
     nativeName: string;
     /** Script direction; defaults to `ltr`. */
     direction?: LanguageDirection;
+    /** Country code of the switcher flag; defaults to none. */
+    flag?: string;
     /** Translation guidance for this language; defaults to none. */
     translationPrompt?: string;
 }
@@ -68,6 +70,8 @@ export interface ILanguagePatch {
     nativeName?: string;
     /** New script direction. */
     direction?: LanguageDirection;
+    /** New switcher flag country code; an empty string removes the flag. */
+    flag?: string;
     /** New translation guidance; an empty string removes it. */
     translationPrompt?: string;
     /** Switch the language on or off for visitors. */
@@ -142,6 +146,14 @@ export interface ILocalizationAdminServiceDependencies {
      * claims every path that starts with `/<code>/`.
      */
     listKnownPaths: () => Promise<string[]>;
+    /**
+     * Every flag code this build can draw, in upper case with hyphens, such
+     * as `GB-WLS`. A deployment's tree-shake list can limit the frontend to a
+     * few flags, and a language saved with any other code would show no flag
+     * in the switcher, so the service refuses it. The module passes the
+     * generated set; tests pass their own so they do not depend on the list.
+     */
+    supportedFlags: ReadonlySet<string>;
     /** Called after every change visitors could see, to clear the read-side snapshot. */
     onChange: () => void;
 }
@@ -153,6 +165,7 @@ export class LocalizationAdminService {
     private readonly database: IDatabaseService;
     private readonly logger: ISystemLogService;
     private readonly listKnownPaths: () => Promise<string[]>;
+    private readonly supportedFlags: ReadonlySet<string>;
     private readonly onChange: () => void;
 
     /**
@@ -162,6 +175,7 @@ export class LocalizationAdminService {
         this.database = deps.database;
         this.logger = deps.logger;
         this.listKnownPaths = deps.listKnownPaths;
+        this.supportedFlags = deps.supportedFlags;
         this.onChange = deps.onChange;
     }
 
@@ -213,7 +227,7 @@ export class LocalizationAdminService {
      * Add a language. It starts disabled, so adding one never changes what
      * visitors see.
      *
-     * @param input - Code, names, direction, and optional translation guidance.
+     * @param input - Code, names, direction, and optional flag and translation guidance.
      * @param actor - Who made the change, for the log.
      * @returns The stored language.
      * @throws LocalizationValidationError for a bad code or name, LocalizationConflictError for a duplicate.
@@ -242,6 +256,7 @@ export class LocalizationAdminService {
             name: this.requireName(input.name, 'name'),
             nativeName: this.requireName(input.nativeName, 'native name'),
             direction: this.requireDirection(input.direction ?? 'ltr'),
+            flag: this.requireFlag(input.flag ?? ''),
             translationPrompt: this.requireTranslationPrompt(input.translationPrompt ?? ''),
             enabled: false,
             createdAt: now,
@@ -259,7 +274,7 @@ export class LocalizationAdminService {
     }
 
     /**
-     * Change a language's names, direction, translation guidance, or enabled state.
+     * Change a language's names, direction, flag, translation guidance, or enabled state.
      *
      * Enabling is refused when existing pages already start with `/<code>/`,
      * because once enabled the code would claim those addresses for the new
@@ -285,6 +300,9 @@ export class LocalizationAdminService {
         }
         if (patch.direction !== undefined) {
             set.direction = this.requireDirection(patch.direction);
+        }
+        if (patch.flag !== undefined) {
+            set.flag = this.requireFlag(patch.flag);
         }
         if (patch.translationPrompt !== undefined) {
             set.translationPrompt = this.requireTranslationPrompt(patch.translationPrompt);
@@ -814,6 +832,28 @@ export class LocalizationAdminService {
             throw new LocalizationValidationError(`Invalid translation prompt: must be at most ${MAX_LANGUAGE_PROMPT_LENGTH} characters`);
         }
         return trimmed;
+    }
+
+    /**
+     * Validate the country code of a language's switcher flag.
+     *
+     * The code is checked against the flags this build includes, the same set
+     * the frontend draws from, so an administrator who types a code with no
+     * flag learns it here instead of finding the flag missing from the
+     * switcher. Empty is allowed, because a language works without a flag.
+     *
+     * @param value - Candidate code from the request, in any letter case.
+     * @returns The code in upper case, or an empty string for no flag.
+     */
+    private requireFlag(value: unknown): string {
+        if (typeof value !== 'string') {
+            throw new LocalizationValidationError('Invalid flag: expected text');
+        }
+        const code = value.trim().toUpperCase();
+        if (code !== '' && !this.supportedFlags.has(code)) {
+            throw new LocalizationValidationError(describeUnsupportedFlag(code, this.supportedFlags));
+        }
+        return code;
     }
 
     /**

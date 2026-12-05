@@ -54,3 +54,4 @@ export { findPublishedLanguages } from './findPublishedLanguages.js';
 export { resolveLocalizedPath } from './resolveLocalizedPath.js';
 export { interpolateTranslation } from './interpolateTranslation.js';
 export { formatNumber } from './formatNumber.js';
+export { describeUnsupportedFlag } from './describeUnsupportedFlag.js';

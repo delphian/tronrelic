@@ -42,12 +42,8 @@
 }
 
 .flag {
-    /* Track the adjacent time text so the flag scales with the row. */
-    height: 1.1em;
-    width: auto;
-    flex-shrink: 0;
-    display: block;
-    border-radius: var(--radius-xs);
+    /* A touch taller than the time text so the flag reads at a glance. */
+    --country-flag-height: 1.1em;
 }
 
 .time {

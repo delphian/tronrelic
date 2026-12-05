@@ -43,9 +43,15 @@ export async function fetchLocalizationConfig(): Promise<ILocalizationPublicConf
         });
         if (response.ok) {
             const body = await response.json() as Partial<ILocalizationPublicConfig>;
+            // A language entry that arrives without `flag` is read as no flag.
+            // The field is filled in here, where the response is already
+            // treated as untrusted JSON, rather than in the flag lookup: the
+            // root layout renders the switcher, so one unreadable entry would
+            // fail the whole page instead of one flag.
+            const languages = Array.isArray(body.languages) ? body.languages : [];
             config = {
                 defaultLanguage: DEFAULT_LANGUAGE,
-                languages: Array.isArray(body.languages) ? body.languages : [],
+                languages: languages.map(language => ({ ...language, flag: language.flag ?? '' })),
                 routes: Array.isArray(body.routes) ? body.routes : []
             };
         } else {

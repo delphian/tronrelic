@@ -4,8 +4,9 @@
  * @fileoverview Languages tab of `/system/localization`.
  *
  * Lists the configured languages with how far each one's translation has got,
- * lets an administrator add one, switch it on or off for visitors, rename it,
- * change its script direction, edit the translation prompt the AI Suggest
+ * lets an administrator add one, switch it on or off for visitors, rename it
+ * or change its switcher flag, change its script direction, edit the
+ * translation prompt the AI Suggest
  * buttons send for it, or remove it. Adding a language changes nothing a visitor
  * sees, and enabling one only allows routes to be published in it, so this tab
  * is safe to use before any translation work is done.
@@ -38,14 +39,19 @@ import { Table, Thead, Tbody, Tr, Th, Td } from '../../../../components/ui/Table
 import { ConfirmDialog } from '../../../../components/ui/ConfirmDialog';
 import { useToast } from '../../../../components/ui/ToastProvider';
 import { useModal } from '../../../../components/ui/ModalProvider';
+import { CountryFlag } from '../../../../components/ui/CountryFlag';
 import { createLanguage, deleteLanguage, listLanguages, updateLanguage } from '../../api/client';
 import { InlineAddForm } from './InlineAddForm';
-import { LanguageNamesDialog } from './LanguageNamesDialog';
+import { LanguageDetailsDialog } from './LanguageDetailsDialog';
+import { LanguageFlagField } from './LanguageFlagField';
 import { LanguagePromptDialog } from './LanguagePromptDialog';
 import styles from './LocalizationAdmin.module.scss';
 
 /** Empty values for the add-language form. */
-const EMPTY_FORM = { code: '', name: '', nativeName: '', direction: 'ltr' as LanguageDirection };
+const EMPTY_FORM = { code: '', name: '', nativeName: '', direction: 'ltr' as LanguageDirection, flag: '' };
+
+/** Element id of the add form's flag input, which its label points at. */
+const ADD_FLAG_ID = 'localization-add-language-flag';
 
 /** Element id of the add form, referenced by the header button's `aria-controls`. */
 const ADD_FORM_ID = 'localization-add-language';
@@ -242,31 +248,31 @@ export function LanguagesTab() {
     }, [load, notify]);
 
     /**
-     * Open the editor for a language's English and native names. The dialog
-     * saves on its own; this closes it, confirms the save, and reloads the
-     * table so the row shows the new names.
+     * Open the editor for a language's English name, native name, and flag.
+     * The dialog saves on its own; this closes it, confirms the save, and
+     * reloads the table so the row shows the new values.
      *
-     * @param language - The row to rename.
+     * @param language - The row to edit.
      */
-    const handleEditNames = useCallback((language: ILanguageSummary) => {
+    const handleEditDetails = useCallback((language: ILanguageSummary) => {
         const modalId = open({
-            title: `Rename ${language.name}`,
+            title: `Edit ${language.name}`,
             size: 'sm',
             content: (
-                <LanguageNamesDialog
+                <LanguageDetailsDialog
                     language={language}
                     onCancel={() => close(modalId)}
                     onSaved={() => {
                         close(modalId);
                         notify(
                             'success',
-                            `Renamed ${language.name}`,
+                            `Saved ${language.name}`,
                             undefined,
-                            language.enabled ? 'The language switcher shows the new name within a minute.' : undefined
+                            language.enabled ? 'The language switcher shows the change within a minute.' : undefined
                         );
                         void load();
                     }}
-                    onError={error => notify('danger', `Could not rename ${language.name}`, error)}
+                    onError={error => notify('danger', `Could not save ${language.name}`, error)}
                 />
             )
         });
@@ -396,6 +402,12 @@ export function LanguagesTab() {
                             <option value="rtl">Right to left</option>
                         </Select>
                     </Field>
+                    <LanguageFlagField
+                        id={ADD_FLAG_ID}
+                        value={form.flag}
+                        onChange={flag => setForm({ ...form, flag })}
+                        className={styles.form_field_narrow}
+                    />
                 </InlineAddForm>
             )}
 
@@ -433,6 +445,7 @@ export function LanguagesTab() {
                                 <Tr key={language.code}>
                                     <Td>
                                         <div className={styles.cell_inline}>
+                                            <CountryFlag code={language.flag} className={styles.cell_flag} />
                                             <span className={styles.cell_primary} lang={language.code}>{language.nativeName}</span>
                                             <span className={styles.cell_meta}>{language.name}</span>
                                             <span className={`${styles.cell_meta} ${styles.mono}`}>{language.code}</span>
@@ -471,9 +484,9 @@ export function LanguagesTab() {
                                             <IconButton
                                                 size="sm"
                                                 variant="ghost"
-                                                onClick={() => handleEditNames(language)}
-                                                aria-label={`Rename ${language.name}`}
-                                                title="Rename"
+                                                onClick={() => handleEditDetails(language)}
+                                                aria-label={`Edit the names and flag of ${language.name}`}
+                                                title="Edit names and flag"
                                             >
                                                 <Pencil size={14} />
                                             </IconButton>

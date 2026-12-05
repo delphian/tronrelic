@@ -249,7 +249,8 @@ export class LocalizationService implements ILocalizationService {
                 code: language.code,
                 name: language.name,
                 nativeName: language.nativeName,
-                direction: language.direction
+                direction: language.direction,
+                flag: language.flag ?? ''
             })),
             routes: mergeRoutes([...routes, ...contentRoutes])
                 .map(route => ({

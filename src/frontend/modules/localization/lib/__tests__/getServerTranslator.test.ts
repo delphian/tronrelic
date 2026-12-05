@@ -35,8 +35,8 @@ const ZH_CATALOG: Record<string, Record<string, string>> = { core: { 'about.titl
 const CONFIG: ILocalizationPublicConfig = {
     defaultLanguage: 'en',
     languages: [
-        { code: 'zh', name: 'Chinese', nativeName: '简体中文', direction: 'ltr' },
-        { code: 'ar', name: 'Arabic', nativeName: 'العربية', direction: 'rtl' }
+        { code: 'zh', name: 'Chinese', nativeName: '简体中文', direction: 'ltr', flag: 'CN' },
+        { code: 'ar', name: 'Arabic', nativeName: 'العربية', direction: 'rtl', flag: '' }
     ],
     routes: [{ pattern: '/about', languages: ['zh', 'ar'] }]
 };

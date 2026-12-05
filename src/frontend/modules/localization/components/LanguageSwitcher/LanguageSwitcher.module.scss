@@ -1,7 +1,15 @@
 /**
- * Language switcher: a compact inline row of language links, sized to sit in
- * a header zone beside the sign-in button.
+ * Language switcher: a compact inline row of language links, each a flag and
+ * a label, sized to sit in a header zone beside the sign-in button.
+ *
+ * The `_compact` classes are added only when the caller asks for flags on
+ * phones. They take effect under the `body` container query that the mobile
+ * tab bar zone and the placement Screens setting also use, so the switcher
+ * shrinks at the same width the tab bar appears rather than at a width of its
+ * own.
  */
+
+@use '../../../../app/breakpoints' as *;
 
 .switcher {
     display: inline-flex;
@@ -25,7 +33,9 @@
 }
 
 .link {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-xs);
     padding: var(--padding-2xs) var(--padding-xs);
     border-radius: var(--radius-sm);
     font-size: var(--font-size-body-sm);
@@ -42,4 +52,37 @@
     color: var(--color-text);
     font-weight: var(--font-weight-semibold);
     background: var(--color-primary-alpha-15);
+}
+
+/* The short code a flagless language shows on phones; hidden on wider screens. */
+.code_compact {
+    display: none;
+}
+
+@container body (max-width: #{$breakpoint-mobile}) {
+    /* The flags already say what the row is for. */
+    .icon_compact {
+        display: none;
+    }
+
+    /* A flag alone is smaller than a finger, so the link keeps the minimum target. */
+    .link_compact {
+        justify-content: center;
+        min-width: var(--target-size-min);
+        min-height: var(--target-size-min);
+    }
+
+    /* Hidden from sight but still read out, so the link keeps its name. */
+    .label_compact {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+
+    .code_compact {
+        display: inline;
+    }
 }
