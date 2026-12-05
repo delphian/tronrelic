@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ObjectId } from 'mongodb';
+import { countries } from 'country-flag-icons';
 import type { ISystemLogService } from '@/types';
 import { MAX_LANGUAGE_PROMPT_LENGTH } from '@/types';
 import { createMockDatabaseService } from '../../../tests/vitest/mocks/database-service.js';
@@ -90,6 +91,16 @@ describe('LocalizationService', () => {
         expect(config.languages.map(language => language.code)).toEqual(['zh']);
         // /about is published only in a disabled language, so it is not live at all.
         expect(config.routes).toEqual([{ pattern: '/markets', languages: ['zh'] }]);
+    });
+
+    it('carries each language flag in the snapshot, reading a language stored without one as no flag', async () => {
+        seedLanguage(db, 'zh', true);
+        seedLanguage(db, 'es', true);
+        db.getCollectionData(LANGUAGES_COLLECTION).find(language => language.code === 'es').flag = 'MX';
+
+        const config = await service.getPublicConfig();
+
+        expect(config.languages.map(language => [language.code, language.flag])).toEqual([['es', 'MX'], ['zh', '']]);
     });
 
     it('serves an empty snapshot when nothing is configured, so the site stays English', async () => {
@@ -217,6 +228,8 @@ describe('LocalizationAdminService', () => {
             database: db,
             logger: createLogger(),
             listKnownPaths: async () => knownPaths,
+            // The whole library, so these tests do not depend on a deployment's tree-shake list.
+            supportedFlags: new Set(countries),
             onChange
         });
     });
@@ -242,6 +255,47 @@ describe('LocalizationAdminService', () => {
 
         const cleared = await admin.updateLanguage('vi', { translationPrompt: '' }, 'admin');
         expect(cleared.translationPrompt).toBe('');
+    });
+
+    it('stores a flag in upper case, reads a missing one as empty, and lets an empty patch remove it', async () => {
+        const created = await admin.createLanguage({ code: 'pt', name: 'Portuguese', nativeName: 'Português', flag: ' br ' }, 'admin');
+        expect(created.flag).toBe('BR');
+
+        seedLanguage(db, 'zh', false);
+        const [, chinese] = await admin.listLanguages();
+        expect(chinese.flag).toBe('');
+
+        const welsh = await admin.updateLanguage('zh', { flag: 'gb-wls' }, 'admin');
+        expect(welsh.flag).toBe('GB-WLS');
+
+        const cleared = await admin.updateLanguage('pt', { flag: '' }, 'admin');
+        expect(cleared.flag).toBe('');
+    });
+
+    it('refuses a flag code with no flag or that is not text', async () => {
+        seedLanguage(db, 'zh', false);
+        await expect(admin.updateLanguage('zh', { flag: 'XX' }, 'admin'))
+            .rejects.toBeInstanceOf(LocalizationValidationError);
+        await expect(admin.updateLanguage('zh', { flag: 42 as unknown as string }, 'admin'))
+            .rejects.toBeInstanceOf(LocalizationValidationError);
+        await expect(admin.createLanguage({ code: 'vi', name: 'Vietnamese', nativeName: 'Tiếng Việt', flag: 'Vietnam' }, 'admin'))
+            .rejects.toBeInstanceOf(LocalizationValidationError);
+    });
+
+    it('refuses a real country code this build has no flag for, and names the flags it does have', async () => {
+        const limited = new LocalizationAdminService({
+            database: db,
+            logger: createLogger(),
+            listKnownPaths: async () => knownPaths,
+            supportedFlags: new Set(['GB', 'MX']),
+            onChange
+        });
+        seedLanguage(db, 'zh', false);
+
+        await expect(limited.updateLanguage('zh', { flag: 'cn' }, 'admin'))
+            .rejects.toThrow('This site has no flag for "CN". Use one of: GB, MX.');
+        const mexican = await limited.createLanguage({ code: 'es', name: 'Spanish', nativeName: 'Español', flag: 'mx' }, 'admin');
+        expect(mexican.flag).toBe('MX');
     });
 
     it('refuses a translation prompt that is too long or not text', async () => {

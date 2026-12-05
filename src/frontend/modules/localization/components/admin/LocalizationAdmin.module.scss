@@ -127,6 +127,18 @@
     min-width: 0;
 }
 
+/* A flag has no text baseline, so it is centred on the line it leads. */
+.cell_flag {
+    align-self: center;
+}
+
+/* The flag and country name under the flag field, confirming the typed code. */
+.flag_preview {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-xs);
+}
+
 /* A primary line with a quiet metadata line under it. */
 .cell_primary {
     font-weight: var(--font-weight-medium);

@@ -1,0 +1,4 @@
+{
+    "$schema": "./treeshake.schema.json",
+    "include": ["BR", "CN", "ES", "GB", "MX", "RU", "VN"]
+}

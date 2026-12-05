@@ -52,6 +52,30 @@ async function generatePluginRegistries() {
     }
 }
 
+/**
+ * Runs the tree-shake registry generator.
+ *
+ * The flag component and the localization module import registries the
+ * generator writes from `configs/treeshake/`, so they must exist before either
+ * server starts. With no lists, which is the usual local case, every library
+ * is bundled whole. See `configs/treeshake/README.md`.
+ */
+async function generateTreeshakeRegistries() {
+    log('info', 'Generating tree-shake registries...');
+
+    try {
+        execSync('node scripts/generate-treeshake-registries.mjs', {
+            cwd: PROJECT_ROOT,
+            stdio: 'inherit',
+        });
+
+        log('success', 'Tree-shake registries generated');
+    } catch (error) {
+        log('error', 'Failed to generate tree-shake registries');
+        throw error;
+    }
+}
+
 const COMPOSE_FILE = 'docker-compose.npm.yml';
 const CONTAINERS = ['tronrelic-mongo', 'tronrelic-redis', 'tronrelic-clickhouse'];
 const HEALTH_CHECK_TIMEOUT_MS = 60000;
@@ -449,8 +473,9 @@ async function mainTermux() {
         process.exit(1);
     }
 
-    // Generate plugin registries before starting dev servers
+    // Generate plugin and tree-shake registries before starting dev servers
     await generatePluginRegistries();
+    await generateTreeshakeRegistries();
 
     // Start application servers
     const backendProc = startTermuxBackend(runDir);
@@ -523,6 +548,7 @@ async function mainDocker() {
     // Generated files are excluded from tsx watch via --ignore flags in
     // the dev:backend script to prevent false-positive restarts.
     await generatePluginRegistries();
+    await generateTreeshakeRegistries();
 
     console.log('');
     log('success', 'Backend:  http://localhost:4000');

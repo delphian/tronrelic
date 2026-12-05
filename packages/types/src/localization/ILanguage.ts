@@ -27,6 +27,15 @@ export interface ILanguage {
     direction: LanguageDirection;
 
     /**
+     * Country code of the flag shown beside the language in the switcher, such
+     * as `ES` or `BR`, or a subdivision code the flag set carries, such as
+     * `GB-WLS`. A language code does not name one country (`es` is spoken in
+     * Spain and Mexico), so an administrator chooses it. Empty when no flag is
+     * set; the switcher then shows the short code where it would show a flag.
+     */
+    flag: string;
+
+    /**
      * Translation guidance for this language only, such as its glossary,
      * register, and how to address the reader. Both AI Suggest features add
      * it to their shared system prompt when they translate into this

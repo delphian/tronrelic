@@ -193,7 +193,7 @@ Each descriptor carries an optional `order` (`IZoneDescriptor.order`) that sets 
 
 **The menu widget's id still reads `core:main-menu`.** The widget once rendered only `main`. The id is stored on every placement row and widget migrations are run by an operator rather than at deploy, so renaming it would make every existing menu placement stop rendering until someone ran a migration.
 
-**The language switcher's languages never travel in widget data either.** Which languages to offer depends on the page, and on a client-side navigation no widget data is fetched again, so a list in the payload would go stale. `core:language-switcher`'s fetcher returns only `{ display }` (`native` names or short `code`s). `LanguageSwitcherWidget` reads the localization snapshot the root layout seeds through `LocalizationProvider`, matches the current path against the published routes, and renders nothing when the page exists only in English. See the [Localization README](../localization/README.md).
+**The language switcher's languages never travel in widget data either.** Which languages to offer depends on the page, and on a client-side navigation no widget data is fetched again, so a list in the payload would go stale. `core:language-switcher`'s fetcher returns only `{ display, mobileDisplay }`: `display` is `native` names or short `code`s, and `mobileDisplay` is `flags` (the default, flags only on pages 768px wide or narrower) or `labels`. `LanguageSwitcherWidget` reads the localization snapshot the root layout seeds through `LocalizationProvider`, matches the current path against the published routes, and renders nothing when the page exists only in English. See the [Localization README](../localization/README.md).
 
 ### The tab bar
 

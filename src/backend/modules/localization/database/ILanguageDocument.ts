@@ -18,6 +18,12 @@ export interface ILanguageDocument {
     /** Script direction. */
     direction: LanguageDirection;
     /**
+     * Country code of the switcher flag. Optional because languages stored
+     * before the field existed do not carry it; `toLanguage` reads a missing
+     * value as no flag.
+     */
+    flag?: string;
+    /**
      * Translation guidance for this language only. Optional because languages
      * stored before the field existed do not carry it; `toLanguage` reads a
      * missing value as no guidance.

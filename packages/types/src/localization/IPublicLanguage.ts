@@ -22,4 +22,7 @@ export interface IPublicLanguage {
 
     /** Script direction for the `dir` attribute of `<html>`. */
     direction: LanguageDirection;
+
+    /** Country code of the switcher flag, such as `ES`; empty when none is set. */
+    flag: string;
 }

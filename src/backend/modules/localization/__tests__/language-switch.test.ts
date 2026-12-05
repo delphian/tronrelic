@@ -14,8 +14,8 @@ import { SWITCH_DAILY_COLLECTION } from '../database/index.js';
 const CONFIG: ILocalizationPublicConfig = {
     defaultLanguage: 'en',
     languages: [
-        { code: 'es', name: 'Spanish', nativeName: 'Español', direction: 'ltr' },
-        { code: 'zh', name: 'Chinese', nativeName: '中文', direction: 'ltr' }
+        { code: 'es', name: 'Spanish', nativeName: 'Español', direction: 'ltr', flag: 'ES' },
+        { code: 'zh', name: 'Chinese', nativeName: '中文', direction: 'ltr', flag: 'CN' }
     ],
     routes: [{ pattern: '/blog/*', languages: ['zh'] }]
 };

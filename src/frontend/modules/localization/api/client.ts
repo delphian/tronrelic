@@ -77,24 +77,24 @@ export async function listLanguages(): Promise<ILanguageSummary[]> {
 /**
  * Add a language; it starts disabled.
  *
- * @param input - Code, names, and direction.
+ * @param input - Code, names, direction, and the switcher flag's country code (empty for none).
  * @returns The stored language.
  */
-export async function createLanguage(input: { code: string; name: string; nativeName: string; direction: LanguageDirection }): Promise<ILanguage> {
+export async function createLanguage(input: { code: string; name: string; nativeName: string; direction: LanguageDirection; flag: string }): Promise<ILanguage> {
     const body = await send<{ language: ILanguage }>('POST', '/languages', 'add language', input);
     return body.language;
 }
 
 /**
- * Change a language's names, direction, translation prompt, or enabled state.
+ * Change a language's names, direction, flag, translation prompt, or enabled state.
  *
  * @param code - Language to change.
- * @param patch - Fields to change; an empty `translationPrompt` removes the language's guidance.
+ * @param patch - Fields to change; an empty `flag` removes the flag and an empty `translationPrompt` removes the language's guidance.
  * @returns The updated language.
  */
 export async function updateLanguage(
     code: string,
-    patch: Partial<{ name: string; nativeName: string; direction: LanguageDirection; translationPrompt: string; enabled: boolean }>
+    patch: Partial<{ name: string; nativeName: string; direction: LanguageDirection; flag: string; translationPrompt: string; enabled: boolean }>
 ): Promise<ILanguage> {
     const body = await send<{ language: ILanguage }>('PATCH', `/languages/${encodeURIComponent(code)}`, 'update language', patch);
     return body.language;

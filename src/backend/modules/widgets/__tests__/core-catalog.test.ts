@@ -422,11 +422,15 @@ describe('Core widget-type catalog (site-logo, menu)', () => {
         }
     });
 
-    it('carries only the language switcher label style, never the language list', async () => {
+    it('carries only the language switcher label styles, never the language list', async () => {
         // The languages depend on the page and change on client-side
         // navigation, so the component works them out itself.
-        await expect(resolveCoreWidget(LANGUAGE_SWITCHER_TYPE_ID)).resolves.toEqual({ display: 'native' });
-        await expect(resolveCoreWidget(LANGUAGE_SWITCHER_TYPE_ID, { display: 'code' })).resolves.toEqual({ display: 'code' });
+        await expect(resolveCoreWidget(LANGUAGE_SWITCHER_TYPE_ID))
+            .resolves.toEqual({ display: 'native', mobileDisplay: 'flags' });
+        await expect(resolveCoreWidget(LANGUAGE_SWITCHER_TYPE_ID, { display: 'code', mobileDisplay: 'labels' }))
+            .resolves.toEqual({ display: 'code', mobileDisplay: 'labels' });
+        await expect(resolveCoreWidget(LANGUAGE_SWITCHER_TYPE_ID, { mobileDisplay: 'icons' }))
+            .resolves.toEqual({ display: 'native', mobileDisplay: 'flags' });
     });
 
     it('carries only the tab bar namespaces and settings, with defaults when none are set', async () => {

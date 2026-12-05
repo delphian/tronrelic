@@ -24,8 +24,8 @@ import { isInternalServiceRequest } from '../api/isInternalServiceRequest.js';
 const CONFIG: ILocalizationPublicConfig = {
     defaultLanguage: 'en',
     languages: [
-        { code: 'ru', name: 'Russian', nativeName: 'Русский', direction: 'ltr' },
-        { code: 'zh', name: 'Chinese', nativeName: '中文', direction: 'ltr' }
+        { code: 'ru', name: 'Russian', nativeName: 'Русский', direction: 'ltr', flag: 'RU' },
+        { code: 'zh', name: 'Chinese', nativeName: '中文', direction: 'ltr', flag: 'CN' }
     ],
     routes: [
         { pattern: '/', languages: ['zh'] },

@@ -11,7 +11,7 @@ Serves the site in languages other than English. Administrators add languages, p
 | Admin UI | `/system/localization` — Languages, Routes, Translations, Switches, Settings, Database, Logs tabs |
 | Public API | `/api/localization` |
 | Admin API | `/api/admin/system/localization` (`requireAdmin`, grouped rate limiter) |
-| Types | `@/types` → `packages/types/src/localization/` (contracts plus the shared helpers `matchRoutePattern`, `isValidRoutePattern`, `resolveLocalizedPath`, `findPublishedLanguages`, `localizePath`, `localizeHref`, `isOnSitePath`, `canNavigateInPage`, `interpolateTranslation`, `formatNumber`, `DEFAULT_LANGUAGE`) |
+| Types | `@/types` → `packages/types/src/localization/` (contracts plus the shared helpers `matchRoutePattern`, `isValidRoutePattern`, `resolveLocalizedPath`, `findPublishedLanguages`, `localizePath`, `localizeHref`, `isOnSitePath`, `canNavigateInPage`, `interpolateTranslation`, `formatNumber`, `describeUnsupportedFlag`, `DEFAULT_LANGUAGE`) |
 | Frontend hooks | `useTranslation`, `useLocalization`, `useLocalizedHref`, `useNumberFormat` |
 | Storage | `module_localization_languages`, `module_localization_routes`, `module_localization_keys`, `module_localization_translations`, `module_localization_settings`, `module_localization_switch_daily` |
 | AI provider | Read per request from the core `'ai-providers'` registry (`IAiProviderRegistry`); the module works without one, and only the Suggest buttons need it |
@@ -36,11 +36,11 @@ A language change is a change of the `[lang]` segment, so Next.js re-renders the
 
 ## Rollout Workflow
 
-1. **Languages tab** — add the language. It starts disabled; nothing changes for visitors. Open the row's prompt button and write the language's own translation guidance, such as its glossary and how to address the reader; see [AI Translation Suggestions](#ai-translation-suggestions). The row's pencil button renames the language later: the native name is what the public switcher shows, and the English name is what the admin pages show. Both are limited to `MAX_LANGUAGE_NAME_LENGTH` (80) characters, and a rename reaches the switcher within the 60-second cache.
+1. **Languages tab** — add the language. It starts disabled; nothing changes for visitors. Open the row's prompt button and write the language's own translation guidance, such as its glossary and how to address the reader; see [AI Translation Suggestions](#ai-translation-suggestions). The row's pencil button edits the language's names and flag later: the native name and flag are what the public switcher shows, and the English name is what the admin pages show. Both names are limited to `MAX_LANGUAGE_NAME_LENGTH` (80) characters, and a change reaches the switcher within the 60-second cache. The flag is a country code such as `MX` or `BR`, or a subdivision code such as `GB-WLS`, chosen by the administrator because a language code does not name one country. The backend refuses a code this build has no flag for, and the form previews the flag and country name as it is typed. With no tree-shake list every `country-flag-icons` flag is available; a deployment's list limits the set, and the refusal then names the codes it includes (`describeUnsupportedFlag` in `@/types`). The module receives the set as `supportedFlags` from the generated `src/backend/lib/supportedCountryFlags.generated.ts`. See [configs/treeshake/README.md](../../../../configs/treeshake/README.md). A language with no flag works as before.
 2. **Translations tab** — keys appear as the site renders them. Pick the language and translate, narrowing the list by namespace, status, published route, or text. A key whose English changed after its translation was saved shows as *stale*; when the old translation still fits, Save on that row confirms it unchanged. Each row shows the English above its editor; when two or more editors hold unsaved text, **Save all** in the panel header saves them in one request. The Suggest buttons fill editors from an AI model; see [AI Translation Suggestions](#ai-translation-suggestions).
 3. **Routes tab** — publish the route pattern in the language. The missing count shows how many keys rendered on that route still lack a translation; "Show keys" opens the Translations tab filtered to them.
 4. **Languages tab** — enable the language. Enabling is refused when existing CMS pages or menu URLs already start with `/<code>/`. The tab shows two sets of counts: **On published routes** covers the keys rendered on routes published in the language, the same keys the Routes tab counts; **All keys** covers every key the site has reported, including text seen only on pages not published in the language. A gap between the two is not an error. It is the work left before more routes can be published.
-5. Place the **Language switcher** widget (`/system/widgets`) so visitors can reach the translated pages. It renders nothing on English-only pages.
+5. Place the **Language switcher** widget (`/system/widgets`) so visitors can reach the translated pages. It renders nothing on English-only pages. Each entry shows the language's flag before its label; English, which has no language record, shows the United Kingdom flag (`GB`, fixed in `LanguageSwitcher.tsx`). The placement's **On phones** setting (`mobileDisplay`, default `flags`) shows flags only on pages 768px wide or narrower, using the same `body` container query as the mobile tab bar, so the switcher shrinks at the width the tab bar appears. The labels stay in the links as hidden text for screen readers, and a language with no flag shows its short code there instead.
 
 A translated page that falls back to English for a missing key still renders; the frontend reports it and the backend logs a warning once per language and key per process (Logs tab).
 
@@ -130,7 +130,7 @@ The core content service calls `LocalizationService.invalidate()` after a transl
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/localization/config` | `ILocalizationPublicConfig`: enabled languages and routes with their enabled languages only. `Cache-Control: public, max-age=60` |
+| GET | `/api/localization/config` | `ILocalizationPublicConfig`: enabled languages, each with its `flag`, and routes with their enabled languages only. `Cache-Control: public, max-age=60` |
 | GET | `/api/localization/catalog/:language` | `ITranslationCatalog`. Empty for `en`. Same cache header |
 | POST | `/api/localization/observations` | `{ observations: ITranslationObservation[] }` → 204. **Frontend container only**: refused (403) when any proxy header (`x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`, `forwarded`) is present or the peer is not a private address. Rate-limited 600/min |
 | POST | `/api/localization/switches` | `ILanguageSwitch` → 204 whether or not it was counted. Public, from visitors' browsers. Rate-limited 30/min per address. See [Switcher Click Tracking](#switcher-click-tracking) |
@@ -146,8 +146,8 @@ All under `/api/admin/system/localization`. Errors: 400 validation, 404 not foun
 | Method | Path | Body / query | Returns |
 |---|---|---|---|
 | GET | `/languages` | — | `{ languages: ILanguageSummary[] }` with site-wide translated/stale/missing counts and the same counts over published routes in `publishedRoutes` (`ITranslationProgress`) |
-| POST | `/languages` | `{ code, name, nativeName, direction?, translationPrompt? }` | `{ language }` 201; starts disabled; `en` refused |
-| PATCH | `/languages/:code` | `{ name?, nativeName?, direction?, translationPrompt?, enabled? }` | `{ language }`; enabling refused (409) when known paths start with `/<code>`; an empty `translationPrompt` removes the language's guidance |
+| POST | `/languages` | `{ code, name, nativeName, direction?, flag?, translationPrompt? }` | `{ language }` 201; starts disabled; `en` refused; `flag` is stored upper-cased and must be empty or a code with a flag |
+| PATCH | `/languages/:code` | `{ name?, nativeName?, direction?, flag?, translationPrompt?, enabled? }` | `{ language }`; enabling refused (409) when known paths start with `/<code>`; an empty `flag` removes the flag and an empty `translationPrompt` removes the language's guidance |
 | DELETE | `/languages/:code` | — | 204; deletes its translations, removes it from routes, drops emptied routes |
 | GET | `/routes` | — | `{ routes: ILocalizedRouteSummary[] }` with `keyCount` and `missingByLanguage` |
 | POST | `/routes` | `{ pattern, languages }` | `{ route }` 201 |
@@ -175,7 +175,7 @@ Literal segments match exactly, `:name` matches one segment, and a final `*` mat
 
 | Collection | Unique index | Fields |
 |---|---|---|
-| `module_localization_languages` | `code` | `code`, `name`, `nativeName`, `direction`, `translationPrompt` (absent on languages added before it existed, read as empty), `enabled`, `createdAt`, `updatedAt` |
+| `module_localization_languages` | `code` | `code`, `name`, `nativeName`, `direction`, `flag` and `translationPrompt` (each absent on languages added before it existed, read as empty), `enabled`, `createdAt`, `updatedAt` |
 | `module_localization_routes` | `pattern` | `_id`, `pattern`, `languages[]`, `updatedAt` |
 | `module_localization_keys` | `(namespace, key)` | `namespace`, `key`, `source`, `routes[]` (≤ 20, newest first), `origin`, `firstSeenAt`, `lastSeenAt`, `sourceChangedAt` |
 | `module_localization_translations` | `(namespace, key, language)`; plus `language` | `namespace`, `key`, `language`, `text`, `updatedAt`, `updatedBy` |

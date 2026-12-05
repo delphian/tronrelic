@@ -24,7 +24,7 @@ const SITE = 'https://tronrelic.com';
 /** Chinese live on /markets only. */
 const CONFIG: ILocalizationPublicConfig = {
     defaultLanguage: 'en',
-    languages: [{ code: 'zh', name: 'Chinese', nativeName: '中文', direction: 'ltr' }],
+    languages: [{ code: 'zh', name: 'Chinese', nativeName: '中文', direction: 'ltr', flag: 'CN' }],
     routes: [{ pattern: '/markets', languages: ['zh'] }]
 };
 

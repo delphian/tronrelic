@@ -3,7 +3,7 @@
 #
 # Stages:
 #   deps          Install root + per-plugin dependencies (needs GH Packages auth).
-#   registry      Build plugins and generate plugin registries (prerequisite for typecheck/test).
+#   registry      Build plugins and generate plugin and tree-shake registries (prerequisite for typecheck/test).
 #   test          Run typecheck + unit tests for core and plugins. Build target for CI validation.
 #   builder       Compile backend and frontend artifacts.
 #   backend       Production backend runtime image.
@@ -82,6 +82,11 @@ RUN npm run build --workspaces --if-present
 
 RUN npm run build:plugins
 RUN npm run generate:plugins
+
+# Writes the tree-shake registries from configs/treeshake/*.json, which the ops
+# repository's CI copies into the build context. With no lists, every library
+# is bundled whole. A bad list fails the build here. See configs/treeshake/README.md.
+RUN npm run generate:treeshake
 
 # ============================================
 # Stage 3: Test (CI validation target)
@@ -165,6 +170,7 @@ RUN npm run build --workspaces --if-present
 
 RUN npm run build:plugins
 RUN npm run generate:plugins
+RUN npm run generate:treeshake
 
 EXPOSE 3000
 ENV NODE_ENV=development

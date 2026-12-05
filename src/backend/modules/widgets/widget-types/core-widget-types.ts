@@ -367,7 +367,7 @@ export const WORLD_CLOCKS_CONFIG_SCHEMA: JSONSchema7 = {
                     countryCode: {
                         type: 'string',
                         title: 'Country code',
-                        description: 'ISO 3166-1 alpha-2 code selecting the flag, e.g. GB.',
+                        description: 'ISO 3166-1 alpha-2 code selecting the flag, e.g. GB. A code missing from this site\'s flag list shows no flag.',
                         minLength: 2,
                         maxLength: 2
                     },
@@ -1280,6 +1280,12 @@ export const LANGUAGE_SWITCHER_TYPE_ID = 'core:language-switcher';
 export interface ILanguageSwitcherWidgetData {
     /** Show each language by its own name (`简体中文`) or by its code (`ZH`). */
     display: 'native' | 'code';
+    /**
+     * On pages 768px wide or narrower, show only each language's flag
+     * (`flags`) or keep the label beside it (`labels`). A header row has no
+     * room for six names on a phone, which is why `flags` is the default.
+     */
+    mobileDisplay: 'flags' | 'labels';
 }
 
 /**
@@ -1296,6 +1302,14 @@ export const LANGUAGE_SWITCHER_CONFIG_SCHEMA: JSONSchema7 = {
             title: 'Label',
             description:
                 "'native' shows each language in its own script, such as 简体中文; 'code' shows a short code such as ZH, for a tight header row."
+        },
+        mobileDisplay: {
+            type: 'string',
+            enum: ['flags', 'labels'],
+            default: 'flags',
+            title: 'On phones',
+            description:
+                "On pages 768px wide or narrower, 'flags' shows only each language's flag and 'labels' keeps the label beside it. A language with no flag set on /system/localization shows its short code instead."
         }
     }
 };
@@ -1306,7 +1320,7 @@ export const LANGUAGE_SWITCHER_CONFIG_SCHEMA: JSONSchema7 = {
  * @param _route - Unused; the component reads the current path itself.
  * @param _params - Unused.
  * @param placement - Placement context carrying the operator config.
- * @returns The label style, defaulting to native names.
+ * @returns The label style, defaulting to native names, and the phone style, defaulting to flags.
  */
 async function fetchLanguageSwitcherData(
     _route: string,
@@ -1314,8 +1328,9 @@ async function fetchLanguageSwitcherData(
     placement?: IWidgetPlacementContext
 ): Promise<ILanguageSwitcherWidgetData> {
     const display = placement?.instanceConfig?.display === 'code' ? 'code' : 'native';
+    const mobileDisplay = placement?.instanceConfig?.mobileDisplay === 'labels' ? 'labels' : 'flags';
 
-    return { display };
+    return { display, mobileDisplay };
 }
 
 /**

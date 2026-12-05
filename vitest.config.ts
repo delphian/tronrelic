@@ -16,7 +16,8 @@ export default defineConfig({
         environment: 'node',
         include: [
             'src/**/__tests__/**/*.test.ts',
-            'src/**/tests/**/*.test.ts'
+            'src/**/tests/**/*.test.ts',
+            'scripts/**/__tests__/**/*.test.mjs'
         ],
         exclude: [
             'node_modules',

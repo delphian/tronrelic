@@ -1,0 +1,30 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "TronRelic tree-shake list",
+    "description": "Names to bundle from one library, read by scripts/generate-treeshake-registries.mjs. The file name is the library's npm package name, such as country-flag-icons.json. See configs/treeshake/README.md.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["include"],
+    "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "Path to this schema, for editor checking. The generator ignores it."
+        },
+        "include": {
+            "description": "\"*\" to bundle every export of the library, or the exact names to bundle. Names are case-sensitive.",
+            "oneOf": [
+                {
+                    "const": "*"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "uniqueItems": true
+                }
+            ]
+        }
+    }
+}

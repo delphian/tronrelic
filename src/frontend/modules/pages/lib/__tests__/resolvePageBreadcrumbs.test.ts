@@ -29,7 +29,7 @@ const SITE_URL = 'https://tronrelic.com';
 /** Chinese is live, with the home page and `/tools` published in it but not `/articles`. */
 const CONFIG: ILocalizationPublicConfig = {
     defaultLanguage: 'en',
-    languages: [{ code: 'zh', name: 'Chinese', nativeName: '中文', direction: 'ltr' }],
+    languages: [{ code: 'zh', name: 'Chinese', nativeName: '中文', direction: 'ltr', flag: 'CN' }],
     routes: [
         { pattern: '/', languages: ['zh'] },
         { pattern: '/tools', languages: ['zh'] },
