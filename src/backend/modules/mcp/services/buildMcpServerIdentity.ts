@@ -24,14 +24,31 @@ const MAX_DESCRIPTION_LENGTH = 100;
 const DESCRIPTION = 'TRON energy rental prices and market activity from TronRelic. Free account unlocks more tools.';
 
 /**
- * The anonymous tools {@link DESCRIPTION} was written for.
+ * Questions the anonymous tools in {@link DESCRIBED_ANONYMOUS_TOOLS} answer,
+ * published as `representativeQueries` in the ARD manifest. Registries build
+ * their search index from them. The ARD specification asks for two to five.
+ * Each one must be answerable without an account, because a person who finds
+ * the server through one of them connects anonymously first.
+ */
+const REPRESENTATIVE_QUERIES: readonly string[] = [
+    'Which TRON energy rental market is cheapest for 10 USDT transfers?',
+    'How much does it cost to rent TRON energy for a USDT transfer right now?',
+    'How has a TRON energy market\'s advertised price changed over the past week?',
+    'Which TRON energy rental markets were busiest in the last 24 hours?',
+    'Which energy rental market pays TRX holders the most for their energy?'
+];
+
+/**
+ * The anonymous tools {@link DESCRIPTION} and {@link REPRESENTATIVE_QUERIES}
+ * were written for.
  *
  * An admin changes the anonymous grants on `/system/mcp` at any time, and
- * nothing in the sentence changes with them. `/system/mcp` compares this list
- * with the tools the `anonymous` group is served now and warns when they
- * differ. When a warning appears, rewrite the sentence for the new grants,
- * update this list to match, bump {@link MCP_SERVER_VERSION}, and republish
- * the MCP Registry listing with the same sentence and version.
+ * nothing in the sentence or the queries changes with them. `/system/mcp`
+ * compares this list with the tools the `anonymous` group is served now and
+ * warns when they differ. When a warning appears, rewrite the sentence and the
+ * queries for the new grants, update this list to match, bump
+ * {@link MCP_SERVER_VERSION}, and republish the MCP Registry listing with the
+ * same sentence and version.
  */
 export const DESCRIBED_ANONYMOUS_TOOLS: readonly string[] = ['resource-markets-get-activity', 'resource-markets-get-prices'];
 
@@ -68,6 +85,7 @@ export function buildMcpServerIdentity(siteOrigin: string): IMcpServerIdentity {
         title: 'TronRelic',
         version: MCP_SERVER_VERSION,
         description: DESCRIPTION,
+        representativeQueries: REPRESENTATIVE_QUERIES,
         websiteUrl: `${origin}${DOCS_PATH}`,
         siteUrl: origin,
         icons: [{ src: `${origin}${ICON_PATH}`, mimeType: 'image/png', sizes: ['192x192'] }],

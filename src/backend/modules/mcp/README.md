@@ -9,7 +9,7 @@ TronRelic's Model Context Protocol (MCP) endpoints. Anyone connects their AI cli
 | Module id | `mcp` |
 | Module class | `src/backend/modules/mcp/McpModule.ts` |
 | Endpoints | `POST /mcp` for members and anonymous callers on one URL, and `POST /mcp/public`, an anonymous-only alias that never asks for sign-in (stateless Streamable HTTP, MCP 2026-07-28; 2025-era clients served by the SDK's legacy path). Other methods answer `405`. See [One URL and Lazy Sign-In](#one-url-and-lazy-sign-in) |
-| Discovery | `GET /.well-known/oauth-protected-resource/mcp` and `GET /.well-known/oauth-protected-resource` (RFC 9728), for `/mcp` only. The authorization server metadata at `/.well-known/oauth-authorization-server` is served by the identity module. Before connecting: the Server Card at `GET /mcp/server-card` (also answered at its earlier address, `GET /mcp/public/server-card`) and the AI Catalog at `GET /.well-known/ai-catalog.json`. See [Self-Description and Discovery](#self-description-and-discovery) |
+| Discovery | `GET /.well-known/oauth-protected-resource/mcp` and `GET /.well-known/oauth-protected-resource` (RFC 9728), for `/mcp` only. The authorization server metadata at `/.well-known/oauth-authorization-server` is served by the identity module. Before connecting: the Server Card at `GET /mcp/server-card` (also answered at its earlier address, `GET /mcp/public/server-card`) and the ARD manifest at `GET /.well-known/ard.json` (also answered at its predecessor address, `GET /.well-known/ai-catalog.json`). See [Self-Description and Discovery](#self-description-and-discovery) |
 | Public docs page | `/p/mcp`, a CMS page (pages module), linked from `llms.txt` |
 | Admin page | `/system/mcp` (menu item `MCP`, order 46): the kill switch is a status badge and a "Turn off MCP" button beside the page title while the endpoint is on, and a full-width banner above the tab row while it is off or its state cannot be read; tabs Overview (with the usage view) · Tools · Connected apps · Activity · Database · Logs. `?tab=tools&group=<id>` opens the Tools tab on one group, and the call detail, usage rows, and connected apps link to the group, the account (`/system/users?user=<id>`), and the app behind each call |
 | Admin API base | `/api/admin/mcp` (rate-limited + `requireAdmin`) |
@@ -49,8 +49,8 @@ The endpoint needs raw Express requests (the MCP SDK reads Node request and resp
 | `services/McpUsageService.ts` | Totals `mcp_calls` for the usage view |
 | `migrations/002_create_mcp_calls_table.ts` | Creates `mcp_calls` |
 | `api/protected-resource-metadata.ts` | The RFC 9728 document |
-| `api/server-card.ts` | The Server Card and the AI Catalog, with their CORS, caching, and ETag handling |
-| `services/IMcpServerIdentity.ts`, `services/buildMcpServerIdentity.ts` | How the server describes itself (reverse-DNS name, title, version, description, site, icon, terms and privacy URLs), built once from the site origin and shared by the handshake and the Server Card |
+| `api/server-card.ts` | The Server Card and the ARD manifest, with their CORS, caching, and ETag handling |
+| `services/IMcpServerIdentity.ts`, `services/buildMcpServerIdentity.ts` | How the server describes itself (reverse-DNS name, title, version, description, search queries, site, icon, terms and privacy URLs), built once from the site origin and shared by the handshake, the Server Card, and the ARD manifest |
 | `api/mcp-admin.controller.ts`, `api/mcp-admin.routes.ts` | Admin API |
 | `services/mcp-settings.store.ts` | Kill switch persistence with a 5-second in-memory cache |
 | `services/mcp-tool-exposure.service.ts` | Per-group grants, capability fingerprints, the tool list served to one caller, which group each served tool is charged to (`chargedRoute`), and why a tool was withheld (`explainWithheld`) |
@@ -281,8 +281,9 @@ Clients show a server's handshake details in their connector lists, and registri
 | `name` | Reverse-DNS of the site host plus `/mcp` (`com.tronrelic/mcp`) | Server Card. The handshake keeps the short `serverInfo.name` `tronrelic`, which clients already store |
 | `title`, `version` | `TronRelic`, `MCP_SERVER_VERSION` | Handshake and card. Bump the version when the served surface changes shape |
 | `description` | One sentence, at most 100 characters (the card's limit; startup throws past it): "TRON energy rental prices and market activity from TronRelic. Free account unlocks more tools." Names what `anonymous` is granted and that an account adds more, so change it when those grants change in kind. The official MCP Registry listing (`tronrelic-ops/configs/mcp-registry/server.json`) carries the same sentence, version, and website; change them together and republish. See [Keeping the Description True](#keeping-the-description-true) | Handshake and card |
+| `representativeQueries` | Five questions the anonymous tools answer, such as "Which TRON energy rental market is cheapest for 10 USDT transfers?" (`REPRESENTATIVE_QUERIES`). The ARD specification asks for two to five; registries build their search index from them, so an entry without them is listed but never found. Written for `DESCRIBED_ANONYMOUS_TOOLS`, like the description, and answerable without an account | ARD manifest |
 | `websiteUrl` | `<origin>/p/mcp`, the connection docs page every installation creates | Handshake and card |
-| `siteUrl` | The site origin | Anonymous instructions (naming the site) and the AI Catalog (the publisher) |
+| `siteUrl` | The site origin | Anonymous instructions (naming the site) and the ARD manifest (the publisher) |
 | `icons` | `<origin>/icon.png`, the 192-pixel PNG Next.js serves from `app/icon.png` | Handshake and card |
 | `termsUrl`, `privacyUrl` | `<origin>/terms`, `<origin>/privacy` | Public instructions |
 
@@ -292,25 +293,25 @@ The description is fixed text in code, while an admin changes the anonymous gran
 
 | Drift | Check |
 |---|---|
-| Anonymous grants change and the sentence no longer describes them | `DESCRIBED_ANONYMOUS_TOOLS` in `buildMcpServerIdentity.ts` names the anonymous tools the sentence was written for. `buildMcpServerDescriptionStatus` (in `@/types`, so the backend and the admin page apply one rule) compares it with the tools whose `anonymous` grant is served now. `/status` returns the result as `serverDescription`; the Tools tab shows a Server description card while Anonymous is selected, with the fix spelled out when they differ, and the Overview tab shows a warning. The page recomputes it after every toggle. Each change to an `anonymous` grant also writes an `info` entry under `tronrelic:mcp` saying whether the description still matches |
+| Anonymous grants change and the sentence and search queries no longer describe them | `DESCRIBED_ANONYMOUS_TOOLS` in `buildMcpServerIdentity.ts` names the anonymous tools the sentence and `REPRESENTATIVE_QUERIES` were written for. `buildMcpServerDescriptionStatus` (in `@/types`, so the backend and the admin page apply one rule) compares it with the tools whose `anonymous` grant is served now. `/status` returns the result as `serverDescription`; the Tools tab shows a Server description card while Anonymous is selected, with the fix spelled out when they differ, and the Overview tab shows a warning. The page recomputes it after every toggle. Each change to an `anonymous` grant also writes an `info` entry under `tronrelic:mcp` saying whether the description still matches |
 | The registry listing drifts from what the server reports | `tronrelic-ops/scripts/check-mcp-registry-sync.sh` compares `configs/mcp-registry/server.json` with the live Server Card and with the version the registry has published. Run it before publishing; the ops repository's `mcp-registry-sync.yml` workflow also runs it daily |
 
-When the card warns: rewrite `DESCRIPTION` for the new grants, set `DESCRIBED_ANONYMOUS_TOOLS` to match, bump `MCP_SERVER_VERSION`, deploy, then copy the sentence and version into `server.json` and republish.
+When the card warns: rewrite `DESCRIPTION` and `REPRESENTATIVE_QUERIES` for the new grants, set `DESCRIBED_ANONYMOUS_TOOLS` to match, bump `MCP_SERVER_VERSION`, deploy, then copy the sentence and version into `server.json` and republish.
 
 **Instructions differ by caller.** Every caller is asked to link the TronRelic page named by a result's `pageUrl` beside the figures quoted from it (`PAGE_LINK_LINE`); the resource-markets tools return those links, tagged `utm_medium=mcp` on this path so the traffic module counts the visits. A signed-in member also gets one line about TronRelic's tools. An anonymous caller is told that the tools working without an account only read, to quote the capture time of any price because rental prices move during the day, to wait after a limit refusal rather than retry at once, and that use is subject to the terms and privacy policy; on `/mcp` they are also told that tools marked as needing an account ask the user to sign in, which also raises their limits. All end with `UNTRUSTED_CONTENT_SYSTEM_CLAUSE`.
 
 **Server Card.** `GET /mcp/server-card`, the `<endpoint>/server-card` location SEP-2127 (final October 2026) recommends, for `/mcp`, the endpoint the card describes. The card was first published at `/mcp/public/server-card`, which stays mounted with the same handler so a stored link gets the identical card and ETag. It carries `$schema`, the identity fields above, and one `streamable-http` remote at **`/mcp`**, the one URL for anonymous callers and members, whose `supportedProtocolVersions` are `2026-07-28` followed by the SDK's `SUPPORTED_PROTOCOL_VERSIONS`. Tools are deliberately not listed; the extension leaves them to `tools/list`.
 
-**AI Catalog.** `GET /.well-known/ai-catalog.json` lists the card at `/mcp/server-card` under `urn:air:<host>:mcp:server`, so a crawler that knows only the domain can find it.
+**ARD manifest.** `GET /.well-known/ard.json`, the one path the Agentic Resource Discovery (ARD) specification (v0.91, a proposal dated August 2026) requires consumers to fetch, lists the card so a crawler that knows only the domain can find it. Its single entry carries `identifier` (`urn:air:<host>:mcp:server`), `displayName` (the identity's `title`), `type` (`application/mcp-server-card+json`), `url` (`/mcp/server-card`), `description`, and `representativeQueries`. A validator rejects the whole manifest when an entry lacks `displayName`. `GET /.well-known/ai-catalog.json`, ARD's predecessor path where the manifest was first published, serves the same document, so the two cannot list different entries. The top-level `specVersion: '1.0'` is left over from that format; ARD ignores top-level members other than `entries`.
 
-| Behaviour | Both documents |
+| Behaviour | All three documents |
 |---|---|
-| Media type | `application/mcp-server-card+json`, `application/ai-catalog+json` |
-| CORS | `Access-Control-Allow-Origin: *`, `GET`, request headers `Content-Type, If-None-Match`, exposed `ETag`. The global CORS middleware skips both paths (`skipForPublicDiscovery` in `loaders/express.ts`), because it refuses every browser origin but the site's own |
+| Media type | Card `application/mcp-server-card+json`; ARD manifest `application/json`, because the specification names no media type; predecessor path `application/ai-catalog+json`, the type it was first published under |
+| CORS | `Access-Control-Allow-Origin: *`, `GET`, request headers `Content-Type, If-None-Match`, exposed `ETag`. The global CORS middleware skips every discovery path (`skipForPublicDiscovery` in `loaders/express.ts`), because it refuses every browser origin but the site's own |
 | Caching | `Cache-Control: public, max-age=3600`, a strong `ETag` computed once, `304` for a matching `If-None-Match` |
 | Methods | `GET` and `HEAD`; `OPTIONS` answers the preflight with `204`; anything else `405` with `Allow` |
 
-The paths are `MCP_SERVER_CARD_PATH`, `MCP_LEGACY_SERVER_CARD_PATH`, and `AI_CATALOG_PATH` in the identity module's `oauth-server-config.ts`, beside the endpoint paths they derive from; the bootstrap passes their URLs in as `serverCardUrl`, `legacyServerCardUrl`, and `aiCatalogUrl`.
+The paths are `MCP_SERVER_CARD_PATH`, `MCP_LEGACY_SERVER_CARD_PATH`, `ARD_MANIFEST_PATH`, and `AI_CATALOG_PATH` in the identity module's `oauth-server-config.ts`, beside the endpoint paths they derive from; the bootstrap passes their URLs in as `serverCardUrl`, `legacyServerCardUrl`, `ardManifestUrl`, and `aiCatalogUrl`.
 
 ## Admin REST API
 
@@ -351,7 +352,7 @@ All under `/api/admin/mcp`. Changes that widen access need a signed-in admin (`r
 
 ## Deployment
 
-Nginx must route `= /mcp`, `= /mcp/public`, `= /mcp/server-card`, `= /mcp/public/server-card`, `= /.well-known/ai-catalog.json`, and `/.well-known/oauth-` to the backend (`tronrelic-ops/scripts/droplet-setup-nginx.sh` and `droplet-dev-up.sh` do, with a per-IP limit of 10 requests per second on the MCP paths and a 1 MB body cap on both endpoints). Next.js rewrites the same paths for local development. The resource URL, public URL, and issuer derive from `BETTER_AUTH_URL`, falling back to `SITE_URL`; the URL users paste into their client must equal the resource URL exactly.
+Nginx must route `= /mcp`, `= /mcp/public`, `= /mcp/server-card`, `= /mcp/public/server-card`, `= /.well-known/ard.json`, `= /.well-known/ai-catalog.json`, and `/.well-known/oauth-` to the backend (`tronrelic-ops/scripts/droplet-setup-nginx.sh` and `droplet-dev-up.sh` do, with a per-IP limit of 10 requests per second on the MCP paths and a 1 MB body cap on both endpoints). Next.js rewrites the same paths for local development. The resource URL, public URL, and issuer derive from `BETTER_AUTH_URL`, falling back to `SITE_URL`; the URL users paste into their client must equal the resource URL exactly.
 
 To open the public endpoint: run `module:mcp:002_create_mcp_calls_table` from `/system/database` so calls are counted, grant one or more `public` tools to Anonymous on the Tools tab, review its limits, and share the public URL from the Overview tab or the `/p/mcp` docs page. Nothing is served there until a tool is granted.
 

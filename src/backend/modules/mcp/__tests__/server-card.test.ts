@@ -1,16 +1,17 @@
 /**
- * @fileoverview Tests for the MCP Server Card, the AI Catalog, and the server
+ * @fileoverview Tests for the MCP Server Card, the ARD manifest, and the server
  * identity both are built from.
  *
  * They pin the parts registries and clients check: the reverse-DNS name, the
- * 100-character description limit, the card's schema URL and remote, the CORS
- * headers a browser client needs, and the ETag round trip.
+ * 100-character description limit, the card's schema URL and remote, the ARD
+ * entry's required members, the CORS headers a browser client needs, and the
+ * ETag round trip.
  */
 
 import { describe, it, expect, vi } from 'vitest';
 import type { Request, Response } from 'express';
 import { buildMcpServerIdentity } from '../services/buildMcpServerIdentity.js';
-import { buildAiCatalog, buildServerCard, createServerCardHandler } from '../api/server-card.js';
+import { buildArdManifest, buildServerCard, createAiCatalogHandler, createArdManifestHandler, createServerCardHandler } from '../api/server-card.js';
 
 const ENDPOINT_URL = 'https://tronrelic.com/mcp';
 
@@ -58,9 +59,17 @@ describe('buildMcpServerIdentity', () => {
         expect(identity.description.length).toBeLessThanOrEqual(100);
         expect(identity.name).toMatch(/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
     });
+
+    it('carries the two to five search queries the ARD specification asks for', () => {
+        const { representativeQueries } = buildMcpServerIdentity('https://tronrelic.com');
+
+        expect(representativeQueries.length).toBeGreaterThanOrEqual(2);
+        expect(representativeQueries.length).toBeLessThanOrEqual(5);
+        expect(representativeQueries.every(query => query.trim().length > 0)).toBe(true);
+    });
 });
 
-describe('Server Card and AI Catalog', () => {
+describe('Server Card and ARD manifest', () => {
     const identity = buildMcpServerIdentity('https://tronrelic.com');
 
     it('names the schema, the identity, and one streamable-http remote at the endpoint URL', () => {
@@ -73,13 +82,37 @@ describe('Server Card and AI Catalog', () => {
         expect(card.tools).toBeUndefined();
     });
 
-    it('lists the card in the catalog under a urn:air identifier', () => {
-        const catalog = buildAiCatalog(identity, `${ENDPOINT_URL}/server-card`);
+    /**
+     * An ARD validator rejected the manifest when the entry had no
+     * `displayName`, and warned that an entry without `representativeQueries`
+     * cannot be found by search.
+     */
+    it('lists the card under a urn:air identifier with the members an ARD entry requires', () => {
+        const manifest = buildArdManifest(identity, `${ENDPOINT_URL}/server-card`);
 
-        expect(catalog).toEqual({
+        expect(manifest).toEqual({
             specVersion: '1.0',
-            entries: [{ identifier: 'urn:air:tronrelic.com:mcp:server', type: 'application/mcp-server-card+json', url: `${ENDPOINT_URL}/server-card` }]
+            entries: [{
+                identifier: 'urn:air:tronrelic.com:mcp:server',
+                displayName: 'TronRelic',
+                type: 'application/mcp-server-card+json',
+                url: `${ENDPOINT_URL}/server-card`,
+                description: identity.description,
+                representativeQueries: identity.representativeQueries
+            }]
         });
+    });
+
+    it('serves one manifest at the ARD path as JSON and at the predecessor path as an AI Catalog', () => {
+        const ard = recordingResponse();
+        createArdManifestHandler(identity, `${ENDPOINT_URL}/server-card`)(request('GET'), ard.res);
+        const catalog = recordingResponse();
+        createAiCatalogHandler(identity, `${ENDPOINT_URL}/server-card`)(request('GET'), catalog.res);
+
+        expect(ard.state.type).toBe('application/json');
+        expect(catalog.state.type).toBe('application/ai-catalog+json');
+        expect(ard.state.body).toBe(catalog.state.body);
+        expect(ard.headers['Access-Control-Allow-Origin']).toBe('*');
     });
 
     it('serves the card to any origin with its media type, caching headers, and ETag', () => {

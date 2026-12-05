@@ -9,7 +9,7 @@ import { requestContext } from '../api/middleware/request-context.js';
 import { attachAuthSession } from '../api/middleware/auth-session.js';
 import { env } from '../config/env.js';
 import { corsOriginCallback } from '../config/cors.js';
-import { AI_CATALOG_PATH, MCP_ENDPOINT_PATH, MCP_LEGACY_SERVER_CARD_PATH, MCP_PUBLIC_ENDPOINT_PATH, MCP_SERVER_CARD_PATH } from '../modules/identity/services/oauth-server-config.js';
+import { AI_CATALOG_PATH, ARD_MANIFEST_PATH, MCP_ENDPOINT_PATH, MCP_LEGACY_SERVER_CARD_PATH, MCP_PUBLIC_ENDPOINT_PATH, MCP_SERVER_CARD_PATH } from '../modules/identity/services/oauth-server-config.js';
 
 export function createExpressApp(): Express {
   const app = express();
@@ -23,7 +23,7 @@ export function createExpressApp(): Express {
   app.use(requestContext);
   app.use(helmet());
 
-  // The MCP Server Card and the AI Catalog must be readable from any origin,
+  // The MCP Server Card and the ARD manifest must be readable from any origin,
   // so they send their own wildcard CORS headers and skip this check, which
   // refuses every browser origin but the site's own.
   app.use(skipForPublicDiscovery(cors({
@@ -121,6 +121,7 @@ const MCP_PATH_PATTERNS = [routePathPattern(MCP_ENDPOINT_PATH), routePathPattern
 const PUBLIC_DISCOVERY_PATTERNS = [
   routePathPattern(MCP_SERVER_CARD_PATH),
   routePathPattern(MCP_LEGACY_SERVER_CARD_PATH),
+  routePathPattern(ARD_MANIFEST_PATH),
   routePathPattern(AI_CATALOG_PATH)
 ];
 
