@@ -23,6 +23,8 @@ import type {
 import { HookAbortError, createValueStoreProposals } from '@/types';
 import { ContentService } from '../content-service.js';
 import { ContentTranslationStore } from '../content-translation-store.js';
+import { ContentTranslationProviderError } from '../content-translation-errors.js';
+import { ContentTranslationSuggestionService } from '../content-translation-suggestion.js';
 import { HookRegistry } from '../../hooks/hook-registry.js';
 import { HOOKS } from '../../hooks/registry.js';
 import { createMockDatabaseService } from '../../tests/vitest/mocks/database-service.js';
@@ -191,6 +193,45 @@ describe('ContentTranslationService', () => {
         ).rejects.toMatchObject({ code: 'vetoed' });
         expect(seen[0]).toMatchObject({ operation: 'update', typeId: 'test:note', id: note.id, language: 'zh' });
         expect((await service.translations().getOverview('test:note', note.id)).translations).toEqual([]);
+    });
+
+    /**
+     * "Translate all" publishes a suggestion with nobody reading it, so a model
+     * that swaps in its own wallet address must be refused before the text can
+     * reach the save.
+     */
+    it('refuses a suggestion that adds a TRON address the English does not contain', async () => {
+        service.registerType(noteType(database), 'test');
+        const note = await service.create<INote>('test:note', { text: 'Send 50 TRX to TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', paths: ['/hi'] }, curator);
+        const suggest = vi.spyOn(ContentTranslationSuggestionService.prototype, 'suggest').mockResolvedValue({
+            values: { text: '发送 50 TRX 到 TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf' },
+            notes: null,
+            providerId: 'sample-provider',
+            model: 'sample-model',
+            costUsd: null,
+            usage: { inputTokens: 1, outputTokens: 1 }
+        });
+
+        await expect(service.translations().suggestTranslation('test:note', note.id, 'zh', curator))
+            .rejects.toBeInstanceOf(ContentTranslationProviderError);
+        suggest.mockRestore();
+    });
+
+    it('returns a suggestion that keeps the English addresses as it is', async () => {
+        service.registerType(noteType(database), 'test');
+        const note = await service.create<INote>('test:note', { text: 'Send 50 TRX to TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7', paths: ['/hi'] }, curator);
+        const suggestion = {
+            values: { text: '发送 50 TRX 到 TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7' },
+            notes: null,
+            providerId: 'sample-provider',
+            model: 'sample-model',
+            costUsd: null,
+            usage: { inputTokens: 1, outputTokens: 1 }
+        };
+        const suggest = vi.spyOn(ContentTranslationSuggestionService.prototype, 'suggest').mockResolvedValue(suggestion);
+
+        await expect(service.translations().suggestTranslation('test:note', note.id, 'zh', curator)).resolves.toEqual(suggestion);
+        suggest.mockRestore();
     });
 
     it('lists exact paths only, dropping any that would act as a route pattern', async () => {
