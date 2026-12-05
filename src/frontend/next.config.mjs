@@ -279,7 +279,8 @@ const nextConfig = {
                 source: '/uploads/:path*',
                 destination: `${resolveInternalApiOrigin()}/uploads/:path*`,
             },
-            // The MCP endpoints, the Server Card, the AI Catalog, and the OAuth
+            // The MCP endpoints, the Server Card, the ARD manifest (and its
+            // predecessor AI Catalog path), and the OAuth
             // discovery documents live on the backend but must be reachable
             // at the site root, because MCP
             // clients derive their URLs from the public origin. Production
@@ -302,6 +303,10 @@ const nextConfig = {
             {
                 source: '/mcp/public/server-card',
                 destination: `${resolveInternalApiOrigin()}/mcp/public/server-card`,
+            },
+            {
+                source: '/.well-known/ard.json',
+                destination: `${resolveInternalApiOrigin()}/.well-known/ard.json`,
             },
             {
                 source: '/.well-known/ai-catalog.json',

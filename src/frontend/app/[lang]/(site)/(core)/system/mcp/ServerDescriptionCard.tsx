@@ -72,6 +72,7 @@ export function ServerDescriptionCard({ status }: IServerDescriptionCardProps) {
                 ) : (
                     <div className="alert" role="status">
                         The description no longer matches the tools granted to Anonymous. Rewrite <code>DESCRIPTION</code> and
+                        the search questions in <code>REPRESENTATIVE_QUERIES</code>, and
                         update <code>DESCRIBED_ANONYMOUS_TOOLS</code> in <code>src/backend/modules/mcp/services/buildMcpServerIdentity.ts</code>,
                         bump <code>MCP_SERVER_VERSION</code>, and deploy. Then put the same sentence and version in
                         <code> configs/mcp-registry/server.json</code> in the ops repository and republish the MCP Registry listing.

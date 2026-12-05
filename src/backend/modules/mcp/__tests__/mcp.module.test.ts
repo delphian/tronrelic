@@ -48,6 +48,7 @@ function createDeps(groupExists = false): IMcpModuleDependencies & {
             publicUrl: 'https://tronrelic.test/mcp/public',
             serverCardUrl: 'https://tronrelic.test/mcp/server-card',
             legacyServerCardUrl: 'https://tronrelic.test/mcp/public/server-card',
+            ardManifestUrl: 'https://tronrelic.test/.well-known/ard.json',
             aiCatalogUrl: 'https://tronrelic.test/.well-known/ai-catalog.json',
             issuer: 'https://tronrelic.test',
             siteHost: 'tronrelic.test'
@@ -91,7 +92,7 @@ describe('McpModule', () => {
         expect(insert).toHaveBeenCalledTimes(1);
     });
 
-    it('run() mounts both endpoints, the discovery paths, the Server Card, the AI Catalog, and the admin API', async () => {
+    it('run() mounts both endpoints, the discovery paths, the Server Card, the ARD manifest at both paths, and the admin API', async () => {
         const module = new McpModule();
         const deps = createDeps();
         await module.init(deps);
@@ -100,6 +101,7 @@ describe('McpModule', () => {
         expect(deps.app.all).toHaveBeenCalledWith('/mcp/public', expect.any(Function));
         expect(deps.app.all).toHaveBeenCalledWith('/mcp/server-card', expect.any(Function));
         expect(deps.app.all).toHaveBeenCalledWith('/mcp/public/server-card', expect.any(Function));
+        expect(deps.app.all).toHaveBeenCalledWith('/.well-known/ard.json', expect.any(Function));
         expect(deps.app.all).toHaveBeenCalledWith('/.well-known/ai-catalog.json', expect.any(Function));
         expect(deps.app.get).toHaveBeenCalledWith('/.well-known/oauth-protected-resource/mcp', expect.any(Function));
         expect(deps.app.get).toHaveBeenCalledWith('/.well-known/oauth-protected-resource', expect.any(Function));

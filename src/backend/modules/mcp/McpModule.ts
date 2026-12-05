@@ -63,7 +63,7 @@ import { McpEndpointController } from './api/mcp-endpoint.controller.js';
 import { McpAdminController } from './api/mcp-admin.controller.js';
 import { createMcpAdminRouter } from './api/mcp-admin.routes.js';
 import { createProtectedResourceMetadataHandler } from './api/protected-resource-metadata.js';
-import { createAiCatalogHandler, createServerCardHandler } from './api/server-card.js';
+import { createAiCatalogHandler, createArdManifestHandler, createServerCardHandler } from './api/server-card.js';
 import { buildMcpServerIdentity, DESCRIBED_ANONYMOUS_TOOLS } from './services/buildMcpServerIdentity.js';
 import type { IMcpServerIdentity } from './services/IMcpServerIdentity.js';
 
@@ -87,7 +87,10 @@ export interface IMcpEndpointConfig {
     /** The card's earlier address under `/mcp/public`, still served so stored links keep working. */
     legacyServerCardUrl: string;
 
-    /** Where the site's AI Catalog, which lists the Server Card, is served. */
+    /** Where the site's ARD manifest, which lists the Server Card, is served (`/.well-known/ard.json`). */
+    ardManifestUrl: string;
+
+    /** The manifest's predecessor address (`/.well-known/ai-catalog.json`), serving the same document. */
     aiCatalogUrl: string;
 
     /** The OAuth issuer. */
@@ -404,15 +407,17 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
         this.app.get(new URL(this.endpoint.resourceMetadataUrl).pathname, metadata);
         this.app.get('/.well-known/oauth-protected-resource', metadata);
 
-        // Pre-connection discovery: the Server Card and the AI Catalog listing
-        // it. Mounted with `all` so a wrong method gets a 405 and the browser
-        // preflight an answer, both from the handler. The card points clients
-        // at `/mcp`, the one address that serves both anonymous callers and
-        // members. One handler answers both card addresses, so the earlier
-        // address can never serve a different card.
+        // Pre-connection discovery: the Server Card and the ARD manifest
+        // listing it. Mounted with `all` so a wrong method gets a 405 and the
+        // browser preflight an answer, both from the handler. The card points
+        // clients at `/mcp`, the one address that serves both anonymous callers
+        // and members. One handler answers both card addresses, so the earlier
+        // address can never serve a different card. The manifest's predecessor
+        // address serves the same document under its older media type.
         const serverCard = createServerCardHandler(this.identity, this.endpoint.resourceUrl);
         this.app.all(new URL(this.endpoint.serverCardUrl).pathname, serverCard);
         this.app.all(new URL(this.endpoint.legacyServerCardUrl).pathname, serverCard);
+        this.app.all(new URL(this.endpoint.ardManifestUrl).pathname, createArdManifestHandler(this.identity, this.endpoint.serverCardUrl));
         this.app.all(new URL(this.endpoint.aiCatalogUrl).pathname, createAiCatalogHandler(this.identity, this.endpoint.serverCardUrl));
 
         this.app.use('/api/admin/mcp', createMcpAdminRouter(this.adminController));

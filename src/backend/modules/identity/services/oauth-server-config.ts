@@ -50,7 +50,17 @@ export interface IOAuthServerConfig {
      */
     mcpLegacyServerCardUrl: string;
 
-    /** Where the site's AI Catalog is served, listing the Server Card for domain-level discovery. */
+    /**
+     * Where the site's Agentic Resource Discovery (ARD) manifest is served,
+     * listing the Server Card for domain-level discovery. ARD consumers must
+     * fetch this path.
+     */
+    ardManifestUrl: string;
+
+    /**
+     * The predecessor of the ARD manifest's address. It serves the same
+     * document, because crawlers that learned the older address keep reading it.
+     */
     aiCatalogUrl: string;
 
     /**
@@ -84,7 +94,10 @@ export const MCP_SERVER_CARD_PATH = `${MCP_ENDPOINT_PATH}/server-card`;
 /** The Server Card's earlier path under the public endpoint, still served as an alias. */
 export const MCP_LEGACY_SERVER_CARD_PATH = `${MCP_PUBLIC_ENDPOINT_PATH}/server-card`;
 
-/** Path of the site's AI Catalog, the well-known location clients try for domain-level discovery. */
+/** Path of the site's ARD manifest, the one well-known location the ARD specification defines. */
+export const ARD_MANIFEST_PATH = '/.well-known/ard.json';
+
+/** Path of the AI Catalog, the ARD manifest's predecessor, still served with the same document. */
 export const AI_CATALOG_PATH = '/.well-known/ai-catalog.json';
 
 /** Path of the combined sign-in and consent page in the frontend. */
@@ -113,6 +126,7 @@ export function resolveOAuthServerConfig(baseUrl: string | undefined): IOAuthSer
         mcpPublicUrl: `${issuer}${MCP_PUBLIC_ENDPOINT_PATH}`,
         mcpServerCardUrl: `${issuer}${MCP_SERVER_CARD_PATH}`,
         mcpLegacyServerCardUrl: `${issuer}${MCP_LEGACY_SERVER_CARD_PATH}`,
+        ardManifestUrl: `${issuer}${ARD_MANIFEST_PATH}`,
         aiCatalogUrl: `${issuer}${AI_CATALOG_PATH}`,
         authorizePage: AUTHORIZE_PAGE_PATH,
         siteHost: origin.hostname

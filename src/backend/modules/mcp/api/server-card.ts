@@ -1,19 +1,22 @@
 /**
- * @fileoverview The MCP Server Card and the site's AI Catalog.
+ * @fileoverview The MCP Server Card and the site's ARD manifest.
  *
  * A Server Card (MCP extension SEP-2127, final October 2026) is a static JSON
  * document a client or registry reads before connecting: who runs the server,
- * where it lives, and which protocol versions it speaks. The AI Catalog at
- * `/.well-known/ai-catalog.json` lists the card, so a crawler that knows only
- * the domain can find it. Facts from the extension's `docs/discovery.md`:
+ * where it lives, and which protocol versions it speaks. The Agentic Resource
+ * Discovery (ARD) manifest lists the card, so a crawler that knows only the
+ * domain can find it.
  *
- * - Card media type `application/mcp-server-card+json`; catalog
- *   `application/ai-catalog+json`.
- * - CORS: `Access-Control-Allow-Origin: *`, methods `GET`, request headers
- *   `Content-Type, If-None-Match`, exposed header `ETag` (required).
- * - Caching: `Cache-Control: public, max-age=3600`, an `ETag`, and `304` for a
- *   matching `If-None-Match` (recommended).
- * - Tools are deliberately not listed; clients read them with `tools/list`.
+ * - Card: media type `application/mcp-server-card+json`. CORS `*` for `GET`,
+ *   request headers `Content-Type, If-None-Match`, exposed `ETag` (required);
+ *   `Cache-Control: public, max-age=3600` and `304` on a matching ETag
+ *   (recommended). Tools are not listed; clients read them with `tools/list`.
+ * - ARD v0.91 (Proposal, August 2026): manifest at `/.well-known/ard.json`, an
+ *   `entries` array. Each entry needs `identifier` (`urn:air:…`), `displayName`,
+ *   `type`, and exactly one of `url` or `data`; `representativeQueries` should
+ *   hold 2–5 questions. The spec names no media type for the manifest.
+ * - `/.well-known/ai-catalog.json` is ARD's predecessor path, served the same
+ *   document under `application/ai-catalog+json`.
  */
 
 import { createHash } from 'node:crypto';
@@ -27,7 +30,10 @@ const SERVER_CARD_SCHEMA = 'https://static.modelcontextprotocol.io/schemas/v1/se
 /** Media type of a Server Card. */
 const SERVER_CARD_MEDIA_TYPE = 'application/mcp-server-card+json';
 
-/** Media type of an AI Catalog. */
+/** Media type of the ARD manifest. The ARD specification names none, so the generic JSON type is served. */
+const ARD_MANIFEST_MEDIA_TYPE = 'application/json';
+
+/** Media type the predecessor AI Catalog path was published under, kept for crawlers that check it. */
 const AI_CATALOG_MEDIA_TYPE = 'application/ai-catalog+json';
 
 /**
@@ -91,21 +97,36 @@ export function buildServerCard(identity: IMcpServerIdentity, endpointUrl: strin
 }
 
 /**
- * Build the AI Catalog listing the Server Card.
+ * Build the ARD manifest listing the Server Card.
+ *
+ * Without `displayName` an ARD validator rejects the whole manifest, and
+ * without `representativeQueries` a registry lists the entry but its search
+ * never returns it, so both come from the server identity beside the
+ * description they paraphrase.
  *
  * The entry identifier takes the form `urn:air:{publisher}:{namespace}:{name}`.
  * The publisher is the site's host, the namespace is `mcp`, and the name is
  * `server`: the site runs one MCP server, at `/mcp`, and the card describes it.
+ * `specVersion` is not an ARD member; ARD ignores it, and it stays for readers
+ * of the predecessor AI Catalog format.
  *
- * @param identity - The server identity; its site origin gives the publisher.
- * @param serverCardUrl - Where the card is served.
- * @returns The catalog document.
+ * @param identity - The server identity; its site origin gives the publisher,
+ *   and its title, description, and queries describe the entry.
+ * @param serverCardUrl - Where the card is served; the entry points at it.
+ * @returns The manifest document, served at both discovery paths.
  */
-export function buildAiCatalog(identity: IMcpServerIdentity, serverCardUrl: string): Record<string, unknown> {
+export function buildArdManifest(identity: IMcpServerIdentity, serverCardUrl: string): Record<string, unknown> {
     const publisher = new URL(identity.siteUrl).hostname;
     return {
         specVersion: '1.0',
-        entries: [{ identifier: `urn:air:${publisher}:mcp:server`, type: SERVER_CARD_MEDIA_TYPE, url: serverCardUrl }]
+        entries: [{
+            identifier: `urn:air:${publisher}:mcp:server`,
+            displayName: identity.title,
+            type: SERVER_CARD_MEDIA_TYPE,
+            url: serverCardUrl,
+            description: identity.description,
+            representativeQueries: identity.representativeQueries
+        }]
     };
 }
 
@@ -168,12 +189,27 @@ export function createServerCardHandler(identity: IMcpServerIdentity, endpointUr
 }
 
 /**
- * Build the handler for the site's AI Catalog.
+ * Build the handler for the ARD manifest at `/.well-known/ard.json`, the one
+ * path ARD consumers are required to fetch.
  *
- * @param identity - The server identity.
+ * @param identity - The server identity the manifest entry describes.
+ * @param serverCardUrl - Where the Server Card is served.
+ * @returns The Express handler.
+ */
+export function createArdManifestHandler(identity: IMcpServerIdentity, serverCardUrl: string): (req: Request, res: Response) => void {
+    return createDiscoveryHandler(buildArdManifest(identity, serverCardUrl), ARD_MANIFEST_MEDIA_TYPE);
+}
+
+/**
+ * Build the handler for the predecessor path `/.well-known/ai-catalog.json`.
+ * It serves the same manifest as {@link createArdManifestHandler}, so the two
+ * cannot list different entries, under the media type that path was first
+ * published with.
+ *
+ * @param identity - The server identity the manifest entry describes.
  * @param serverCardUrl - Where the Server Card is served.
  * @returns The Express handler.
  */
 export function createAiCatalogHandler(identity: IMcpServerIdentity, serverCardUrl: string): (req: Request, res: Response) => void {
-    return createDiscoveryHandler(buildAiCatalog(identity, serverCardUrl), AI_CATALOG_MEDIA_TYPE);
+    return createDiscoveryHandler(buildArdManifest(identity, serverCardUrl), AI_CATALOG_MEDIA_TYPE);
 }
