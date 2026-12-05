@@ -18,7 +18,8 @@ Every plugin lives at `src/plugins/trp-<plugin-id>/`, colocating backend and fro
 - `src/manifest.ts` — metadata shared by both runtimes; sets `backend: true` and/or `frontend: true`.
 - `src/backend/backend.ts` — exports `definePlugin({ manifest, init })`.
 - `src/backend/*.ts` — observers, services, routes.
-- `src/frontend/frontend.ts` — exports `definePlugin({ manifest, component, ... })` and imports plugin CSS.
+- `src/frontend/pages.ts` — exports an `IPluginPages` constant, `{ manifest, pages, adminPages }`, typed through `import type`: every page's path, SEO fields, and server fetchers, without components. The server-side page registry imports this file and never `frontend.ts`, so it must not import a component, directly or indirectly. A plugin with no pages ships it with empty lists. See [plugins-page-registration-pages.md](./plugins-page-registration-pages.md#how-it-works).
+- `src/frontend/frontend.ts` — exports `definePlugin({ manifest, component, pages, ... })`, attaching a component to each declaration from `pages.ts`, and imports plugin CSS. Only the browser bundle's registry imports it.
 - `src/frontend/*.tsx` — React components.
 - `src/frontend/public/` (optional) — plugin-owned static assets needing stable, unfingerprinted URLs (OG images, manifest icons, favicons). Mirrored to `src/frontend/public/plugins/<plugin-id>/` by the registry generator before `next build`; served at `/plugins/<plugin-id>/<file>`. See [plugins-seo-and-ssr.md](./plugins-seo-and-ssr.md#plugin-owned-og-images). Distinct from `src/frontend/assets/`, which webpack hashes.
 - `src/shared/` (optional) — types, constants, utilities shared between backend and frontend.
@@ -46,6 +47,8 @@ Source mode couples every plugin to core's webpack and blocks per-plugin build i
 
 Every plugin's frontend entry — compiled or raw — must expose an IPlugin-shaped value (an object whose `manifest` has non-empty string `id` and `title`) under any named export. **`export default` is permitted but not required.** The generator imports every plugin under a namespace binding (`import * as foo_module from '...'`); the runtime discovers the IPlugin via `Object.values(foo_module).find(isIPluginShape)`. Plugins whose module exposes no IPlugin-shaped value are dropped with a logged error and surfaced via `failedPluginLoads` — the rest of the registry loads normally.
 
+The pages entry follows the same contract with its own shape: any named export whose value has a valid `manifest` and array-valued `pages` and `adminPages` where present, found by `isPluginPagesShape` and surfaced via `failedPluginPageLoads` when missing.
+
 The widget registry follows the same defense-in-depth pattern: each plugin's `widgets/index.ts` is imported as a namespace and merged via `safeMergeWidgets`, which refuses missing or non-object `widgetComponents` exports instead of crashing the spread at module load.
 
 This contract supersedes the prior default-import path for compiled-mode plugins, which silently produced `undefined` whenever a plugin shipped only a named export and crashed SSR for every route at the first `.menuItems` access. The `.d.ts` sidecar core generates next to each compiled artifact remains as a TS-resolution affordance; its declared shape does not constrain the plugin's public API.
@@ -60,7 +63,7 @@ Externals (`react`, `next/*`, `lucide-react`, `@delphian/tronrelic-types`, etc.)
 2. `src/global.d.ts` — ambient `*.module.scss` and `*.module.css` declarations (two-line module declaration; copy from any plugin already shipping one).
 3. `scripts/copy-frontend-assets.mjs` — mirrors `*.scss` and `*.css` from `src/frontend/` into `dist/frontend/` after tsc emits. Compiled JS references these via relative imports, so they must exist alongside the JS.
 4. `package.json` `build:frontend` script: `tsc -p tsconfig.frontend.json && node scripts/copy-frontend-assets.mjs`. Default `build` script must chain it (`tsc && npm run build:frontend`); the backend `tsconfig.json` excludes `src/frontend/**`, so `npm run build` alone will not emit the artifact `exports."./frontend".import` points at.
-5. `exports."./frontend".import` set to `./dist/frontend/frontend.js`. If the plugin ships widgets, also set `exports."./frontend/widgets"` to `./dist/frontend/widgets/index.js`.
+5. `exports."./frontend".import` set to `./dist/frontend/frontend.js`, and `exports."./frontend/pages"` set to `./dist/frontend/pages.js`. If the plugin ships widgets, also set `exports."./frontend/widgets"` to `./dist/frontend/widgets/index.js`. The generator refuses a compiled `./frontend` paired with a TypeScript pages entry, because `next.config.mjs` stops transpiling the plugin once `./frontend` is compiled.
 
 Run `npm run build` inside the plugin before `npm run generate:plugins` at the repo root so the generator finds the compiled artifact.
 
@@ -144,7 +147,15 @@ Plugin UI follows the [SSR + Live Updates pattern](../frontend/react/react.md#ss
 
 ### Build-Time Discovery
 
-`scripts/generate-frontend-plugin-registry.mjs` runs before `next dev` and `next build`, scanning `src/plugins/**/src/frontend/`. It emits **static** imports into `src/frontend/components/plugins/plugins.generated.ts` and `src/frontend/components/widgets/widgets.generated.ts`, then mirrors `src/frontend/public/` assets into `src/frontend/public/plugins/<plugin-id>/`. Lazy/dynamic imports break SSR — components must be available when the server renders HTML.
+`scripts/generate-frontend-plugin-registry.mjs` runs before `next dev` and `next build`, scanning `src/plugins/**/src/frontend/`. It emits **static** imports into three registries, then mirrors `src/frontend/public/` assets into `src/frontend/public/plugins/<plugin-id>/`. Lazy/dynamic imports break SSR — components must be available when the server renders HTML.
+
+| Registry | Imports | Read by |
+|----------|---------|---------|
+| `src/frontend/components/plugins/pluginPages.generated.ts` | each plugin's `pages.ts` | `serverPluginRegistry.ts`, on the server |
+| `src/frontend/components/plugins/plugins.generated.ts` | each plugin's `frontend.ts` | `pluginRegistry.ts`, in client components only; it imports `client-only` to fail the build otherwise |
+| `src/frontend/components/widgets/widgets.generated.ts` | each plugin's widgets, on demand | the widget zones |
+
+A plugin with no pages entry is imported from its `frontend.ts` in `pluginPages.generated.ts` instead, and the generator prints a warning naming it, because its page components then reach every visitor.
 
 ### Side-Effect Components
 
@@ -175,7 +186,7 @@ Root-level `npm run build`: each plugin's `tsc -p tsconfig.json` compiles backen
 3. Update `src/manifest.ts`: id, title, version, accurate `backend`/`frontend` booleans, description (becomes part of `/api/plugins/manifests`).
 4. Implement `src/backend/backend.ts` exporting `definePlugin({ manifest, init })` using only the injected `IPluginContext`.
 5. Build supporting modules under `src/backend/**`. Anything reacting to blockchain transactions extends the injected `BaseObserver`.
-6. For UI, create `src/frontend/frontend.ts` with `definePlugin({ manifest, component })`. Keep the component focused on side-effects; colocate shared UI under `src/frontend/`.
+6. For UI, create `src/frontend/pages.ts` exporting an `IPluginPages` constant, `{ manifest, pages }`, using empty lists if the plugin has no pages, and `src/frontend/frontend.ts` with `definePlugin({ manifest, component, pages })`, spreading each declaration from `pages.ts` and adding its component. Keep the side-effect component focused; colocate shared UI under `src/frontend/`.
 7. Strip what you don't need — most plugins do not register scheduler jobs or publish a service.
 8. Restart `npm run dev` — registries regenerate, source-mode plugins compile on-the-fly. Compiled-mode plugins need `npm run build` inside the plugin first.
 9. Verify the plugin appears in `/api/plugins/manifests`, install and enable through `/system/plugins`, check backend logs for init success, load the frontend.

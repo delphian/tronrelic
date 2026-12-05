@@ -1,3 +1,20 @@
+/**
+ * Generates the frontend's plugin registries from the plugins under src/plugins.
+ *
+ * Core cannot import plugins by name, because which plugins exist is decided
+ * per deployment by plugins.json. This script scans the directory before every
+ * build and writes three modules:
+ *
+ * - `plugins.generated.ts` imports each plugin's `frontend.ts`, with its page
+ *   components. Only the browser bundle's plugin registry imports it.
+ * - `pluginPages.generated.ts` imports each plugin's `pages.ts`, the page
+ *   declarations without components. The server-side page registry imports
+ *   it, so the server never reaches a page component.
+ * - `widgets.generated.ts` loads each plugin's widgets on demand.
+ *
+ * It also mirrors each plugin's `src/frontend/public/` into the frontend's
+ * public folder.
+ */
 import { promises as fs } from 'fs';
 import { dirname, join, relative } from 'path';
 import { fileURLToPath } from 'url';
@@ -7,6 +24,7 @@ const __dirname = dirname(__filename);
 const repoRoot = join(__dirname, '..');
 const pluginsRoot = join(repoRoot, 'src', 'plugins');
 const outputPath = join(repoRoot, 'src', 'frontend', 'components', 'plugins', 'plugins.generated.ts');
+const pagesOutputPath = join(repoRoot, 'src', 'frontend', 'components', 'plugins', 'pluginPages.generated.ts');
 const widgetsOutputPath = join(repoRoot, 'src', 'frontend', 'components', 'widgets', 'widgets.generated.ts');
 const publicAssetsOutputRoot = join(repoRoot, 'src', 'frontend', 'public', 'plugins');
 const outputDir = dirname(outputPath);
@@ -146,6 +164,68 @@ async function resolveFrontendEntry(directory, packageJson) {
 }
 
 /**
+ * Resolves the page declarations entry the server-side registry imports for
+ * a plugin.
+ *
+ * Prefers `exports."./frontend/pages"`, so a compiled plugin points at its
+ * built `dist/frontend/pages.js`, and falls back to `src/frontend/pages.ts`
+ * for a plugin core still transpiles. Returns null when the plugin ships
+ * neither; the caller then falls back to the frontend entry and warns.
+ *
+ * A compiled frontend with a raw TypeScript pages entry is refused, because
+ * `next.config.mjs` stops transpiling a plugin as soon as its `./frontend`
+ * export is compiled, and webpack would then fail on the untranspiled file
+ * with an error that does not name the cause.
+ *
+ * @param {string} directory - The plugin's root directory.
+ * @param {object} packageJson - The plugin's parsed package.json.
+ * @param {boolean} frontendIsCompiled - Whether the plugin's `./frontend`
+ *   export points at a compiled file.
+ * @returns {Promise<string | null>} The absolute path of the pages entry, or
+ *   null when the plugin declares none.
+ */
+async function resolvePagesEntry(directory, packageJson, frontendIsCompiled) {
+    let entry = await resolveExportEntry(directory, './frontend/pages', packageJson);
+    if (!entry) {
+        const legacyEntry = join(directory, 'src', 'frontend', 'pages.ts');
+        try {
+            await fs.access(legacyEntry);
+            entry = legacyEntry;
+        } catch {
+            entry = null;
+        }
+    }
+    if (entry && frontendIsCompiled && !/\.(js|mjs|cjs)$/.test(entry)) {
+        throw new Error(
+            `Plugin at ${directory} ships a compiled frontend but its page declarations entry is ` +
+            `"${relative(directory, entry)}". Compile src/frontend/pages.ts with the rest of the ` +
+            `frontend and point exports."./frontend/pages" at dist/frontend/pages.js.`
+        );
+    }
+    return entry;
+}
+
+/**
+ * Turns an absolute entry path into the specifier a generated module in
+ * `fromDir` imports it by.
+ *
+ * TypeScript extensions are stripped, matching how core's own sources import
+ * TS files. Compiled entries keep their `.js` extension so Node and webpack
+ * resolve the built artifact as-is.
+ *
+ * @param {string} fromDir - Directory of the generated module.
+ * @param {string} entry - Absolute path of the plugin entry.
+ * @returns {string} A relative import specifier.
+ */
+function toImportSpecifier(fromDir, entry) {
+    const relativeImportPath = relative(fromDir, entry).replace(/\\/g, '/');
+    const sanitizedImportPath = relativeImportPath.startsWith('.')
+        ? relativeImportPath
+        : `./${relativeImportPath}`;
+    return sanitizedImportPath.replace(/\.(ts|tsx)$/, '');
+}
+
+/**
  * Resolves the widgets entry the generator should import for a plugin.
  *
  * Mirrors the frontend-entry resolver. Self-built plugins advertise a compiled
@@ -218,9 +298,9 @@ async function readPluginId(manifestPath, fallbackId) {
  *
  * It merges manifest identifiers with absolute file paths to produce import targets. This avoids redundant filesystem scans when rendering the registry.
  *
- * Also classifies each entry as compiled (.js/.mjs/.cjs) or raw TS (.ts/.tsx) so
- * downstream rendering can emit typed default imports for the former and keep
- * the legacy namespace-import + runtime-discovery path for the latter.
+ * Also classifies each entry as compiled (.js/.mjs/.cjs) or raw TS (.ts/.tsx),
+ * so a compiled entry gets the `.d.ts` sidecar the root tsconfig needs, and
+ * records the plugin's page declarations entry, or null when it ships none.
  */
 async function collectPluginMetadata() {
     const directories = await discoverPluginDirectories();
@@ -234,20 +314,18 @@ async function collectPluginMetadata() {
         const frontendEntry = resolvedEntry || join(directory, 'src', 'frontend', 'frontend.ts');
         const fallbackId = packageJson.name?.split('/').at(-1) || directory.split(/[\\/]/).at(-1);
         const pluginId = await readPluginId(manifestPath, fallbackId);
-        const relativeImportPath = relative(outputDir, frontendEntry).replace(/\\/g, '/');
-        const sanitizedImportPath = relativeImportPath.startsWith('.')
-            ? relativeImportPath
-            : `./${relativeImportPath}`;
-        // Strip TS-only extensions. Compiled entries keep their .js/.mjs
-        // extension so Node/webpack resolve the artifact as-is.
-        const importPathWithoutExtension = sanitizedImportPath.replace(/\.(ts|tsx)$/, '');
         const isCompiled = /\.(js|mjs|cjs)$/.test(frontendEntry);
+        const pagesEntry = await resolvePagesEntry(directory, packageJson, isCompiled);
 
         metadata.push({
             id: pluginId,
-            importPath: importPathWithoutExtension,
+            directoryName: directory.split(/[\\/]/).at(-1),
+            importPath: toImportSpecifier(outputDir, frontendEntry),
             absoluteEntry: frontendEntry,
-            isCompiled
+            isCompiled,
+            pagesImportPath: pagesEntry ? toImportSpecifier(outputDir, pagesEntry) : null,
+            pagesAbsoluteEntry: pagesEntry,
+            pagesIsCompiled: pagesEntry ? /\.(js|mjs|cjs)$/.test(pagesEntry) : false
         });
     }
 
@@ -255,14 +333,40 @@ async function collectPluginMetadata() {
 }
 
 /**
+ * Header of `plugins.generated.ts`, shared by the populated and the empty
+ * module so both describe the same import rule.
+ */
+const PLUGINS_MODULE_HEADER = `/**
+ * AUTO-GENERATED FILE. DO NOT EDIT.
+ *
+ * This module is produced by scripts/generate-frontend-plugin-registry.mjs
+ * and exposes a synchronous, statically-imported array of plugin frontends,
+ * page components included.
+ *
+ * Only the browser bundle's plugin registry may import it. Next.js adds every
+ * client component reachable from a server component's imports to that
+ * route's first download, including the page components each plugin wraps in
+ * next/dynamic, so importing this from a server component would send every
+ * plugin's pages to every visitor. The client-only import below turns that
+ * mistake into a build error. The server reads pluginPages.generated.ts.
+ *
+ * Every plugin module is imported under a namespace binding and the IPlugin
+ * value is discovered via Object.values().find() at load time. Plugins whose
+ * module exposes no IPlugin-shaped export are reported and dropped from the
+ * resulting registry, never propagated as undefined into consumers.
+ */
+import 'client-only';
+import type { IPlugin } from '@/types';
+
+`;
+
+/**
  * Renders the TypeScript source for the registry module.
  *
  * Generates synchronous static imports for every plugin's frontend entry file
- * and exports a `frontendPlugins` array. Static imports are required for SSR:
- * the catch-all route's generateMetadata reads the registry server-side, and the
- * client-side PluginPageHandler now does a synchronous lookup during render
- * instead of polling, so the registry must be populated at module load time on
- * both server and client.
+ * and exports a `frontendPlugins` array. Static imports let PluginPageHandler
+ * find a page during its first render, on the server's SSR pass and in the
+ * browser alike, so a plugin page renders with no loading flash.
  *
  * Every plugin uses one import shape — namespace import (`import * as foo_module`)
  * — and the registry resolves the IPlugin via runtime discovery
@@ -278,18 +382,14 @@ async function collectPluginMetadata() {
  * type for TS module resolution so namespace imports on .js artifacts resolve
  * without allowJs.
  *
- * CSS code splitting is preserved because each plugin's frontend.ts uses
- * next/dynamic() to lazy-load its actual page components — the static import
- * here only pulls in the manifest and the dynamic wrappers, not the page CSS.
+ * Each plugin's frontend.ts wraps its page components in next/dynamic, so in
+ * the browser bundle each page is a chunk of its own that loads only when that
+ * page renders.
  */
 function renderModule(metadata) {
-    const header = `/**\n * AUTO-GENERATED FILE. DO NOT EDIT.\n *\n * This module is produced by scripts/generate-frontend-plugin-registry.mjs\n * and exposes a synchronous, statically-imported array of plugin frontends.\n *\n * Static imports are required so the plugin registry can be populated at\n * module load time on both server and client. CSS code splitting is preserved\n * because plugin frontend entry files use next/dynamic() for their page\n * components — only the manifest and dynamic wrappers are pulled in here.\n *\n * Every plugin module is imported under a namespace binding and the IPlugin\n * value is discovered via Object.values().find() at load time. Plugins whose\n * module exposes no IPlugin-shaped export are reported and dropped from the\n * resulting registry, never propagated as undefined into consumers.\n */\n`;
-
-    const imports = `import type { IPlugin } from '@/types';\n\n`;
-
     if (metadata.length === 0) {
         const emptyBody = `export const frontendPlugins: IPlugin[] = [];\nexport const failedPluginLoads: ReadonlyArray<{ readonly pluginId: string; readonly reason: string }> = [];\n`;
-        return `${header}${imports}${emptyBody}`;
+        return `${PLUGINS_MODULE_HEADER}${emptyBody}`;
     }
 
     const staticImports = metadata
@@ -310,7 +410,133 @@ function renderModule(metadata) {
 
     const body = `${staticImports}\n\n${resolver}`;
 
-    return `${header}${imports}${body}`;
+    return `${PLUGINS_MODULE_HEADER}${body}`;
+}
+
+/**
+ * Header of `pluginPages.generated.ts`, shared by the populated and the empty
+ * module so both describe the same import rule.
+ */
+const PAGES_MODULE_HEADER = `/**
+ * AUTO-GENERATED FILE. DO NOT EDIT.
+ *
+ * This module is produced by scripts/generate-frontend-plugin-registry.mjs
+ * and lists every plugin's page declarations: paths, search-engine fields, and
+ * server fetchers, without components. The server-side plugin page registry
+ * reads it while rendering the catch-all routes.
+ *
+ * Each plugin is imported from its src/frontend/pages.ts (or the compiled file
+ * its exports."./frontend/pages" names), never from frontend.ts. Next.js adds
+ * every client component reachable from a server component's imports to that
+ * route's first download, so a server registry that imported frontend.ts would
+ * send every plugin's page components to every visitor.
+ *
+ * A plugin that ships no pages entry yet is imported from its frontend entry
+ * instead, marked below, and keeps that cost until it adds one.
+ */
+import type { IPluginPages } from '@/types';
+
+`;
+
+/**
+ * Renders the TypeScript source for the page declarations module the server
+ * registry imports.
+ *
+ * Each plugin's pages entry is imported under a namespace binding and its
+ * `IPluginPages` value is found at load time with `Object.values().find()`,
+ * the same contract `plugins.generated.ts` uses, so a plugin may name the
+ * export anything. A plugin with no pages entry falls back to its frontend
+ * entry, whose `IPlugin` value has the same `manifest`, `pages`, and
+ * `adminPages` fields, so its pages keep rendering while it migrates. The
+ * fallback is marked in the generated file and announced by `run()`.
+ *
+ * @param {Array<object>} metadata - Plugin metadata from `collectPluginMetadata`.
+ * @returns {string} The module source.
+ */
+function renderPagesModule(metadata) {
+    if (metadata.length === 0) {
+        return `${PAGES_MODULE_HEADER}export const pluginPages: IPluginPages[] = [];
+export const failedPluginPageLoads: ReadonlyArray<{ readonly pluginId: string; readonly reason: string }> = [];
+`;
+    }
+
+    const imports = metadata
+        .map(({ id, importPath, pagesImportPath }) => {
+            const safeId = id.replace(/[^a-zA-Z0-9_]/g, '_');
+            const specifier = toCodeStringLiteral(pagesImportPath ?? importPath);
+            const note = pagesImportPath ? '' : ' // No pages entry yet: imports the whole frontend entry.';
+            return `import * as ${safeId}_pages from ${specifier};${note}`;
+        })
+        .join('\n');
+
+    const candidates = metadata
+        .map(({ id }) => {
+            const safeId = id.replace(/[^a-zA-Z0-9_]/g, '_');
+            return `    { pluginId: ${toCodeStringLiteral(id)}, module: ${safeId}_pages as Record<string, unknown> },`;
+        })
+        .join('\n');
+
+    return `${PAGES_MODULE_HEADER}${imports}
+
+interface IPagesCandidate {
+    pluginId: string;
+    module: Record<string, unknown>;
+}
+
+interface IPagesLoadFailure {
+    pluginId: string;
+    reason: string;
+}
+
+/**
+ * Returns true when value has the minimum IPluginPages shape: a manifest with
+ * a non-empty string id and title, and page lists that are arrays when present.
+ */
+function isPluginPagesShape(value: unknown): value is IPluginPages {
+    if (typeof value !== 'object' || value === null) return false;
+    const v = value as Record<string, unknown>;
+    if (typeof v.manifest !== 'object' || v.manifest === null) return false;
+    const m = v.manifest as Record<string, unknown>;
+    const listsValid = (v.pages === undefined || Array.isArray(v.pages))
+        && (v.adminPages === undefined || Array.isArray(v.adminPages));
+    return typeof m.id === 'string' && m.id.length > 0
+        && typeof m.title === 'string' && m.title.length > 0
+        && listsValid;
+}
+
+/**
+ * Finds a plugin module's IPluginPages value. Records a failure and returns
+ * null when there is none, so one malformed plugin drops only its own pages
+ * instead of throwing during module load and taking every plugin page down.
+ */
+function loadPagesCandidate(candidate: IPagesCandidate, failures: IPagesLoadFailure[]): IPluginPages | null {
+    const found = Object.values(candidate.module).find(isPluginPagesShape) ?? null;
+    if (!found) {
+        const reason = 'No IPluginPages-shaped export found. Ensure src/frontend/pages.ts exports a constant typed IPluginPages: { manifest, pages, adminPages }.';
+        failures.push({ pluginId: candidate.pluginId, reason });
+        console.error(\`[pluginPages.generated] Failed to load the pages of plugin '\${candidate.pluginId}': \${reason}\`);
+    }
+    return found;
+}
+
+const _candidates: IPagesCandidate[] = [
+${candidates}
+];
+
+const _failures: IPagesLoadFailure[] = [];
+
+/**
+ * Every plugin's page declarations whose module produced a valid shape.
+ */
+export const pluginPages: IPluginPages[] = _candidates
+    .map(c => loadPagesCandidate(c, _failures))
+    .filter((p): p is IPluginPages => p !== null);
+
+/**
+ * Plugins whose pages module failed validation at load time, for diagnostics.
+ */
+export const failedPluginPageLoads: ReadonlyArray<IPagesLoadFailure> = _failures;
+`;
 }
 
 /**
@@ -342,6 +568,41 @@ async function writeCompiledPluginTypes(metadata) {
         }
         const sidecarPath = entry.absoluteEntry.replace(/\.(js|mjs|cjs)$/, '.d.ts');
         const contents = `/**\n * AUTO-GENERATED FILE. DO NOT EDIT.\n *\n * This declaration file is produced by\n * scripts/generate-frontend-plugin-registry.mjs so the core registry's\n * namespace import resolves under moduleResolution: "Node" without allowJs.\n *\n * The shape below is a TS-resolution affordance, not a runtime contract:\n * the registry discovers the IPlugin via Object.values().find() at load time,\n * so plugin authors may use any named export — this file does not bind them\n * to the identifier 'plugin' nor to providing a default export.\n */\nimport type { IPlugin } from '@delphian/tronrelic-types';\n\ndeclare const plugin: IPlugin;\nexport { plugin };\nexport default plugin;\n`;
+        await writeIfChanged(sidecarPath, contents);
+    }
+}
+
+/**
+ * Writes a .d.ts sidecar next to each compiled pages entry.
+ *
+ * Mirrors `writeCompiledPluginTypes`: the root tsconfig resolves a bare `.js`
+ * import only through a sibling `.d.ts`, and plugin builds emit none, so the
+ * page declarations module needs one to compile. The declared name does not
+ * bind the plugin, because the registry finds the export by its shape.
+ *
+ * @param {Array<object>} metadata - Plugin metadata from `collectPluginMetadata`.
+ */
+async function writeCompiledPagesTypes(metadata) {
+    for (const entry of metadata) {
+        if (!entry.pagesIsCompiled) {
+            continue;
+        }
+        const sidecarPath = entry.pagesAbsoluteEntry.replace(/\.(js|mjs|cjs)$/, '.d.ts');
+        const contents = `/**
+ * AUTO-GENERATED FILE. DO NOT EDIT.
+ *
+ * This declaration file is produced by
+ * scripts/generate-frontend-plugin-registry.mjs so the core registry's
+ * namespace import of this compiled pages entry resolves under
+ * moduleResolution: "Node" without allowJs. The registry finds the export by
+ * its shape, so the name below does not bind the plugin.
+ */
+import type { IPluginPages } from '@delphian/tronrelic-types';
+
+declare const pages: IPluginPages;
+export { pages };
+export default pages;
+`;
         await writeIfChanged(sidecarPath, contents);
     }
 }
@@ -424,18 +685,11 @@ async function collectWidgetMetadata() {
         const widgetsEntry = resolvedEntry || join(directory, 'src', 'frontend', 'widgets', 'index.ts');
         const fallbackId = packageJson.name?.split('/').at(-1) || directory.split(/[\\/]/).at(-1);
         const pluginId = await readPluginId(manifestPath, fallbackId);
-        const relativeImportPath = relative(widgetsOutputDir, widgetsEntry).replace(/\\/g, '/');
-        const sanitizedImportPath = relativeImportPath.startsWith('.')
-            ? relativeImportPath
-            : `./${relativeImportPath}`;
-        // Strip TS-only extensions. Compiled entries keep their .js/.mjs
-        // extension so Node/webpack resolve the artifact as-is.
-        const importPathWithoutExtension = sanitizedImportPath.replace(/\.(ts|tsx)$/, '');
         const isCompiled = /\.(js|mjs|cjs)$/.test(widgetsEntry);
 
         metadata.push({
             id: pluginId,
-            importPath: importPathWithoutExtension,
+            importPath: toImportSpecifier(widgetsOutputDir, widgetsEntry),
             absoluteEntry: widgetsEntry,
             isCompiled
         });
@@ -767,11 +1021,15 @@ async function copyPluginPublicAssets() {
 /**
  * Orchestrates registry generation.
  *
- * Generates both the plugin registry (static imports of each plugin's
- * frontend entry) and the widget loader registry (one dynamic import per
- * plugin), then mirrors
- * each plugin's `src/frontend/public/` directory into the frontend's public
- * folder so Next.js can serve plugin-owned static assets at stable URLs.
+ * Generates the plugin registry (static imports of each plugin's frontend
+ * entry), the page declarations registry the server reads (static imports of
+ * each plugin's pages entry), and the widget loader registry (one dynamic
+ * import per plugin), then mirrors each plugin's `src/frontend/public/`
+ * directory into the frontend's public folder so Next.js can serve
+ * plugin-owned static assets at stable URLs.
+ *
+ * Each plugin still lacking a pages entry is named in a warning, because its
+ * page components reach every visitor until it adds one.
  */
 async function run() {
     // Generate plugin loaders (lazy imports)
@@ -783,6 +1041,21 @@ async function run() {
     // root tsconfig (moduleResolution: Node, legacy) can type default imports
     // without each plugin shipping its own declarations.
     await writeCompiledPluginTypes(pluginMetadata);
+
+    // Generate the page declarations registry the server-side page registry
+    // imports, plus sidecars for its compiled entries.
+    await writeIfChanged(pagesOutputPath, renderPagesModule(pluginMetadata));
+    await writeCompiledPagesTypes(pluginMetadata);
+    for (const { directoryName, pagesImportPath } of pluginMetadata) {
+        if (!pagesImportPath) {
+            console.warn(
+                `⚠️  ${directoryName} has no src/frontend/pages.ts (or exports."./frontend/pages"), so the ` +
+                `server registry imports its frontend entry and every one of its page components ships in ` +
+                `the catch-all route's first download. Export its page declarations as an IPluginPages ` +
+                `constant from src/frontend/pages.ts, using an empty list if it has none.`
+            );
+        }
+    }
 
     // Generate widget loader registry (one dynamic import per plugin)
     const widgetMetadata = await collectWidgetMetadata();
@@ -798,6 +1071,7 @@ async function run() {
     await copyPluginPublicAssets();
 
     console.log(`✅ Generated plugin registry: ${pluginMetadata.length} plugins`);
+    console.log(`✅ Generated page declarations registry: ${pluginMetadata.filter(p => p.pagesImportPath).length} of ${pluginMetadata.length} plugins ship a pages entry`);
     console.log(`✅ Generated widget registry: ${widgetMetadata.length} plugins with widgets`);
 }
 

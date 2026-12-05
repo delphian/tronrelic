@@ -1,12 +1,5 @@
 import type { IMenuItemConfig, IPageConfig, IPlugin } from '@/types';
 import { frontendPlugins } from '../components/plugins/plugins.generated';
-import {
-    isWildcardPath,
-    wildcardPrefix,
-    matchPluginPagePath,
-    sortWildcardEntries,
-    type IWildcardPageEntry
-} from './pluginPagePathMatch';
 
 /**
  * Plugin menu and page registry for dynamic navigation.
@@ -16,10 +9,13 @@ import {
  * enabling the UI to discover and render plugin features without hardcoding imports.
  *
  * The registry is self-bootstrapping at module load time: importing this module
- * synchronously registers every plugin from `plugins.generated.ts`. This works on
- * both server (for catch-all route SSR) and client (for synchronous render-time
- * lookups in PluginPageHandler), eliminating the polling pattern that previously
- * caused loading flash on plugin pages.
+ * synchronously registers every plugin from `plugins.generated.ts`, so
+ * PluginPageHandler finds a page during its first render, on the server's SSR
+ * pass and in the browser alike, with no loading flash.
+ *
+ * Only client components may import it, because it holds every plugin's page
+ * components; `plugins.generated.ts` imports 'client-only' to enforce that.
+ * Server components read page declarations from `serverPluginRegistry.ts`.
  *
  * Enabled-state filtering happens elsewhere — the catch-all server route filters
  * via /api/plugins/manifests in the request path, and PluginLoader filters
@@ -131,7 +127,7 @@ class PluginRegistry {
         this.state.menuItems.push(...menuItems);
 
         // First-wins collision policy. The server-side registry uses the same
-        // policy in serverPluginRegistry.buildPermanentMap, so SSR and client
+        // policy in serverPluginRegistry.buildPermanentIndex, so SSR and client
         // hydration always resolve to the same plugin for any given path —
         // preventing React hydration mismatches when two plugins accidentally
         // register the same path.
@@ -275,34 +271,27 @@ class PluginRegistry {
     }
 
     /**
-     * Get a specific page by path.
+     * Get the page one named plugin registered at one registered path.
      *
-     * Looks up a page configuration by its URL path, honoring the wildcard
-     * convention: exact registrations win, then the longest matching '/*'
-     * wildcard prefix. Runs the same shared matcher as the server registry
-     * (serverPluginRegistry.ts) so SSR and client hydration always resolve a
-     * URL to the same page config — a divergence here would hydration-crash
-     * every wildcard route.
+     * The server resolves a request to a declaration in the plugin's
+     * `pages.ts` and then names that plugin and that path to the browser, so
+     * the browser has to find the same page rather than match the request path
+     * a second time. Re-matching lands on a different page whenever the
+     * resolved page's component is missing from `frontend.ts`: a declared
+     * '/blog/archive' with no component falls through to the '/blog/*'
+     * component, which then renders the archive's data under the wrong page,
+     * and in the wrong plugin's context when the two paths belong to different
+     * plugins. Matching on the registered path catches the same-plugin case
+     * too, which a plugin id alone would miss.
      *
-     * Registration already enforces first-wins on duplicate literal paths, so
-     * the match inputs built here contain no collisions. Page counts are small
-     * (tens), so rebuilding the inputs per lookup is cheaper than keeping a
-     * derived index coherent through registerPlugin/clear.
-     *
-     * @param path - The URL path to lookup (e.g., '/whales', '/blog/my-post')
-     * @returns The page configuration if found, undefined otherwise
+     * @param pluginId - The plugin the server resolved the request to.
+     * @param path - The path as the plugin registered it, wildcard included
+     *   (for example '/blog/*'), rather than the request path.
+     * @returns The page with its component, or undefined when that plugin
+     *   attaches no component to that path.
      */
-    getPageByPath(path: string): IPageConfig | undefined {
-        const exactMap = new Map<string, IPageConfig>();
-        const wildcards: Array<IWildcardPageEntry<IPageConfig>> = [];
-        for (const page of this.state.pages) {
-            if (isWildcardPath(page.path)) {
-                wildcards.push({ prefix: wildcardPrefix(page.path), value: page });
-            } else {
-                exactMap.set(page.path, page);
-            }
-        }
-        return matchPluginPagePath(exactMap, sortWildcardEntries(wildcards), path) ?? undefined;
+    getPageByPluginAndPath(pluginId: string, path: string): IPageConfig | undefined {
+        return this.state.pages.find(page => page.pluginId === pluginId && page.path === path);
     }
 
     /**

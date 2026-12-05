@@ -31,18 +31,18 @@ await context.menuService.create({
 
 ## Page Registration
 
-Declare the corresponding page in the frontend manifest. Set `requiresAdmin: true` for clarity even though the auto-gate enforces independently:
+Declare the corresponding page in `src/frontend/pages.ts` and attach its component in `frontend.ts`, as for any plugin page (see [plugins-page-registration-pages.md](./plugins-page-registration-pages.md#how-it-works)). Set `requiresAdmin: true` for clarity even though the auto-gate enforces independently:
 
 ```typescript
+// src/frontend/pages.ts
+export const settingsPage: IPluginPageDeclaration = {
+    path: '/my-settings',
+    title: 'My Settings',
+    requiresAdmin: true
+};
+
 // src/frontend/frontend.ts
-pages: [
-    {
-        path: '/my-settings',
-        component: MySettingsPage,
-        title: 'My Settings',
-        requiresAdmin: true
-    }
-]
+pages: [{ ...settingsPage, component: MySettingsPage }]
 ```
 
 Some plugins use a separate `adminPages` array (see `trp-ai-assistant`); both patterns work and both auto-guard via admin auth.

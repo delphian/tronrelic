@@ -8,7 +8,7 @@ Plugin pages used to render entirely client-side: the catch-all route delegated 
 
 ## How It Works
 
-The catch-all route at `src/frontend/app/[lang]/(site)/[...slug]/page.tsx` is the integration point. During SSR it calls `getEnabledPluginPageConfig(slug)` from the server-side plugin registry, which returns the `IPageConfig` only if the owning plugin is currently enabled. From there:
+The catch-all route at `src/frontend/app/[lang]/(site)/[...slug]/page.tsx` is the integration point. During SSR it calls `getEnabledPluginPageConfig(slug)` from the server-side plugin registry, which returns the page's declaration, everything but its component, only if the owning plugin is currently enabled. The SEO fields and fetchers therefore live in the plugin's `src/frontend/pages.ts`, which the server registry reads, and not in `frontend.ts`, which only the browser registry reads. See [plugins-page-registration-pages.md](./plugins-page-registration-pages.md#how-it-works) for why the two files are kept apart. From there:
 
 1. **`generateMetadata`** reads the page config's SEO fields (title, description, keywords, ogImage, ogType, canonical, structuredData, noindex) and composes a Next.js Metadata object via the existing `buildMetadata()` helper. The metadata lands in the `<head>` of the HTML response that crawlers and social scrapers receive — no JavaScript involved.
 
@@ -22,7 +22,7 @@ Disabled plugins return `null` from the resolver and the catch-all route calls `
 
 ## SEO Fields Reference
 
-All fields live in `IPageConfig` (`packages/types/src/plugin/IPageConfig.ts`). Every field is optional. If `title` and `description` are both present, the catch-all route emits a full `<head>` populated via `buildMetadata()`. If they're absent, the route emits an empty metadata object and Next.js falls back to the layout-level defaults.
+All fields live in `IPluginPageDeclaration` (`packages/types/src/plugin/IPluginPageDeclaration.ts`), declared in `pages.ts`. Every field is optional. If `title` and `description` are both present, the catch-all route emits a full `<head>` populated via `buildMetadata()`. If they're absent, the route emits an empty metadata object and Next.js falls back to the layout-level defaults.
 
 | Field | Purpose |
 |-------|---------|
@@ -38,7 +38,7 @@ All fields live in `IPageConfig` (`packages/types/src/plugin/IPageConfig.ts`). E
 
 ## serverDataFetcher Pattern
 
-`serverDataFetcher` is an optional async function on `IPageConfig` that runs during SSR. Its return value becomes the `initialData` prop on the plugin component.
+`serverDataFetcher` is an optional async function on a page declaration in `pages.ts` that runs during SSR. Its return value becomes the `initialData` prop on the plugin component.
 
 ```typescript
 serverDataFetcher?: (ctx: IServerDataContext) => Promise<unknown>;
@@ -96,11 +96,11 @@ Keep the list of old addresses on the backend and answer the fetcher's read of a
 
 ## Translating Metadata
 
-The static SEO fields on `IPageConfig` are plain strings fixed when the plugin registers its pages, so they are never translated. A page published in another language on `/system/localization` would otherwise send search engines an English `<title>`, description, and JSON-LD from its `/zh/...` address while its body is in Chinese.
+The static SEO fields on a page declaration are plain strings fixed when the plugin registers its pages, so they are never translated. A page published in another language on `/system/localization` would otherwise send search engines an English `<title>`, description, and JSON-LD from its `/zh/...` address while its body is in Chinese.
 
 A fetcher cannot call `context.useTranslation()`, because it runs outside any React component. It receives the same translator on `ctx.translator` instead. Return the title, description, and `structuredData` from `serverMetadataFetcher`, built with `ctx.translator.t`. Use the same keys the page body uses for any text both show, such as FAQ answers declared as `FAQPage` markup, so the markup matches the visible text in every language. Keys used only in metadata are reported to `/system/localization` like any other key, the first time a server renders them.
 
-Keep the static fields as the English fallback the route uses if the fetcher throws. Build both from one function so the English wording lives in one place, and do not let a failed backend request throw away the translated title: catch it inside the fetcher when the page can still describe itself without the data. `trp-resource-markets` is the reference, in `src/frontend/frontend.ts` and `buildMarketsPageSeo.ts`.
+Keep the static fields as the English fallback the route uses if the fetcher throws. Build both from one function so the English wording lives in one place, and do not let a failed backend request throw away the translated title: catch it inside the fetcher when the page can still describe itself without the data. `trp-resource-markets` is the reference, in `src/frontend/pages.ts` and `buildMarketsPageSeo.ts`.
 
 ```typescript
 serverMetadataFetcher: async (ctx) => {
@@ -112,7 +112,7 @@ serverMetadataFetcher: async (ctx) => {
 }
 ```
 
-A link inside that metadata, such as the Home step of a `BreadcrumbList`, goes through `ctx.localizeHref` rather than having the language prefix added by hand. Your page being published in a language does not mean the page it links to is: `/zh` returns 404 unless `/` is published in Chinese on `/system/localization`. `ctx.localizeHref('/')` returns `/zh` when it is and `/` otherwise. The field is optional because an older core does not supply it, so write `ctx.localizeHref?.('/') ?? '/'`. `trp-blog` is the reference, in the breadcrumb trails of `src/frontend/frontend.ts`.
+A link inside that metadata, such as the Home step of a `BreadcrumbList`, goes through `ctx.localizeHref` rather than having the language prefix added by hand. Your page being published in a language does not mean the page it links to is: `/zh` returns 404 unless `/` is published in Chinese on `/system/localization`. `ctx.localizeHref('/')` returns `/zh` when it is and `/` otherwise. The field is optional because an older core does not supply it, so write `ctx.localizeHref?.('/') ?? '/'`. `trp-blog` is the reference, in the breadcrumb trails of `src/frontend/pages.ts`.
 
 ## Declaring Pages for the Sitemap
 
@@ -134,9 +134,9 @@ context.hooks.register(
 
 ## Canonical Example: bazi-fortune
 
-The bazi-fortune plugin demonstrates both halves of the pattern. See `src/plugins/trp-bazi-fortune/src/frontend/frontend.ts` for the page config and `src/plugins/trp-bazi-fortune/src/frontend/BaziPage.tsx` for the component.
+The bazi-fortune plugin demonstrates both halves of the pattern. See `src/plugins/trp-bazi-fortune/src/frontend/pages.ts` for the page declaration, `frontend.ts` for where the component is attached, and `src/plugins/trp-bazi-fortune/src/frontend/BaziPage.tsx` for the component.
 
-The page config declares full SEO metadata (title, description, keywords, ogType, structuredData with a `WebApplication` schema) and a `serverDataFetcher` that fetches today's day pillar from the bazi backend endpoint:
+The page declaration includes full SEO metadata (title, description, keywords, ogType, structuredData with a `WebApplication` schema) and a `serverDataFetcher` that fetches today's day pillar from the bazi backend endpoint:
 
 ```typescript
 serverDataFetcher: async (ctx) => {
@@ -177,9 +177,9 @@ The user-triggered fetch (entering a wallet address and clicking "Read Fortune")
 
 OG images, manifest icons, and any other static assets that external consumers cache long-term need stable, unfingerprinted URLs. Webpack-imported assets (the `src/frontend/assets/` convention) get hashed paths that change every build, which breaks social previews already cached by Facebook, Twitter, Discord, and Slack for weeks at a time. The plugin static asset convention solves this without coupling the asset to the core frontend's `public/` directory.
 
-Drop static files in `src/plugins/trp-<plugin-id>/src/frontend/public/`. The frontend plugin registry generator (`scripts/generate-frontend-plugin-registry.mjs`) mirrors that directory into `src/frontend/public/plugins/<plugin-id>/` before every dev startup and every production build, so Next.js's static file server picks the files up automatically. Reference the deployed path as `/plugins/<plugin-id>/<file>` from your `IPageConfig.ogImage`, page components, or anywhere else in the plugin. The destination directory is git-ignored because it is a build artifact reproducible from the plugin sources.
+Drop static files in `src/plugins/trp-<plugin-id>/src/frontend/public/`. The frontend plugin registry generator (`scripts/generate-frontend-plugin-registry.mjs`) mirrors that directory into `src/frontend/public/plugins/<plugin-id>/` before every dev startup and every production build, so Next.js's static file server picks the files up automatically. Reference the deployed path as `/plugins/<plugin-id>/<file>` from a page declaration's `ogImage`, page components, or anywhere else in the plugin. The destination directory is git-ignored because it is a build artifact reproducible from the plugin sources.
 
-The bazi-fortune plugin demonstrates the pattern. The 1200×630 OG image lives at `src/plugins/trp-bazi-fortune/src/frontend/public/og-bazi-fortune.jpg` and is referenced from the page config:
+The bazi-fortune plugin demonstrates the pattern. The 1200×630 OG image lives at `src/plugins/trp-bazi-fortune/src/frontend/public/og-bazi-fortune.jpg` and is referenced from the page declaration:
 
 ```typescript
 ogImage: '/plugins/bazi-fortune/og-bazi-fortune.jpg',
@@ -197,7 +197,9 @@ After adding or replacing assets, run `npm run generate:plugins` (or restart `np
 
 **Forgetting `noindex` on admin pages.** Plugin admin/settings pages should set `noindex: true` so search engines don't index them. Public pages don't need this.
 
-**Importing frontend internals from `serverDataFetcher`.** The page config lives in the plugin workspace, which can't import from `apps/frontend`. Use the `IServerDataContext` parameter for URLs instead of importing helpers directly.
+**Importing frontend internals from `serverDataFetcher`.** The page declaration lives in the plugin workspace, which can't import from `apps/frontend`. Use the `IServerDataContext` parameter for URLs instead of importing helpers directly.
+
+**Importing a component into `pages.ts`.** The server registry imports `pages.ts`, and Next.js sends every client component reachable from it to every visitor of every page, even one wrapped in `next/dynamic`. Keep `pages.ts` to page declarations, fetchers, and helpers that import no component, directly or through another file such as a barrel `index.ts`. A helper both the fetcher and the page body need belongs in its own file that both import.
 
 ## Pre-Implementation Checklist
 

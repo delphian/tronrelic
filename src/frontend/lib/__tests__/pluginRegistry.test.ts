@@ -84,3 +84,43 @@ describe('pluginRegistry.bootstrap failure isolation', () => {
         expect(errorSpy).toHaveBeenCalled();
     });
 });
+
+/**
+ * The server resolves a request from `pages.ts` and names the plugin and the
+ * registered path to the browser. These tests guard against the browser
+ * matching the URL again: a page declared without a component would then
+ * fall through to a wildcard page, which draws data fetched for another page.
+ */
+describe('pluginRegistry.getPageByPluginAndPath', () => {
+    /** Stands in for a page component; the lookup never renders it. */
+    const Component = () => null;
+
+    afterEach(() => {
+        pluginRegistry.clear();
+    });
+
+    it('finds the page the plugin registered at that exact path', () => {
+        pluginRegistry.bootstrap([makePlugin('blog', {
+            pages: [{ path: '/blog/*', component: Component }],
+            adminPages: [{ path: '/system/blog', component: Component }]
+        })]);
+        expect(pluginRegistry.getPageByPluginAndPath('blog', '/blog/*')?.path).toBe('/blog/*');
+        expect(pluginRegistry.getPageByPluginAndPath('blog', '/system/blog')?.pluginId).toBe('blog');
+    });
+
+    it('does not fall back to a wildcard when the exact page has no component', () => {
+        // '/blog/archive' is declared in pages.ts but frontend.ts attaches no
+        // component to it, so only the wildcard is in the browser registry.
+        pluginRegistry.bootstrap([makePlugin('blog', {
+            pages: [{ path: '/blog/*', component: Component }]
+        })]);
+        expect(pluginRegistry.getPageByPluginAndPath('blog', '/blog/archive')).toBeUndefined();
+    });
+
+    it("does not return another plugin's page at the same path", () => {
+        pluginRegistry.bootstrap([makePlugin('first', {
+            pages: [{ path: '/shared', component: Component }]
+        })]);
+        expect(pluginRegistry.getPageByPluginAndPath('second', '/shared')).toBeUndefined();
+    });
+});
