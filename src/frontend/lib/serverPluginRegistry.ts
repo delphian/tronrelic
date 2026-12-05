@@ -1,36 +1,30 @@
 /**
  * @fileoverview Server-side plugin page resolver.
  *
- * Provides server-rendered plugin pages with synchronous-feeling access to plugin
- * page configs from the catch-all route's generateMetadata and body render.
+ * The catch-all routes' generateMetadata and body render need a plugin page's
+ * path, search-engine fields, and fetchers, filtered to plugins that are
+ * currently enabled, so a disabled plugin 404s server-side and never leaks
+ * metadata into the response head.
  *
- * Why this exists:
- * The client-side pluginRegistry only stores the page configs in a shape suited
- * for runtime React lookups. This module exposes a server-only read path that
- * filters by the currently-enabled plugin manifest set, ensuring disabled
- * plugins 404 server-side and never leak metadata into the response head.
+ * It reads `pluginPages.generated.ts`, which imports each plugin's
+ * component-free `pages.ts`, and must never import `plugins.generated.ts` or a
+ * plugin's `frontend.ts`. Next.js adds every client component reachable from a
+ * server component's imports to that route's first download, including page
+ * components behind `next/dynamic`, and other routes' shared components can
+ * reference that same chunk list. Importing the frontend entries here once
+ * sent every plugin's pages, admin pages included, to every visitor.
  *
- * Caching strategy:
- * - The permanent path-to-page-config map is built lazily once from the
- *   synchronously-imported `frontendPlugins` array and reused for the server
- *   process lifetime. Plugin code is statically compiled into the build, so it
- *   cannot change at runtime.
+ * - The path index is built once per server process, because plugin code is
+ *   compiled into the build and cannot change at runtime.
  * - The enabled-plugin-ids fetch uses React's cache() so generateMetadata and
- *   the page body render within a single request share one fetch instead of two.
- * - Disabled plugins return null even if their page is in the permanent map.
- *   This preserves the runtime-disable semantics that the admin UI promises.
- *
- * Server-only:
- * The 'server-only' import causes Next.js to throw a build error if any client
- * component accidentally imports this module. Importing `frontendPlugins`
- * server-side is safe because plugin frontend entry files only import
- * next/dynamic, types, and the manifest — no top-level browser APIs.
+ *   the body render of one request share it.
+ * - 'server-only' makes importing this from a client component a build error.
  */
 
 import 'server-only';
 import { cache } from 'react';
-import { frontendPlugins } from '../components/plugins/plugins.generated';
-import type { IRegisteredPageConfig } from './IRegisteredPageConfig';
+import { pluginPages } from '../components/plugins/pluginPages.generated';
+import type { IRegisteredPageDeclaration } from './IRegisteredPageDeclaration';
 import { getServerSideApiUrlWithPath } from './api-url';
 import {
     isWildcardPath,
@@ -41,12 +35,12 @@ import {
 } from './pluginPagePathMatch';
 
 /**
- * A page resolved from a plugin's frontend module, with the owning pluginId
+ * A page resolved from a plugin's page declarations, with the owning pluginId
  * pre-attached to the config so callers don't have to track it separately.
  */
 interface IResolvedPluginPage {
     pluginId: string;
-    config: IRegisteredPageConfig;
+    config: IRegisteredPageDeclaration;
 }
 
 /**
@@ -67,23 +61,22 @@ interface IPluginPageIndex {
 let permanentIndex: IPluginPageIndex | null = null;
 
 /**
- * Walks the synchronously-imported plugin list and indexes every plugin's
- * pages and adminPages by URL path, separating exact paths from wildcard
- * ('/*' suffix) registrations.
+ * Walks every plugin's page declarations and indexes its pages and adminPages
+ * by URL path, separating exact paths from wildcard ('/*' suffix)
+ * registrations.
  *
  * Collision policy: first-wins. The first plugin to register a given path
- * keeps it; later plugins are warned and skipped. This matches the
- * client-side `pluginRegistry.getPageByPath` semantics (both sides run the
- * shared matcher in pluginPagePathMatch.ts), so the server and client
- * always resolve the same plugin for any given path — preventing React
- * hydration mismatches when two plugins accidentally collide.
+ * keeps it; later plugins are warned and skipped. The browser registry's
+ * `registerPlugin` skips duplicate paths the same way, so when the route
+ * hands PluginPageHandler the plugin and path resolved here, the browser
+ * holds that same plugin's page under that path.
  *
  * @returns The exact-map + sorted-wildcard index covering every plugin's pages
  */
 function buildPermanentIndex(): IPluginPageIndex {
     const map = new Map<string, IResolvedPluginPage>();
     const wildcards: Array<IWildcardPageEntry<IResolvedPluginPage>> = [];
-    for (const plugin of frontendPlugins) {
+    for (const plugin of pluginPages) {
         // Defense in depth — the generated registry already filters malformed
         // modules, but a plugin whose pages array contains entries with
         // missing paths would still throw inside the loop and abort SSR for
@@ -205,25 +198,20 @@ const fetchEnabledPluginIds = cache(async (): Promise<Set<string>> => {
  * client registry runs the same matcher so SSR and hydration agree.
  *
  * Used by the catch-all route's generateMetadata to populate <head> and by the
- * default page render to await serverDataFetcher and render the plugin component.
+ * page render to await serverDataFetcher. The component itself is not here: the
+ * route renders PluginPageHandler, which finds it in the browser-side registry.
  * Returns null when the path is not registered by any plugin OR when the
  * registering plugin is currently disabled — both cases collapse to a 404 in
  * the catch-all route.
  *
  * @param slug - URL path to look up (e.g., '/tools/bazi-fortune', '/blog/my-post')
- * @returns The page config with pluginId attached, or null if not found / disabled
+ * @returns The page declaration with pluginId attached, or null if not found / disabled
  */
 export async function getEnabledPluginPageConfig(
     slug: string
-): Promise<IRegisteredPageConfig | null> {
+): Promise<IRegisteredPageDeclaration | null> {
     const index = getPermanentIndex();
     const resolved = matchPluginPagePath(index.exact, index.wildcards, slug);
-    if (!resolved) {
-        return null;
-    }
-    const enabledIds = await fetchEnabledPluginIds();
-    if (!enabledIds.has(resolved.pluginId)) {
-        return null;
-    }
-    return resolved.config;
+    const enabledIds = resolved ? await fetchEnabledPluginIds() : null;
+    return resolved && enabledIds?.has(resolved.pluginId) ? resolved.config : null;
 }

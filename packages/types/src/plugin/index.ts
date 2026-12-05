@@ -10,7 +10,11 @@ export { PLUGIN_ID_PATTERN } from './IPluginManifest.js';
 export { pluginPrefix } from './pluginPrefix.js';
 export type { IAdminUIConfig } from './IAdminUIConfig.js';
 export type { IMenuItemConfig } from './IMenuItemConfig.js';
-export type { IPageConfig, IServerDataContext, IPluginPageMetadata } from './IPageConfig.js';
+export type { IPageConfig } from './IPageConfig.js';
+export type { IPluginPageDeclaration } from './IPluginPageDeclaration.js';
+export type { IPluginPages } from './IPluginPages.js';
+export type { IServerDataContext } from './IServerDataContext.js';
+export type { IPluginPageMetadata } from './IPluginPageMetadata.js';
 export type { IApiRouteConfig, HttpMethod, ApiRouteHandler, ApiMiddleware } from './IApiRouteConfig.js';
 export type {
     IPluginMetadata,

@@ -1,7 +1,7 @@
 /**
  * Resets generated plugin/widget registry files to empty stubs.
  *
- * Why this exists: the frontend and backend import from three registry files
+ * Why this exists: the frontend and backend import from four registry files
  * that are produced by generate-{backend,frontend}-plugin-registry.mjs at
  * build time. When plugins are present in src/plugins/, those generators emit
  * static imports into plugin source trees. That breaks `tsc --noEmit` because
@@ -46,16 +46,49 @@ const frontendPluginStub = `/**
  * AUTO-GENERATED FILE. DO NOT EDIT.
  *
  * This module is produced by scripts/generate-frontend-plugin-registry.mjs
- * and exposes a synchronous, statically-imported array of plugin frontends.
+ * and exposes a synchronous, statically-imported array of plugin frontends,
+ * page components included.
  *
- * Static imports are required so the plugin registry can be populated at
- * module load time on both server and client. CSS code splitting is preserved
- * because plugin frontend entry files use next/dynamic() for their page
- * components — only the manifest and dynamic wrappers are pulled in here.
+ * Only the browser bundle's plugin registry may import it. Next.js adds every
+ * client component reachable from a server component's imports to that
+ * route's first download, including the page components each plugin wraps in
+ * next/dynamic, so importing this from a server component would send every
+ * plugin's pages to every visitor. The client-only import below turns that
+ * mistake into a build error. The server reads pluginPages.generated.ts.
+ *
+ * Every plugin module is imported under a namespace binding and the IPlugin
+ * value is discovered via Object.values().find() at load time. Plugins whose
+ * module exposes no IPlugin-shaped export are reported and dropped from the
+ * resulting registry, never propagated as undefined into consumers.
  */
+import 'client-only';
 import type { IPlugin } from '@/types';
 
 export const frontendPlugins: IPlugin[] = [];
+export const failedPluginLoads: ReadonlyArray<{ readonly pluginId: string; readonly reason: string }> = [];
+`;
+
+const frontendPluginPagesStub = `/**
+ * AUTO-GENERATED FILE. DO NOT EDIT.
+ *
+ * This module is produced by scripts/generate-frontend-plugin-registry.mjs
+ * and lists every plugin's page declarations: paths, search-engine fields, and
+ * server fetchers, without components. The server-side plugin page registry
+ * reads it while rendering the catch-all routes.
+ *
+ * Each plugin is imported from its src/frontend/pages.ts (or the compiled file
+ * its exports."./frontend/pages" names), never from frontend.ts. Next.js adds
+ * every client component reachable from a server component's imports to that
+ * route's first download, so a server registry that imported frontend.ts would
+ * send every plugin's page components to every visitor.
+ *
+ * A plugin that ships no pages entry yet is imported from its frontend entry
+ * instead, marked below, and keeps that cost until it adds one.
+ */
+import type { IPluginPages } from '@/types';
+
+export const pluginPages: IPluginPages[] = [];
+export const failedPluginPageLoads: ReadonlyArray<{ readonly pluginId: string; readonly reason: string }> = [];
 `;
 
 const widgetStub = `/**
@@ -85,6 +118,7 @@ export const pluginWidgetComponents: Record<string, ComponentType<IPluginWidgetP
 const targets = [
     { path: join(repoRoot, 'src', 'backend', 'loaders', 'plugins.generated.ts'), content: backendPluginStub },
     { path: join(repoRoot, 'src', 'frontend', 'components', 'plugins', 'plugins.generated.ts'), content: frontendPluginStub },
+    { path: join(repoRoot, 'src', 'frontend', 'components', 'plugins', 'pluginPages.generated.ts'), content: frontendPluginPagesStub },
     { path: join(repoRoot, 'src', 'frontend', 'components', 'widgets', 'widgets.generated.ts'), content: widgetStub }
 ];
 

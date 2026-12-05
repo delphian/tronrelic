@@ -588,7 +588,7 @@ export default async function UnifiedPage({ params }: { params: Promise<IPagePar
                     dangerouslySetInnerHTML={{ __html: pluginStructuredDataJson }}
                 />
             )}
-            <PluginPageWithZones slug={slug} initialData={initialData} />
+            <PluginPageWithZones slug={slug} pluginId={pluginPage.pluginId} pagePath={pluginPage.path} initialData={initialData} />
         </>
     );
 }

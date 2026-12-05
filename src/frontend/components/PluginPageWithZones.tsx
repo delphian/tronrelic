@@ -45,6 +45,17 @@ import { PluginPageHandler } from './PluginPageHandler';
 interface PluginPageWithZonesProps {
     slug: string;
     /**
+     * The plugin the catch-all route resolved the request to, forwarded to
+     * PluginPageHandler so the browser renders that plugin's component for
+     * this page rather than whichever component matches the slug.
+     */
+    pluginId: string;
+    /**
+     * The page's path as the plugin registered it, wildcard included, used
+     * with `pluginId` to find the component.
+     */
+    pagePath: string;
+    /**
      * Server-fetched initial data from the plugin's IPageConfig.serverDataFetcher,
      * forwarded to the plugin component via PluginPageHandler. Plugins use this
      * for SSR-rendered body content (e.g., bazi-fortune's day pillar) so the
@@ -62,9 +73,12 @@ interface PluginPageWithZonesProps {
  * to the plugin itself, so core never has to know what one plugin's page says.
  *
  * @param slug - The URL path for the plugin page (e.g., '/whales', '/memo-tracker')
+ * @param pluginId - The plugin the route resolved the request to, forwarded to
+ *   PluginPageHandler for the component lookup
+ * @param pagePath - The page's registered path, forwarded with `pluginId`
  * @param initialData - Optional SSR-fetched data forwarded to the plugin component
  */
-export async function PluginPageWithZones({ slug, initialData }: PluginPageWithZonesProps) {
+export async function PluginPageWithZones({ slug, pluginId, pagePath, initialData }: PluginPageWithZonesProps) {
     // For plugin pages, the slug is the route and params are empty
     // (plugin-internal param parsing is handled by the plugin's page component)
     const route = slug;
@@ -75,7 +89,7 @@ export async function PluginPageWithZones({ slug, initialData }: PluginPageWithZ
     return (
         <>
             <WidgetZone name="plugin-content:before" widgets={widgets} layout={zones['plugin-content:before']} route={route} params={params} />
-            <PluginPageHandler slug={slug} initialData={initialData} />
+            <PluginPageHandler pluginId={pluginId} pagePath={pagePath} initialData={initialData} />
             <WidgetZone name="plugin-content:after" widgets={widgets} layout={zones['plugin-content:after']} route={route} params={params} />
         </>
     );

@@ -45,7 +45,7 @@ interface IPageParams {
  * 3. The page's serverDataFetcher, if it declares one, runs here so the
  *    component receives `initialData`, exactly as a public plugin page does
  * 4. PluginPageWithZones fetches widgets and wraps with widget zones
- * 5. PluginPageHandler checks plugin registry for matching page
+ * 5. PluginPageHandler finds the component for the plugin and path resolved in step 2
  * 6. Plugin component renders with system navigation and widget zones visible
  *
  * The fetcher runs without the visitor's cookies, so it can only use data
@@ -71,5 +71,5 @@ export default async function PluginAdminPage({ params }: { params: Promise<IPag
 
     const initialData = await runPluginServerDataFetcher(pageConfig, fullSlug, lang);
 
-    return <PluginPageWithZones slug={fullSlug} initialData={initialData} />;
+    return <PluginPageWithZones slug={fullSlug} pluginId={pageConfig.pluginId} pagePath={pageConfig.path} initialData={initialData} />;
 }

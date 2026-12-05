@@ -8,7 +8,7 @@
  */
 
 import 'server-only';
-import type { IRegisteredPageConfig } from './IRegisteredPageConfig';
+import type { IRegisteredPageDeclaration } from './IRegisteredPageDeclaration';
 import { buildServerDataContext } from './buildServerDataContext';
 
 /**
@@ -38,7 +38,7 @@ import { buildServerDataContext } from './buildServerDataContext';
  * @returns The fetched data, or undefined when the page declares no fetcher or the fetch failed.
  */
 export async function runPluginServerDataFetcher(
-    pageConfig: IRegisteredPageConfig,
+    pageConfig: IRegisteredPageDeclaration,
     slug: string,
     lang: string
 ): Promise<unknown> {

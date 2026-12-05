@@ -10,11 +10,11 @@ Adding pages used to require editing navigation components, route configuration,
 
 Backend `init()` calls `context.menuService.create()`, writing a database node and emitting `menu:updated`; the NavBar refetches and re-renders. Admin entries parent under `MAIN_SYSTEM_CONTAINER_ID`, and the menu service walks the parent chain to force `requiresAdmin: true` on every descendant — gating cannot be misconfigured.
 
-Frontend `pages` arrays are statically imported into `plugins.generated.ts` by `generate:plugins`, so the registry bootstraps synchronously — no fetch, no loading flash. The catch-all route (`app/[lang]/(site)/[...slug]/page.tsx`) consults `serverPluginRegistry` filtered by enabled manifests and returns 404 server-side for disabled plugins.
+A plugin declares its pages without components in `src/frontend/pages.ts` and attaches the components in `frontend.ts`. `generate:plugins` imports the first into `pluginPages.generated.ts` for the server and the second into `plugins.generated.ts` for the browser, both statically, so the registries bootstrap synchronously — no fetch, no loading flash. The catch-all route (`app/[lang]/(site)/[...slug]/page.tsx`) consults `serverPluginRegistry` filtered by enabled manifests and returns 404 server-side for disabled plugins. The server never imports `frontend.ts`, because Next.js would then send every plugin's page components to every visitor.
 
 ## Quick Reference
 
-Plugin needs UI? Set `manifest.frontend = true` (for pages) and `manifest.backend = true` (for menu registration). Backend `init()` registers menu nodes; frontend `frontend.ts` declares `pages` (and optionally `adminPages`); page components accept `{ context, initialData }` and never import from `apps/frontend`.
+Plugin needs UI? Set `manifest.frontend = true` (for pages) and `manifest.backend = true` (for menu registration). Backend `init()` registers menu nodes; `pages.ts` declares `pages` (and optionally `adminPages`) without components; `frontend.ts` spreads each declaration and adds its component; page components accept `{ context, initialData }` and never import from `apps/frontend`.
 
 ```bash
 npm --prefix src/plugins/trp-my-plugin run build
