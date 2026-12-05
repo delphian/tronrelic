@@ -24,6 +24,8 @@ export interface IMenuCategory {
         _id?: string;
         label: string;
         description?: string;
+        /** Heading the child's card is grouped under on this landing page; see `IMenuNode.section`. */
+        section?: string;
         url: string;
         icon?: string;
     }[];

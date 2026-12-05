@@ -12,6 +12,8 @@ export type { IStakingRewardsSnapshot } from './IStakingRewardsSnapshot.js';
 export { STAKING_REWARDS_PATH } from './STAKING_REWARDS_PATH.js';
 export { STAKING_REWARDS_WIDGET_TYPE_ID } from './STAKING_REWARDS_WIDGET_TYPE_ID.js';
 export { TOOLS_JOB_PREFIX } from './TOOLS_JOB_PREFIX.js';
+export { TOOLS_MENU_SECTIONS } from './TOOLS_MENU_SECTIONS.js';
+export type { ToolsMenuSection } from './ToolsMenuSection.js';
 export { ENERGY_ESTIMATOR_PATH } from './ENERGY_ESTIMATOR_PATH.js';
 export { ENERGY_ESTIMATOR_WIDGET_TYPE_ID } from './ENERGY_ESTIMATOR_WIDGET_TYPE_ID.js';
 export { TIMESTAMP_CONVERTER_PATH } from './TIMESTAMP_CONVERTER_PATH.js';

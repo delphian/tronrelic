@@ -4,7 +4,7 @@ import { MenuService } from '../services/menu.service.js';
 import { ADMIN_NAMESPACES } from '../constants.js';
 import { isAdmin } from '../../../api/middleware/admin-auth.js';
 import type { IMenuNode, IMenuNodeWithChildren, IMenuTree, IMenuViewer, IAuthSession } from '@/types';
-import { SEARCH_TITLE_LIMITS } from '@/types';
+import { SEARCH_TITLE_LIMITS, MENU_SECTION_MAX_LENGTH } from '@/types';
 
 /**
  * Acceptable namespace identifiers. Lowercase ASCII, hyphens allowed,
@@ -91,6 +91,20 @@ const seoTitleField = z
     .optional();
 
 /**
+ * The heading a node's card sits under on its parent's landing page
+ * (`IMenuNode.section`). Trimmed so siblings that differ only by stray
+ * spaces still group together. An empty string is kept rather than coerced
+ * away, because sending it is how an admin clears a section a module set in
+ * code.
+ */
+const sectionField = z
+    .string()
+    .trim()
+    .max(MENU_SECTION_MAX_LENGTH)
+    .regex(SAFE_TEXT_REGEX, 'Section may not contain control characters')
+    .optional();
+
+/**
  * Zod schema for creating a new menu node.
  *
  * Validates request body for POST /api/menu endpoint. All fields except label
@@ -121,6 +135,12 @@ const createNodeSchema = z.object({
         .max(500)
         .regex(SAFE_TEXT_REGEX, 'Description may not contain control characters')
         .optional(),
+
+    /**
+     * Optional heading the node's card is grouped under on its parent's
+     * landing page. Empty means no section.
+     */
+    section: sectionField,
 
     /**
      * Optional `<title>` for the node's category landing page. Empty uses
@@ -204,6 +224,7 @@ const updateNodeSchema = z.object({
         .max(500)
         .regex(SAFE_TEXT_REGEX, 'Description may not contain control characters')
         .optional(),
+    section: sectionField,
     seoTitle: seoTitleField,
     url: emptyStringAsUndefined(
         z

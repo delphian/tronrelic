@@ -421,6 +421,13 @@ describe('ToolsModule', () => {
             for (const call of childCalls) {
                 expect((call[0] as { parent: string }).parent).toBe(parentId);
             }
+
+            // Each child carries its landing page section, which groups its card on /tools
+            for (const page of TOOL_PAGES) {
+                expect(mockMenu.create).toHaveBeenCalledWith(
+                    expect.objectContaining({ url: page.url, section: page.section })
+                );
+            }
         });
 
         it('should mount tools router at /api/tools during run()', async () => {

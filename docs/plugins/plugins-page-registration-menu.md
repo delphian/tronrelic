@@ -38,6 +38,7 @@ export const myBackendPlugin = definePlugin({
 | `icon` | Lucide icon name (e.g. `BarChart3`, `Activity`, `Settings`) |
 | `order` | Sort position; lower = earlier; default 999 |
 | `parent` | Parent node `_id`, or `null` for top-level |
+| `section` | Heading the node's card is grouped under on its parent's category landing page; siblings with the same text share a heading. Under Tools, use one of the headings in `ToolsMenuSection` with an `order` inside that section's band (see the [tools module README](../../src/backend/modules/tools/README.md#menu-registration)) |
 | `enabled` | Master switch; `false` also turns off the node's category landing page |
 | `hidden` | `true` removes the node and its children from navigation only; its landing page and card on the parent's landing page keep working |
 | `requiresGroups` | OR-of-membership across admin-defined groups |

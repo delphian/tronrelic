@@ -7,6 +7,12 @@
  * instead of being styled separately in each.
  *
  * It uses no hooks, so a server component can render it.
+ *
+ * When the list it sits in is phone-width, the icon moves beside the heading
+ * and the padding steps down, so a landing page with many cards takes less
+ * scrolling. The card queries its nearest size container rather than its own
+ * width, because a desktop grid column can be narrower than a phone screen
+ * and the cards there should keep their full layout.
  */
 
 import type { ReactNode } from 'react';
@@ -21,7 +27,7 @@ export interface ILinkCardProps {
     title: string;
     /** One or two sentences under the heading; left out when the page has none. */
     description?: string;
-    /** An icon drawn above the heading, such as a lucide-react icon at 24px. */
+    /** An icon drawn above the heading, or beside it on a phone, such as a lucide-react icon at 24px. */
     icon?: ReactNode;
 }
 
@@ -30,7 +36,8 @@ export interface ILinkCardProps {
  *
  * The heading is an `<h3>`, because the card sits under the landing page's
  * own `<h1>` in a list of peers, and the entire card is the link so the
- * click target is as large as the card.
+ * click target is as large as the card. The icon and heading share a header
+ * element so the stylesheet can stack them or set them side by side.
  *
  * @param props - The link, the heading, and the optional description and icon.
  * @returns The card.
@@ -38,8 +45,10 @@ export interface ILinkCardProps {
 export function LinkCard({ href, title, description, icon }: ILinkCardProps) {
     return (
         <Link href={href} className={styles.card}>
-            {icon && <div className={styles.card__icon}>{icon}</div>}
-            <h3 className={styles.card__title}>{title}</h3>
+            <div className={styles.card__header}>
+                {icon && <div className={styles.card__icon}>{icon}</div>}
+                <h3 className={styles.card__title}>{title}</h3>
+            </div>
             {description && <p className={styles.card__description}>{description}</p>}
         </Link>
     );

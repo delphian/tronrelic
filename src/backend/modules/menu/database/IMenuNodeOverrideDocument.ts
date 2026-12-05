@@ -16,6 +16,12 @@ export interface IMenuNodeOverrideDocument {
     icon?: string;
     label?: string;
     description?: string;
+    /**
+     * Section heading on the parent's landing page. See `IMenuNode.section`.
+     * An empty string is kept, because it is how an admin clears a section
+     * the registering code sets.
+     */
+    section?: string;
     /** Landing page title for search engines. See `IMenuNode.seoTitle`. */
     seoTitle?: string;
     enabled?: boolean;

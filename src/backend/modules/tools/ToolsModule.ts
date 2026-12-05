@@ -447,6 +447,7 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
                     url: child.url,
                     icon: child.icon,
                     order: child.order,
+                    section: child.section,
                     parent: parentId,
                     enabled: true
                 })
