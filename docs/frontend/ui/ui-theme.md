@@ -1,16 +1,14 @@
 # Theme System
 
-TronRelic's theme system lets administrators create custom CSS that overrides design tokens at runtime. Themes persist in MongoDB, cache in Redis, and apply via SSR injection with client-side switching.
+A theme is a block of CSS that overrides design tokens at runtime, so an administrator can change the site's colours and backgrounds without editing source files. The `trp-themes` plugin stores and serves themes. This document covers the design-token side: what a theme can override, how the override reaches components, and what component code must do to stay themable. The plugin's admin page, REST routes, storage, and operator runbook are in the [trp-themes README](../../../src/plugins/trp-themes/README.md).
 
 ## Why This Matters
 
-Customizing the application's appearance without a theme system means modifying source files — every update fragments and breaks. The theme system makes brand customization, multiple visual variants, and user-selectable appearance into runtime config. Skipping it scatters hardcoded overrides across the codebase that survive nothing.
+A theme can only change values that flow through `var(--token)`. A component that hardcodes a colour, or uses `!important`, keeps its default look while the rest of the page changes around it. Every component and plugin stylesheet must therefore use design tokens for every visual value.
 
-## How Themes Work
+## How a Theme Reaches the Page
 
-### CSS Cascade via the data-theme Attribute
-
-Default tokens live on `:root` in `semantic-tokens.scss`. A theme wraps its overrides in `[data-theme="UUID"]`, which beats `:root` on specificity. The root layout sets the attribute on `<html>`, and every component consuming `var(--token-name)` automatically receives the themed value.
+Default token values live on `:root` in `semantic-tokens.scss`. Every theme's CSS targets the shared selector `[data-theme="active"]`, and the plugin rewrites any other selector to that one when a theme is saved.
 
 ```css
 /* Default in semantic-tokens.scss */
@@ -18,127 +16,53 @@ Default tokens live on `:root` in `semantic-tokens.scss`. A theme wraps its over
     --color-primary: #4b8cff;
 }
 
-/* Theme override stored in database */
-[data-theme="a1b2c3d4-..."] {
+/* A stored theme */
+[data-theme="active"] {
     --color-primary: #ff6b35;
 }
 ```
 
-### SSR Injection
+During server rendering the plugin contributes through two hooks. `HOOKS.ssr.headFragments` adds one `<style>` block per active theme to `<head>`, ordered so a theme's dependencies come first. `HOOKS.ssr.htmlAttributes` sets `data-theme="active"` on `<html>` when at least one theme is active. Every component reading `var(--token)` then receives the themed value on first paint, with no repaint after hydration.
 
-The root layout fetches active themes from `/api/system/themes/active`, reads the user's selected theme ID from the `theme` cookie, injects only the selected theme's CSS into `<head>`, and sets `data-theme` on `<html>` — all during SSR. Users see the right theme on first paint, no flash, no repaint after hydration. The `ThemeToggle` component takes over for client-side switching.
+All active themes apply together, to every visitor. There is no per-visitor selection and no theme toggle in the site header. Disabling the plugin stops both contributions, and the site falls back to the defaults.
 
-### Dependency Resolution
+## What a Theme Can Override
 
-Themes can depend on other themes (base + variant composition). The backend topologically sorts them so dependencies load before dependents. Circular dependencies throw on activation.
+A theme can override any custom property in [primitives.scss](../../../src/frontend/app/primitives.scss) or [semantic-tokens.scss](../../../src/frontend/app/semantic-tokens.scss). The plugin's **New** button fills the editor with every token from both files, so the template is always the complete list.
 
-### Selector Normalization
+Component code may reference only Layer 2 tokens, never the Layer 1 scales (`--spacing-N`, `--radius-N`, and the raw `--font-size-*` scale). That restriction does not apply inside a theme. A theme is the remap layer, so overriding a Layer 1 scale to shift every token built on it is legitimate. See [ui-design-token-layers.md](./ui-design-token-layers.md) for the layer rule.
 
-Even if you copy CSS from another theme — `[data-theme="someone-elses-uuid"] { ... }` — the backend normalizes the selector to match the saving theme's UUID. Copy-paste between themes works.
+## Background Image Layers
 
-## Creating Themes
+Seven tokens let a theme place a background image behind a layout surface. Each defaults to `none`.
 
-### Admin Interface
+| Token | Applies to |
+|-------|-----------|
+| `--body-bg-image` | The whole site, fixed behind all content |
+| `--page-bg-image` | `<Page>` |
+| `--page-header-bg-image` | `<PageHeader>` |
+| `--card-bg-image` | `<Card>` |
+| `--stack-bg-image` | `<Stack>` |
+| `--grid-bg-image` | `<Grid>` |
+| `--section-bg-image` | `<Section>` |
 
-Navigate to `/system/theme`. The "New" button auto-generates a complete CSS template containing every available CSS variable, organized by section, by reading `primitives.css` and `semantic-tokens.css`. The page also offers icon selection, syntax-validated CSS editor, dependency selection, and an active toggle.
+Each layer has `-opacity`, `-size`, and `-position` companions, such as `--card-bg-opacity`. The body layer also has `-repeat` and `-attachment`. Keep `-opacity` between about 0.06 and 0.10, because a stronger image pulls the eye away from the data.
 
-```css
-[data-theme="your-theme-uuid"] {
-    /* Override only tokens you need to change */
-    --color-primary: #ff6b35;
-    --body-bg-image: url('/images/custom-background.svg');
-    --card-bg-image: url('/images/card-decoration.svg');
-}
-```
-
-Override only what you need — defaults apply for everything else.
-
-### Workflow
-
-1. Navigate to `/system/theme`
-2. Click "New" — the editor populates with the full token template
-3. Set a theme name and pick a Lucide icon for the toggle
-4. Edit the CSS variables you want to change
-5. Optionally select dependency themes that load first
-6. Toggle "Enable theme immediately" if desired
-7. Save
-
-### What Tokens Can a Theme Override?
-
-Any CSS custom property in the design system. The complete catalog is the source — browse [primitives.scss](../../../src/frontend/app/primitives.scss) (the three foundation scales) and [semantic-tokens.scss](../../../src/frontend/app/semantic-tokens.scss) (everything else). The admin's auto-generated template contains them all. For the conceptual hierarchy, see [ui-design-token-layers.md](./ui-design-token-layers.md).
-
-**Note on the layer rule:** Component CSS may reference Layer 2 only, never the Layer 1 foundation scales (`--spacing-N`, `--radius-N`, raw `--font-size-*`). Themes are different — they *are* the remap layer, so overriding a foundation scale is legitimate when a theme needs to shift it wholesale. The component-code restriction does not apply inside `[data-theme="..."]` blocks.
-
-## Background Image System
-
-The theme system exposes seven background image layers — the most theme-specific surfaces in the design. Each layer has companion tokens (`-opacity`, `-size`, `-position`; the body layer additionally exposes `-repeat` and `-attachment`).
-
-| Token | Applies To | Default |
-|-------|-----------|---------|
-| `--body-bg-image` | Site-wide, fixed behind all content | `none` |
-| `--page-bg-image` | `<Page>` layout component | `none` |
-| `--page-header-bg-image` | `<PageHeader>` component | `none` |
-| `--card-bg-image` | `<Card>` component | `none` |
-| `--stack-bg-image` | `<Stack>` layout component | `none` |
-| `--grid-bg-image` | `<Grid>` layout component | `none` |
-| `--section-bg-image` | `<Section>` layout component | `none` |
-
-| Suffix | Purpose | Example Values |
-|--------|---------|----------------|
-| `-opacity` | Transparency (0 = invisible, 1 = solid) | `0.08` |
-| `-size` | Image dimensions | `140px`, `cover`, `contain` |
-| `-position` | Placement within container | `bottom right`, `center` |
-| `-repeat` | Tiling (body layer only) | `no-repeat`, `repeat` |
-| `-attachment` | Scroll behavior (body layer only) | `fixed`, `scroll` |
-
-Layout components also accept the `noBackgroundImage` prop to opt specific instances out:
+A single instance can opt out with the `noBackgroundImage` prop, which `<Page>`, `<PageHeader>`, `<Card>`, `<Stack>`, `<Grid>`, and `<Section>` all accept:
 
 ```tsx
-<Page noBackgroundImage>
-    <Card noBackgroundImage>Content</Card>
-</Page>
+<Card noBackgroundImage>Content</Card>
 ```
 
-**Asset format:** SVG for logos and decorations (scalable, tiny); optimized PNG/WebP for textures. Upload to `/public/images/` or use absolute URLs.
+## Keeping Components Themable
 
-## Theme Toggle Component
-
-`ThemeToggle` renders one button per active theme in the site header. Each button shows the theme's Lucide icon with an active indicator when selected. Clicking an inactive theme activates it; clicking the active theme reverts to defaults. Selection persists in the `theme` cookie for one year. The component follows the SSR + Live Updates pattern — initial themes arrive from the server, no loading state.
-
-## Plugin Compatibility
-
-Plugins consume the same tokens, so any `var(--color-primary)` in a plugin component automatically receives the themed value. Plugin CSS must use design tokens (never hardcoded values) and avoid `!important` — both break theme overrides. Test new themes against all enabled plugins.
-
-## Assets to Prepare
-
-Before creating a theme, gather:
-
-1. **Brand colors** — primary, secondary, and accent in hex
-2. **Logo variations** — SVG, simple single-color works best as watermark
-3. **Background textures** (optional) — keep subtle, high opacity competes with content
-4. **Toggle icon** — Lucide icon name (browse at lucide.dev/icons)
-
-## Design Considerations
-
-**Plugin coverage** — Plugins consume the same tokens. Test the theme against every enabled plugin before activating: a contrast that works in core might fail in a plugin.
-
-**Interactive states** — Changing `--color-primary` cascades to links, focus rings, active states, hover states. Verify those, not just static screens.
-
-**Subtle backgrounds** — `-opacity` between 0.06 and 0.10 adds visual interest without competing with content; higher values pull the eye off data.
+- Use design tokens for every colour, spacing value, size, and shadow, and never use `!important`. Both rules apply to plugin stylesheets as much as to core ones.
+- A Layer 2 token that a theme is expected to change must derive from the brand tokens, so a theme's override of `--color-primary` reaches it. See [Layer 2 Composition Rules](./ui-design-token-layers.md#layer-2-composition-rules).
+- Before activating a theme, check it against every enabled plugin and against hover, focus, and active states. Changing `--color-primary` reaches links, focus rings, and buttons, and a contrast that works in core pages can fail in a plugin.
 
 ## Further Reading
 
-**Detail docs:**
-- [ui-design-token-layers.md](./ui-design-token-layers.md) — Layer boundary, the consumption rule, breakpoints
-- [ui-components.md](./ui-components.md) — Components that consume design tokens
-- [ui-scss-modules.md](./ui-scss-modules.md) — How component CSS Modules reference tokens
-
-**Source files:**
-- [primitives.scss](../../../src/frontend/app/primitives.scss) — Layer 1: spacing, radius, font-size scales
-- [semantic-tokens.scss](../../../src/frontend/app/semantic-tokens.scss) — Layer 2: the consumable surface
-- [components/ui/](../../../src/frontend/components/ui/) — UI primitives
-- [components/layout/](../../../src/frontend/components/layout/) — Layout primitives
-
-**Related:**
-- [react.md](../react/react.md) — SSR + Live Updates pattern (used by ThemeToggle)
-- [modules.md](../../system/modules/modules.md) — Backend module architecture (ThemeModule)
+- [trp-themes README](../../../src/plugins/trp-themes/README.md) — the admin page at `/system/plugins/themes/settings`, REST routes, storage, selector rewriting, and the operator runbook
+- [ui-design-token-layers.md](./ui-design-token-layers.md) — the layer rule, composition rules, and density
+- [system-hooks.md](../../system/system-hooks.md) — the `ssr.headFragments` and `ssr.htmlAttributes` hooks the plugin contributes to
+- [ui-components.md](./ui-components.md) — the components that consume design tokens

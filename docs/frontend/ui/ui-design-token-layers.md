@@ -1,10 +1,10 @@
 # Design Tokens
 
-TronRelic's design tokens are CSS variables that name design decisions (colors, spacing, typography, radii, shadows). The system follows the three-layer pattern used by W3C-DTCG, Material Design, Adobe Spectrum, and Shopify Polaris — foundation scales at the bottom, the consumable surface in the middle, component code on top.
+TronRelic's design tokens are CSS variables that name design decisions (colors, spacing, typography, radii, shadows). They come in three layers: foundation scales at the bottom, the consumable surface in the middle, and component code on top.
 
 ## Why This Matters
 
-Hardcoded values fragment the UI and make theming impossible. Layering gives a single source of truth at each level: change one Layer 2 token and every component using it updates; theme switching is a remap, not a rewrite. The price of breaking the layering is exactly what it sounds like — token names that lie, themes that don't propagate, mobile breakpoints that redefine "medium" until the word means nothing.
+Hardcoded values fragment the UI and make theming impossible. Layering gives a single source of truth at each level: change one Layer 2 token and every component using it updates, and a theme is a remap rather than a rewrite. Breaking the layering leaves token names that no longer describe their values, themes that do not reach every component, and breakpoints that redefine what "medium" means.
 
 ## The Rule
 
@@ -22,7 +22,7 @@ Three scales and nothing else: `--spacing-1…16`, `--radius-1…6`, `--font-siz
 
 Everything component code may reference. Naming here is **deliberately mixed**: `--color-primary` and `--card-padding-md` describe use cases, `--gap-md` and `--shadow-sm` describe values, and all four belong because all four are endpoints.
 
-The boundary between Layer 1 and Layer 2 is **input versus endpoint**, not primitive-name versus semantic-name. `--shadow-sm` reads like a primitive but nothing composes from it, so it is Layer 2. `--spacing-7` is an input to `--gap-md`, so it is Layer 1. This is the same line Material draws between `md.ref.*` and `md.sys.*`, where the consumable layer likewise mixes `md.sys.color.primary` with `md.sys.shape.corner.large`.
+The boundary between Layer 1 and Layer 2 is **input versus endpoint**, not primitive-name versus semantic-name. `--shadow-sm` reads like a primitive but nothing composes from it, so it is Layer 2. `--spacing-7` is an input to `--gap-md`, so it is Layer 1.
 
 Prefer the use-case name when one fits — `--card-padding-md` inside a card rather than `--gap-md` — because it carries intent and gives a theme a narrower handle. **This is guidance, not a rule.** The value-named scales exist precisely for what use-case names do not cover, and reaching for one is not a violation.
 
@@ -69,7 +69,7 @@ When a token needs a variant of a brand color and no alpha-ladder entry fits, de
 --button-primary-shadow: 0 20px 36px color-mix(in srgb, var(--color-primary) 25%, transparent);
 ```
 
-`color-mix(in srgb, …)` is supported across all evergreen browsers since early 2023. Prefer it over hand-computed rgba values whose RGB triple decouples from `--color-primary` and stops themable.
+Prefer `color-mix()` over a hand-computed rgba value, whose RGB triple is disconnected from `--color-primary` and so stops following the theme.
 
 ### Text-Contrast Companions
 
@@ -161,62 +161,17 @@ A token that should scale must be declared in the density block rather than the 
 
 ## Breakpoints
 
-Breakpoints are **SCSS variables** in `_breakpoints.scss`, not CSS custom properties — CSS variables cannot be used in `@media` or `@container` queries. Asia-optimized: 360px is the dominant mobile width in Asia (~13.73% market share vs. 10.12% globally), so the mobile tier splits into three steps to handle mid-range Android density.
-
-| SCSS Variable | Value | Target |
-|---------------|-------|--------|
-| `$breakpoint-mobile-sm` | 360px | Legacy / very small devices |
-| `$breakpoint-mobile-md` | 480px | Primary mobile target (mid-range Android) |
-| `$breakpoint-mobile-lg` | 768px | Large phones, landscape |
-| `$breakpoint-tablet` | 1024px | Tablets, small laptops |
-| `$breakpoint-desktop` | 1200px | Desktop displays |
-| `$breakpoint-desktop-lg` | 1440px | Wide desktop / 1440p monitors; site-wide content cap |
-| `$breakpoint-desktop-xl` | 1920px | Full HD |
-| `$breakpoint-mobile` *(alias)* | = `$breakpoint-mobile-lg` (768px) | Convenience for the common mobile cutoff |
-
-Container queries are preferred over viewport media queries; reserve `@media` for global layout in `app/[lang]/layout.tsx`. The variable interpolation gotcha (`#{$breakpoint-mobile-md}` inside `@container`) lives in [ui-responsive-design.md](./ui-responsive-design.md).
-
-```scss
-@use '../../../app/breakpoints' as *;
-
-.component {
-    container-type: inline-size;
-}
-
-@container (max-width: #{$breakpoint-mobile-md}) {
-    .component { /* 480px and below */ }
-}
-```
+Breakpoints are SCSS variables, not tokens. The table, the import line, and the interpolation rule for `@container` are in [ui-responsive-design.md](./ui-responsive-design.md#breakpoint-reference).
 
 ## Theme Customization
 
-Themes override semantic tokens via custom CSS attached to a `[data-theme="UUID"]` selector — no source-file changes needed. Themes persist in MongoDB and apply via SSR injection. See [ui-theme.md](./ui-theme.md) before creating or modifying a theme.
+A theme overrides tokens with CSS under the shared `[data-theme="active"]` selector, which the `trp-themes` plugin injects at runtime, so no source file changes. Read [ui-theme.md](./ui-theme.md) before creating a theme or changing a token a theme is expected to override.
 
 ## Auditing Token Compliance
 
-Drift accumulates quietly. A periodic grep catches most of it:
+Run `scripts/audit-design-tokens.sh` from the `tronrelic/` directory, or pass `--summary` for counts alone. It reports three kinds of drift: component code that references Layer 1, colour literals in component and plugin stylesheets, and blue or cyan literals in `semantic-tokens.scss` that should derive from `--color-primary`. The Layer 1 check has a known backlog of spacing and raw font-size references, and it reports every hit without knowing which lines a change touched. Treat a hit as a regression only when your own diff added or changed that line, and as existing debt otherwise.
 
-```bash
-# Component code reaching into Layer 1 — the boundary violation
-grep -rnE 'var\(\s*--(spacing-[0-9]+|radius-[1-6]|font-size-(xxs|xs|sm|base|md|lg|xl|2xl|3xl))\s*\)' \
-    src/frontend src/plugins --include="*.scss" --include="*.css" \
-    --exclude-dir=.next --exclude-dir=dist --exclude-dir=node_modules \
-    | grep -v 'app/semantic-tokens.scss'
-
-# Color literals in component and plugin code
-grep -rnE 'rgba?\(|#[0-9a-fA-F]{6}' \
-    src/frontend/components src/frontend/modules src/frontend/features src/plugins \
-    --include="*.scss" 2>/dev/null \
-    | grep -vE 'var\(--|/\*|//'
-
-# Layer 2 — blue/cyan literals that should derive from --color-primary/secondary
-grep -nE 'rgba?\(([0-9]+,\s*){2}(2[0-9]{2}|1[5-9][0-9])' \
-    src/frontend/app/semantic-tokens.scss
-```
-
-The first grep currently reports a known backlog (~1,170 sites across 78 files, all `--spacing-*` and raw `--font-size-*`); radius is clean. Treat new hits as regressions, not as part of that backlog.
-
-Hits are either real violations (replace with semantic tokens, the alpha ladder, or `color-mix()`) or intentional literals from the exception carveout above. The latter should already carry an explaining comment; if they don't, add one and consider whether a plugin-local variable would be cleaner.
+Each hit is either a real violation, to replace with a semantic token, the alpha ladder, or `color-mix()`, or an intentional literal from the exceptions above. An intentional literal should carry a comment saying so. If it does not, add one, and consider whether a plugin-local variable would be cleaner.
 
 ## Further Reading
 
@@ -225,8 +180,9 @@ Hits are either real violations (replace with semantic tokens, the alpha ladder,
 - [semantic-tokens.scss](../../../src/frontend/app/semantic-tokens.scss) — Semantic tokens + curated t-shirt scales
 - [globals.scss](../../../src/frontend/app/globals.scss) — Global utility classes
 - [_breakpoints.scss](../../../src/frontend/app/_breakpoints.scss) — Breakpoint variables (single source of truth)
+- [audit-design-tokens.sh](../../../scripts/audit-design-tokens.sh) — The token compliance audit
 
 **Related docs:**
 - [ui-scss-modules.md](./ui-scss-modules.md) — How component CSS Modules consume these tokens
 - [ui-responsive-design.md](./ui-responsive-design.md) — Container queries and the SCSS interpolation gotcha
-- [ui-theme.md](./ui-theme.md) — Theme system, admin overrides, SSR injection
+- [ui-theme.md](./ui-theme.md) — What a theme can override, how it reaches the page, and keeping components themable

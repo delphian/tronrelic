@@ -10,7 +10,7 @@ The frontend grew out of a flat `components/` + `store/slices/` + `hooks/` layou
 
 **Code organization:** New work goes in `src/frontend/modules/<name>/`. Each module exports through `index.ts`. Consumers import from the module root, never internal paths. Routes in `app/` are thin wrappers that import and render. The legacy `features/` directory is read-only — touch it only to maintain existing code. See [frontend-architecture-modules.md](./frontend-architecture-modules.md).
 
-**Environment access:** Server code calls `getServerConfig()` from `@/lib/serverConfig`. Client code calls `getRuntimeConfig()` from `@/lib/runtimeConfig`. Never read `process.env.*` directly. `NEXT_PUBLIC_*` variables are forbidden — they bake URLs at build time and break the universal Docker image. The legacy `@/lib/config` module is deprecated for the same reason. See [frontend-architecture-runtime-config.md](./frontend-architecture-runtime-config.md).
+**Environment access:** Server code fetches from the backend through `getServerSideApiUrlWithPath()` in `lib/api-url.ts` and reads `siteUrl` from `getServerConfig()` in `lib/serverConfig.ts`. Client code calls `getRuntimeConfig()` in `lib/runtimeConfig.ts`. Never read `process.env.*` directly. `NEXT_PUBLIC_*` variables are forbidden — they bake URLs at build time and break the universal Docker image. See [frontend-architecture-runtime-config.md](./frontend-architecture-runtime-config.md).
 
 ## Top-Level Layout
 

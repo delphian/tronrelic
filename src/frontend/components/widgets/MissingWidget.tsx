@@ -33,14 +33,14 @@ export function MissingWidget({ widgetId, data }: IMissingWidgetProps) {
     let result: JSX.Element | null = null;
     if (process.env.NODE_ENV === 'development') {
         result = (
-            <div className="surface surface--padding-md border border-dashed border-border">
-                <p className="text-sm text-muted mb-2">
+            <div>
+                <p className="text-muted">
                     Widget: <code>{widgetId}</code> (no component registered)
                 </p>
-                <p className="text-xs text-muted mb-2">
+                <p className="text-muted">
                     Export this widget from <code>src/frontend/widgets/index.ts</code>
                 </p>
-                <pre className="text-xs overflow-auto max-h-48 bg-surface-elevated p-2 rounded">
+                <pre>
                     {JSON.stringify(data, null, 2)}
                 </pre>
             </div>

@@ -1,8 +1,10 @@
 /**
  * Runtime Configuration for Server-Side Rendering
  *
- * This module provides the SINGLE SOURCE OF TRUTH for all URL configuration used by SSR code.
- * It fetches configuration from the backend's SystemConfigService once at container startup
+ * Serves the runtime configuration server-side code needs: the public siteUrl, the apiUrl and
+ * socketUrl handed to the browser, and chain parameters. Server-side fetches to the backend do not
+ * use apiUrl, which is the public address; they go through getServerSideApiUrl() in lib/api-url.ts.
+ * It fetches configuration from the backend's SystemConfigService on the first call
  * and caches it in memory for the lifetime of the container.
  *
  * Why this exists:
@@ -19,7 +21,7 @@
  * Usage pattern:
  * ```typescript
  * // In layout.tsx, generateMetadata(), or any server component
- * import { getServerConfig } from '@/lib/serverConfig';
+ * import { getServerConfig } from '../../lib/serverConfig'; // relative path; there is no @/lib alias
  *
  * export async function generateMetadata(): Promise<Metadata> {
  *   const { siteUrl } = await getServerConfig();
@@ -33,7 +35,8 @@
  * IMPORTANT:
  * - ONLY call this from server-side code (server components, SSR functions)
  * - DO NOT call from client components (use getRuntimeConfig() instead)
- * - The legacy lib/config.ts module was removed; this and lib/runtimeConfig.ts are the only config sources
+ * - The legacy lib/config.ts module was removed. URL configuration comes from this module on the server,
+ *   lib/runtimeConfig.ts in the browser, and lib/api-url.ts for server-side fetches to the backend
  */
 
 import { getServerSideApiUrl } from './api-url';

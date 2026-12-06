@@ -10,35 +10,40 @@ Skipping these patterns produces prop drilling, duplicated WebSocket logic, hydr
 
 **The foundational rule for every public-facing component.** Render fully on the server with real data, then hydrate for interactivity and live updates. No loading flash on initial render.
 
-Server component fetches data and passes it as a prop. Client component initializes state from that prop, hydrates Redux on mount, and subscribes via WebSocket in `useEffect` after hydration.
+The server component fetches the data and passes it to the client component as a prop. The client component initializes its state from that prop, so its first render in the browser matches the HTML the server sent. It attaches its socket listener inside `useEffect`, which runs only after hydration, and removes the listener in the effect's cleanup.
 
-Canonical implementation — `app/[lang]/(site)/page.tsx` + `features/transactions/components/TransactionFeed/TransactionFeed.tsx`:
+The profile page is the working example in core. `app/[lang]/(site)/(core)/profile/page.tsx` fetches the account's wallets on the server and passes them through `ProfileView` to `modules/user/components/WalletManager/WalletManager.tsx`. Abridged:
 
 ```typescript
-// app/[lang]/(site)/page.tsx — Server Component
-export default async function HomePage() {
-    const { apiUrl } = await getServerConfig();
-    const response = await fetch(`${apiUrl}/blockchain/latest`, { cache: 'no-store' });
-    const { transactions } = await response.json();
-    return <TransactionFeed initialTransactions={transactions} />;
+// app/[lang]/(site)/(core)/profile/page.tsx
+/** Server component: fetches through the internal backend address and hands the result down. */
+export default async function ProfilePage() {
+    const apiUrl = getServerSideApiUrlWithPath();
+    const [initialWallets, initialProgress] = await Promise.all([
+        fetchInitialWallets(apiUrl),
+        fetchInitialProgress(apiUrl)
+    ]);
+    return <ProfileView initialWallets={initialWallets} initialProgress={initialProgress} />;
 }
 
-// features/transactions/components/TransactionFeed/TransactionFeed.tsx
+// modules/user/components/WalletManager/WalletManager.tsx
 'use client';
-export function TransactionFeed({ initialTransactions }: { initialTransactions: TronTransactionDocument[] }) {
-    const dispatch = useAppDispatch();
-    const transactions = useAppSelector(state => state.transactions.transactions);
-    const subscription = useMemo(() => ({ transactions: { minAmount: 10_000 } }), []);
-
-    useSocketSubscription(subscription); // live updates AFTER hydration
+/** Client component: renders from the server's data at once, then follows live updates. */
+export function WalletManager({ initialWallets, initialProgress }: IWalletManagerProps) {
+    const [wallets, setWallets] = useState<ILinkedWallet[]>(initialWallets);
+    const [progress, setProgress] = useState<IAccountIngestionProgress[]>(initialProgress);
 
     useEffect(() => {
-        if (initialTransactions.length) dispatch(setTransactions(initialTransactions));
-    }, [dispatch, initialTransactions]);
-
-    return <>{transactions.map(t => <TransactionRow key={t.txID} {...t} />)}</>;
+        const socket = getSocket();
+        const handler = (): void => { void refreshProgress(); };
+        socket.on(HISTORY_STATS_EVENT, handler);
+        return () => { socket.off(HISTORY_STATS_EVENT, handler); };
+    }, [refreshProgress]);
+    // ...
 }
 ```
+
+This event carries no payload, so the handler refetches. When an event carries the new data, pass it straight to the state setter. Plugin pages follow the same shape through the WebSocket client on their context; see [plugins-websocket-subscriptions.md](../../plugins/plugins-websocket-subscriptions.md).
 
 ### Critical Rules
 
@@ -46,7 +51,7 @@ export function TransactionFeed({ initialTransactions }: { initialTransactions: 
 |------|---------|-------|
 | Initialize state from props | `useState(initialData)` or hydrate Redux from prop | `useState([])` then fetch |
 | No initial loading state | Render content immediately | "Loading…" spinner on mount |
-| Fetch in server component | `async function Page()` with `getServerConfig()` | `useEffect(() => fetch())` |
+| Fetch in server component | `async function Page()` fetching from `getServerSideApiUrlWithPath()` | `useEffect(() => fetch())` |
 | Client receives data as prop | `<Component initialData={data} />` | Component fetches its own data |
 
 Empty initial state breaks hydration: server HTML has content, client first render is empty, React refuses to attach. SSR-first keeps server and client output identical.
@@ -81,10 +86,14 @@ Actual order from `providers.tsx`:
    <SessionProvider>                    ← Better Auth session, SSR-seeded from ssrSession
     <ToastProvider>                     ← useToast()
      <ModalProvider>                    ← useModal()
-      <FrontendPluginContextProvider>
+      <FrontendPluginContextProvider>   ← plugin DI: UI, layout, api, charts, websocket
        <MenuIconSeedProvider>           ← server-rendered menu icons, wraps the viewports too
         <SocketBridge />                ← single Socket.IO client; resends subs on reconnect
+        <CoreToastHandler />            ← global toasts pushed over the socket
+        <NotificationHandler />         ← per-user notification toasts
         <PluginLoader />                ← runs after the session is resolved
+        <PageViewTracker />
+        <GoogleAdsTag />
         <MenuSeedProvider>{children}</MenuSeedProvider>
         <ConsentBanner />
         <ToastViewport />               ← draws the toasts; must stay below every provider
@@ -101,17 +110,7 @@ Actual order from `providers.tsx`:
 
 **Toast and modal markup is emitted by the two viewport components, not by their providers.** A React portal renders its children from the tree position of the component that created it, not from the DOM node it targets. When `ToastProvider` drew its own toasts, a toast body could only reach the providers above `ToastProvider`, so the whale-alert toast — which renders `TronAddress`, and `TronAddress` calls `useModal` — found no modal context and threw. Swapping the two providers only moves the failure to modal bodies calling `useToast`. Splitting each provider into a context holder and a `<ToastViewport />` / `<ModalViewport />` pair mounted at the bottom of the stack gives a toast or dialog body the same context an ordinary page component has. Keep both viewports inside every provider, and keep the session provider above them for the same reason: `TronAddress` also calls `useAuthSession` to decide whether to offer the admin-only tag editor.
 
-All providers are `'use client'` — they manage runtime state.
-
-| Provider | Purpose | Reference |
-|----------|---------|-----------|
-| Redux `<Provider>` | Global state (no SSR identity preload) | `src/frontend/store/` |
-| `<ToastProvider>` | Notifications via `useToast()` | `components/ui/ToastProvider/` |
-| `<ModalProvider>` | Portal-based modals via `useModal()` | [component-icon-picker-modal.md](./component-icon-picker-modal.md) |
-| `<FrontendPluginContextProvider>` | Plugin DI (UI, layout, api, charts, websocket) | [plugins-frontend-context.md](../../plugins/plugins-frontend-context.md) |
-| `<SocketBridge />` | Single shared Socket.IO connection | `components/socket/SocketBridge.tsx` |
-| `<SessionProvider>` | Better Auth session context (SSR-seeded) | `modules/user/components/SessionProvider.tsx` |
-| `<PluginLoader />` | Activates frontend plugins; must run inside the session provider | `components/plugins/PluginLoader.tsx` |
+All providers are `'use client'` — they manage runtime state. Each one's import path is at the top of `providers.tsx`.
 
 `SessionProvider` imports directly (not via the `modules/user` barrel) — barrels pull component CSS into the layout bundle.
 
@@ -150,35 +149,13 @@ Extract a hook when logic is reused, stateful logic is complex, side effects nee
 
 **Placement:** module-specific hooks in `modules/<name>/hooks/`; cross-cutting utilities in `lib/hooks/`. The legacy `features/<name>/hooks/` directory still holds hooks from before the modules convention — treat it as read-only and put new work in `modules/`.
 
-**Compose low-level hooks into high-level ones.** `useSocketSubscription` is the project's low-level primitive. It accepts a typed `SocketSubscriptions` payload (not `{event, room, handler}`) and dispatches subscription state to Redux internally:
-
-```typescript
-useSocketSubscription(
-    subscription: SocketSubscriptions | null | false,
-    options?: { enabled?: boolean; immediate?: boolean }
-): void
-```
-
-Real usage from `TransactionFeed.tsx`:
-
-```typescript
-const subscription = useMemo(() => ({ transactions: { minAmount: 10_000 } }), []);
-useSocketSubscription(subscription);
-const transactions = useAppSelector(state => state.transactions.transactions);
-```
-
-Memoize the subscription object — passing a fresh identity each render re-registers. Pass `null` or `false` to disable.
+**Live socket updates.** Core components listen through `getSocket()` from `lib/socketClient`. Add the listener inside `useEffect` and remove the same handler in the cleanup, as `WalletManager` does in the example above. When the events come from a core room the server has to be told to join, such as the transaction stream, request it with `useSocketSubscription(payload)` from `features/realtime`. That hook records the subscription in Redux so `SocketBridge` sends it, and sends it again after a reconnect. Memoize the payload object, because a new object on every render registers the subscription again. Pass `null` or `false` to turn it off.
 
 **List every dependency** in `useEffect` / `useCallback` / `useMemo` arrays. Missing deps cause stale closures. Wrap unstable function deps in `useCallback`.
 
-## Environment Variables
+## Backend URLs and Configuration
 
-| Variable class | Server Components | Client Components |
-|----------------|-------------------|-------------------|
-| `SITE_BACKEND`, other server vars | ✅ Available | ❌ Undefined |
-| `NEXT_PUBLIC_*` | ⚠️ Avoid — inlined at build time, breaks universal Docker image | ⚠️ Avoid — same |
-
-**Use the runtime-config APIs.** SSR (server components, `generateMetadata`) calls `getServerConfig()` from `@/lib/serverConfig`; client code calls `getRuntimeConfig()` from `@/lib/runtimeConfig`. The legacy `@/lib/config` module and `getApiUrl()` are deprecated. Never read `process.env.*` directly in components. See [frontend-architecture-runtime-config.md](../frontend-architecture-runtime-config.md).
+Never read `process.env.*` in a component. A server component fetches from the backend through `getServerSideApiUrlWithPath()` in `lib/api-url`, which builds the internal `SITE_BACKEND` address, and reads the public `siteUrl` from `getServerConfig()`. Client code calls `getRuntimeConfig()`. Do not fetch from `getServerConfig().apiUrl` on the server: it is the public address, so the request leaves the container and comes back in through the public site. See [frontend-architecture-runtime-config.md](../frontend-architecture-runtime-config.md).
 
 ## Inline Scripts and the Content-Security-Policy
 
@@ -194,13 +171,13 @@ Never use an inline event handler attribute such as `onclick="..."` in markup th
 
 ## Pre-Ship Checklist
 
-- [ ] Server component fetches initial data via `getServerConfig()`; client receives it as prop
+- [ ] Server component fetches initial data from `getServerSideApiUrlWithPath()`; client receives it as prop
 - [ ] `useState`/Redux initialized from prop; no initial loading state on primary content
-- [ ] Live updates attached in `useEffect` after hydration; `useSocketSubscription` payload memoized
+- [ ] Socket listeners attached in `useEffect` after hydration and removed in its cleanup; any `useSocketSubscription` payload memoized
 - [ ] `'use client'` only when file needs hooks/browser/WebSocket/events/Redux/portals
 - [ ] No `window`/`document` in render body — only in `useEffect`
 - [ ] Dates rendered via `<ClientTime>`, not `toLocaleString`
-- [ ] `process.env.*` never read directly — `getServerConfig()` (SSR) or `getRuntimeConfig()` (client)
+- [ ] `process.env.*` never read directly — `lib/api-url` and `getServerConfig()` on the server, `getRuntimeConfig()` in the client
 - [ ] Any inline executable `<script>` carries the request's CSP nonce
 - [ ] New hooks live in `modules/<name>/hooks/` or `lib/hooks/`, not `features/`
 - [ ] All `useEffect`/`useCallback`/`useMemo` dependencies listed; cleanup returned where needed

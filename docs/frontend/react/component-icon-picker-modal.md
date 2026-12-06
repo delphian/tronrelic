@@ -93,4 +93,4 @@ The component's existing SCSS predates the Layer 1 / Layer 2 boundary and refere
 - [ui-scss-modules.md](../ui/ui-scss-modules.md) — Component styling workflow
 - [ui-design-token-layers.md](../ui/ui-design-token-layers.md) — Token layer boundary and consumption rule
 - [ui-accessibility.md](../ui/ui-accessibility.md) — ARIA, focus, keyboard navigation rules
-- [ui-theme.md](../ui/ui-theme.md) — Theme system using IconPickerModal in admin
+- [trp-themes README](../../../src/plugins/trp-themes/README.md) — The theme admin page, which uses IconPickerModal to pick a theme's icon

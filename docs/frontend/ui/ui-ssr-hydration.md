@@ -89,58 +89,19 @@ useEffect(() => setTheme(localStorage.getItem('theme')), []);
 
 ## Two-Phase Rendering for Real-Time Data
 
-For charts and live dashboards where `ClientTime` is insufficient (e.g., chart axis formatters), use two-phase rendering: show timezone-agnostic content initially, switch to timezone-specific content after live data flows.
+Where `ClientTime` does not fit, such as a chart axis formatter, render in two phases. The first render, on the server and again in the browser, shows content that does not depend on the time zone or locale. Once the component has mounted, it switches to the visitor's local format, which only the browser ever renders.
 
-**Phase 1 (SSR + first client render):** Show relative time labels ("Now", "2h ago") — identical on server and client.
-
-**Phase 2 (after WebSocket connects):** Switch to absolute timestamps ("22:31") — only renders client-side after hydration is complete.
-
-### Implementation
-
-Track when live data starts flowing:
-
-```tsx
-const [hasReceivedLiveData, setHasReceivedLiveData] = useState(false);
-const realtime = useRealtimeStatus();
-
-useEffect(() => {
-    if (realtime.label === 'Live' && lastUpdated) {
-        setHasReceivedLiveData(true);
-    }
-}, [realtime.label, lastUpdated]);
-```
-
-Conditionally format based on the flag:
-
-```tsx
-xAxisFormatter={(date) => {
-    if (!hasReceivedLiveData) {
-        const diffHours = Math.floor((Date.now() - date.getTime()) / 3600000);
-        if (diffHours === 0) return 'Now';
-        if (diffHours < 24) return `${diffHours}h ago`;
-        return `${Math.floor(diffHours / 24)}d ago`;
-    }
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-}}
-```
-
-### Chart Axis Defaults
-
-`BarChart` and `LineChart` format their x-axis through `useHydrationSafeDateFormatter` (`lib/hooks/`) when the caller passes no `xAxisFormatter`. It writes en-US UTC dates until the chart mounts and the visitor's local date afterwards, so a chart rendered on the server no longer disagrees with the browser's first render. The default once called `toLocaleDateString()` directly, and on the homepage that mismatch made React discard the server HTML and render the whole page again in the browser. A custom `xAxisFormatter` runs during server rendering too, so either keep it independent of locale and time zone or use the hook in the same way.
+`useHydrationSafeDateFormatter` (`src/frontend/lib/hooks/useHydrationSafeDateFormatter.ts`) is the working example. `BarChart` and `LineChart` format their x-axis through it when the caller passes no `xAxisFormatter`: it writes en-US UTC dates until the chart mounts and the visitor's local date afterwards. A formatter that calls `toLocaleDateString()` during server rendering makes React discard the page's server HTML and render the whole page again in the browser. A custom `xAxisFormatter` runs during server rendering too, so either keep it independent of locale and time zone or build it on the same hook.
 
 ### When to Use Each Pattern
 
 | Scenario | Pattern |
 |----------|---------|
 | Static timestamps in tables/lists | `ClientTime` component |
-| Chart axis formatters, live dashboards | Two-phase rendering |
+| Chart axis formatters, live dashboards | `useHydrationSafeDateFormatter`, or two-phase rendering built the same way |
 | Client-only components (no SSR) | Direct `toLocaleTimeString()` |
 | Numbers, block numbers | `useNumberFormat()`, with the `id` style for block numbers |
 | Hashes, addresses | No special handling needed |
-
-### Reference Implementation
-
-The `CurrentBlock` component (`src/frontend/features/blockchain/components/CurrentBlock/CurrentBlock.tsx`) demonstrates two-phase rendering with `useRealtimeStatus()` detection and conditional chart axis formatting.
 
 ## Widget Component Hydration
 
@@ -163,18 +124,7 @@ export function MyWidget({ data }: { data: unknown }) {
 
 The wrong pattern renders empty on the client while the server rendered actual data — React detects the mismatch and throws.
 
-For browser-only rendering within widgets (user timezone, localStorage), use the `isMounted` pattern:
-
-```tsx
-const [isMounted, setIsMounted] = useState(false);
-useEffect(() => setIsMounted(true), []);
-
-return (
-    <span>
-        {isMounted ? new Date(item.updatedAt).toLocaleString() : item.updatedAt}
-    </span>
-);
-```
+Inside a widget, render a timestamp with `<ClientTime>` and read other browser-only values, such as `localStorage`, in `useEffect`, as shown under [Other Common Hydration Causes](#other-common-hydration-causes).
 
 ## Further Reading
 

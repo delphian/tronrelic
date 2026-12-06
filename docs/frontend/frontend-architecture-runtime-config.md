@@ -1,75 +1,81 @@
 # Frontend Runtime Configuration
 
-How frontend code resolves backend URLs and environment values across SSR and client contexts without breaking the universal Docker image.
+How frontend code finds the backend and the site's public URLs, both during server rendering and in the browser, without breaking the universal Docker image.
 
 ## Why This Matters
 
-Next.js SSR runs inside Docker where only internal service names (`http://backend:4000`) resolve. The browser runs outside Docker where only public URLs (`https://tronrelic.com`) work. Mixing them produces 502s in production, CORS errors in the browser, and 100% of the production outages we have shipped from frontend env mistakes.
+The frontend runs in two places that reach the backend by different addresses. Server rendering happens inside the frontend container, which reaches the backend over Docker's internal network at `http://backend:4000`. The browser runs outside Docker and can only reach public URLs such as `https://tronrelic.com`. A server-side fetch to the public URL leaves the container and comes back in through the public site, which has failed certificate validation and returned 502 errors in production. A browser request to the internal hostname fails its DNS lookup or is blocked by CORS. Mixing the two up has caused production outages.
 
-Worse, `NEXT_PUBLIC_*` variables inline at *build time*. A single Docker image meant to run on any domain — staging, prod, ephemeral PR previews — cannot do that if the backend URL is baked in at build. Forbidding `NEXT_PUBLIC_*` is what makes the universal image possible.
+`NEXT_PUBLIC_*` variables make this worse, because Next.js writes their values into the bundle at *build time*. A single Docker image meant to run on any domain — staging, production, short-lived PR previews — cannot do that if a URL is baked in at build. Forbidding `NEXT_PUBLIC_*` is what makes the universal image possible.
 
-## The Two APIs
+## The Three Helpers
 
-All backend URL handling flows through two functions. Pick by execution context:
+Choose by where the code runs and what it needs. All three live in `src/frontend/lib/`. There is no `@/lib` path alias, so import them by relative path.
 
-| API | Module | Use In |
-|-----|--------|--------|
-| `getServerConfig()` | `@/lib/serverConfig` | Server components, `generateMetadata`, route handlers, server actions |
-| `getRuntimeConfig()` | `@/lib/runtimeConfig` | Client components (`'use client'`), browser-only code |
+| Need | Server: server components, `generateMetadata`, route handlers, server actions | Browser: `'use client'` code |
+|------|------|------|
+| Fetch from the backend | `getServerSideApiUrlWithPath()` from `api-url.ts`, which returns `http://backend:4000/api` in Docker | `getRuntimeConfig().apiUrl`, or the relative path `/api` |
+| Public site URL, socket URL, chain parameters | `await getServerConfig()` from `serverConfig.ts` | `getRuntimeConfig()` from `runtimeConfig.ts` |
 
-Never read `process.env.*` directly. Never use `NEXT_PUBLIC_*` variables. The legacy `@/lib/config` module is deprecated for the same reason — it bakes URLs at build time.
+`getServerSideApiUrlWithPath()` builds its address from `SITE_BACKEND`. `getServerSideApiUrl()` in the same file returns the address without the `/api` suffix.
 
-`getRuntimeConfig()` reads values the SSR layer injected as `window.__RUNTIME_CONFIG__` during server render. The values reach the browser at *page load*, not build, so one image runs anywhere. See [system-runtime-config.md](../system/system-runtime-config.md) for the injection mechanism.
+`getServerConfig()` is asynchronous. It fetches the backend's `/api/config/public` once and caches the result for the life of the container. The result includes `apiUrl`, but that is `siteUrl` plus `/api`, the **public** address. It exists so server rendering can hand it to the browser, so never fetch through it on the server.
+
+`getRuntimeConfig()` is synchronous. It reads the copy of that configuration that server rendering injects into the page as `window.__RUNTIME_CONFIG__`, so the values reach the browser when the page loads rather than at build time. See [system-runtime-config.md](../system/system-runtime-config.md) for how the injection works.
+
+The shared axios client `apiClient` in `lib/api.ts` already makes this choice for you: it uses the internal address on the server and the relative `/api` path in the browser.
+
+Outside these helpers, never read `process.env.*`, and never use a `NEXT_PUBLIC_*` variable.
 
 ## Environment Variables
 
-Server-only variables (read via `getServerConfig()`):
+| Variable | Read by | Purpose | Example |
+|----------|---------|---------|---------|
+| `SITE_BACKEND` | Frontend, through `api-url.ts` | Backend address for server-side fetches | `http://backend:4000` (Docker), `http://localhost:4000` (local) |
+| `SITE_URL` | Backend | Public site URL, served to the frontend as `siteUrl` | `https://tronrelic.com` |
+| `SITE_WS` | Backend | Address the browser opens its WebSocket to, served as `socketUrl` | `https://tronrelic.com`, or `http://localhost:4000` locally |
 
-| Variable | Purpose | Example |
-|----------|---------|---------|
-| `SITE_BACKEND` | Backend URL the Next.js server uses for SSR fetches | `http://backend:4000` (Docker), `http://localhost:4000` (local) |
-| `SITE_WS` | WebSocket URL for SSR-side initialization | `http://backend:4000` |
-| `SITE_URL` | Public site URL (also stored in MongoDB; env seeds first boot only) | `https://tronrelic.com` |
+`SITE_BACKEND` is required: `getServerSideApiUrl()` throws on the first server-side fetch if it is unset. `SITE_URL` and `SITE_WS` only seed the backend's stored configuration the first time it boots, and changing them afterwards does nothing. `siteUrl` is edited from `/system` instead. The frontend also reads `SITE_URL` as a fallback when the backend cannot be reached.
 
-`SITE_BACKEND` is required — the SSR layer throws on its first server request if unset. `SITE_URL` is runtime config in MongoDB, editable from `/system`; the env var seeds the initial value and changing it later does nothing.
-
-There are no `NEXT_PUBLIC_*` variables in production code by design.
+There are no `NEXT_PUBLIC_*` variables in production code, by design.
 
 ## Usage Patterns
 
-**Server component fetching SSR data:**
+**Server-side fetch** (abridged from `modules/consent/lib/fetchConsentConfig.ts`):
 
 ```typescript
-// app/[lang]/(site)/(core)/markets/page.tsx
-import { getServerConfig } from '@/lib/serverConfig';
+import { getServerSideApiUrl } from '../../../lib/api-url';
 
-export default async function MarketsPage() {
-    const { backendUrl } = getServerConfig();
-    const response = await fetch(`${backendUrl}/api/markets/compare`);
-    const { markets } = await response.json();
-    return <MarketDashboard initialMarkets={markets} />;
+/** Reads the consent settings over Docker's internal network, falling back when the backend is unreachable. */
+export async function fetchConsentConfig(): Promise<IConsentPublicConfig> {
+    let config = FAIL_CLOSED_CONSENT_CONFIG;
+    try {
+        const response = await fetch(`${getServerSideApiUrl()}/api/consent/config`, {
+            next: { revalidate: 60 },
+            signal: AbortSignal.timeout(3000)
+        });
+        if (response.ok) {
+            config = await response.json();
+        }
+    } catch (error) {
+        console.error('Error fetching consent config:', error);
+    }
+    return config;
 }
 ```
 
-**Client component connecting WebSocket:**
+**WebSocket in the browser.** Do not open a connection of your own. Call `getSocket()` from `lib/socketClient.ts`, which returns the one shared connection and builds it from `getRuntimeConfig().socketUrl`:
 
 ```typescript
-// modules/realtime/socket.ts
-'use client';
-import { io } from 'socket.io-client';
-import { getRuntimeConfig } from '@/lib/runtimeConfig';
-
-const { socketUrl } = getRuntimeConfig();
-export const socket = io(socketUrl, { transports: ['websocket', 'polling'] });
+const socket = getSocket();
 ```
 
-**generateMetadata (server-side):**
+**`generateMetadata`:**
 
 ```typescript
-import { getServerConfig } from '@/lib/serverConfig';
-
-export async function generateMetadata() {
-    const { siteUrl } = getServerConfig();
+/** Gives Next.js the public base URL so relative metadata links resolve to the live domain. */
+export async function generateMetadata(): Promise<Metadata> {
+    const { siteUrl } = await getServerConfig();
     return { metadataBase: new URL(siteUrl) };
 }
 ```
@@ -77,33 +83,32 @@ export async function generateMetadata() {
 ## Anti-Patterns
 
 ```typescript
-// Direct process.env — bakes at build, breaks universal image
+// Direct process.env — NEXT_PUBLIC_* is baked in at build and breaks the universal image
 const apiUrl = process.env.NEXT_PUBLIC_API_URL;
 
-// Public URL in SSR — server tries to reach the public domain from inside Docker, gets 502
-const data = await fetch('https://tronrelic.com/api/markets');
+// Public address in a server-side fetch — leaves the container and returns through the public site.
+// A hardcoded 'https://tronrelic.com/api' is the same mistake.
+const { apiUrl } = await getServerConfig();
+const data = await fetch(`${apiUrl}/markets`);
 
-// Internal Docker hostname in client — browser cannot resolve "backend", gets DNS failure / CORS
+// Internal Docker hostname in the browser — the browser cannot resolve "backend"
 const socket = io('http://backend:4000');
-
-// Legacy @/lib/config — deprecated, do not import
-import { config } from '@/lib/config';
 ```
 
 ## Troubleshooting
 
 | Symptom | Likely Cause | Fix |
 |---------|--------------|-----|
-| 502 in production SSR | Server component using public URL or `NEXT_PUBLIC_*` | Switch to `getServerConfig().backendUrl` |
-| CORS error in browser | Client code using internal Docker hostname | Switch to `getRuntimeConfig().backendUrl` |
-| WebSocket fails to connect | Hardcoded socket URL | `getRuntimeConfig().socketUrl` (client) or `getServerConfig().socketUrl` (SSR init) |
-| Backend URL works in dev, breaks in prod | `NEXT_PUBLIC_*` baked into build | Remove the variable, route through the runtime APIs |
+| 502 or certificate error during server rendering in production | Server code fetching a public URL, including `getServerConfig().apiUrl` | Switch to `getServerSideApiUrlWithPath()` |
+| CORS or DNS error in the browser | Client code using the internal Docker hostname | Switch to `getRuntimeConfig().apiUrl` or the relative `/api` path |
+| WebSocket fails to connect | Hardcoded socket URL | Use `getSocket()` from `lib/socketClient.ts`, which reads `getRuntimeConfig().socketUrl` |
+| Backend URL works in development, breaks in production | `NEXT_PUBLIC_*` baked into the build | Remove the variable and route through the helpers above |
 
-Verify by logging `typeof window` (`'undefined'` = SSR, `'object'` = client) and the resolved URL before the failing request.
+To check which side a failing request runs on, log `typeof window` (`'undefined'` on the server, `'object'` in the browser) and the resolved URL just before the request.
 
 ## Related
 
 - [frontend-architecture.md](./frontend-architecture.md) — Index and overview
 - [frontend-architecture-modules.md](./frontend-architecture-modules.md) — Module structure and imports
-- [system-runtime-config.md](../system/system-runtime-config.md) — How SSR injects config into `window.__RUNTIME_CONFIG__`
-- [environment.md](../environment.md) — Authoritative env var inventory and non-obvious behaviors
+- [system-runtime-config.md](../system/system-runtime-config.md) — How server rendering injects configuration into `window.__RUNTIME_CONFIG__`
+- [environment.md](../environment.md) — Authoritative environment variable inventory and non-obvious behaviors
