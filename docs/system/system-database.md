@@ -69,6 +69,8 @@ const lastSync = await database.get<Date>('lastSyncTime');
 await database.delete('tempCache');
 ```
 
+Modules use the unprefixed core service, so every module's pairs share the one `_kv` collection. A module's Database tab, scoped to `module_<id>_`, therefore does not show them, and they are reachable only from `/system/database`.
+
 ## Consumer-Specific Patterns
 
 ### Modules

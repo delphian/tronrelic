@@ -66,6 +66,8 @@ observerLogger.info({ blockNumber: 12345 }, 'Processing block');
 
 Backend services in core follow the same pattern via `SystemLogService.getInstance().child({ service: 'my-service' })`.
 
+A module logs through `logger.child({ module: '<id>' })`, which files its entries under `tronrelic:<id>`, the service name its admin page's Logs tab filters on. A `service` binding takes precedence over both `module` and `pluginId` (`saveLog` in `system-log.service.ts`), so a child logger that sets one files under that name instead and drops out of the component's Logs tab. Do not set `service` in a module or plugin that has a Logs tab.
+
 For high-volume observer loops: log once per block, not per transaction. A 200-tx block with `logger.debug({txId}, ...)` per tx at debug level produces 200 file writes *and* 200 Mongo writes per block — at 20 blocks/min that's 4000 records/min just for one observer.
 
 ## Accessing Historical Logs

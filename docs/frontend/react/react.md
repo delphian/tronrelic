@@ -75,21 +75,27 @@ All providers compose in `src/frontend/app/providers.tsx`. Outer providers must 
 Actual order from `providers.tsx`:
 
 ```
-<Provider store={store}>            ← Redux (no SSR identity preload)
- <LocalizationProvider>             ← page language + catalog, SSR-seeded from ssrLocalization
-  <SessionProvider>                 ← Better Auth session, SSR-seeded from ssrSession
-    <ToastProvider>                 ← useToast()
-      <ModalProvider>               ← useModal()
-        <FrontendPluginContextProvider>
-          <SocketBridge />          ← single Socket.IO client; resends subs on reconnect
-          <PluginLoader />          ← runs after the session is resolved
-          {children}
-          <ToastViewport />         ← draws the toasts; must stay below every provider
-          <ModalViewport />         ← draws the dialogs; must stay below every provider
-        </FrontendPluginContextProvider>
-      </ModalProvider>
+<Provider store={store}>                ← Redux (no SSR identity preload)
+ <LocalizationProvider>                 ← page language + catalog, SSR-seeded from ssrLocalization
+  <ConsentProvider>                     ← cookie consent state, SSR-seeded from ssrConsent
+   <SessionProvider>                    ← Better Auth session, SSR-seeded from ssrSession
+    <ToastProvider>                     ← useToast()
+     <ModalProvider>                    ← useModal()
+      <FrontendPluginContextProvider>
+       <MenuIconSeedProvider>           ← server-rendered menu icons, wraps the viewports too
+        <SocketBridge />                ← single Socket.IO client; resends subs on reconnect
+        <PluginLoader />                ← runs after the session is resolved
+        <MenuSeedProvider>{children}</MenuSeedProvider>
+        <ConsentBanner />
+        <ToastViewport />               ← draws the toasts; must stay below every provider
+        <ModalViewport />               ← draws the dialogs; must stay below every provider
+       </MenuIconSeedProvider>
+      </FrontendPluginContextProvider>
+     </ModalProvider>
     </ToastProvider>
-  </SessionProvider>
+   </SessionProvider>
+  </ConsentProvider>
+ </LocalizationProvider>
 </Provider>
 ```
 

@@ -27,7 +27,7 @@ Source: [components/layout/](../../../src/frontend/components/layout/). Export b
 | `<SubMenu>` | Plugin-facing wrapper over `MenuNavClient`: a menu-namespace-backed in-page tab strip. `onSelect` drives in-page tab state and suppresses navigation; omit it for ordinary nav links. Exposed to plugins as `context.layout.SubMenu` | [SubMenu](../../../src/frontend/components/layout/MenuNav/SubMenu.tsx) |
 | `<BlockTicker>` | Compact real-time block ticker; follows SSR + Live Updates with Redux hydration | [BlockTicker](../../../src/frontend/components/layout/BlockTicker/) |
 
-See [ui.md](./ui.md) and [frontend.md](../frontend.md#component-first-layout-architecture) for the decision hierarchy (layout components > utility classes > raw divs).
+See [ui.md](./ui.md) and [ui-scss-modules.md](./ui-scss-modules.md#component-first-architecture) for the decision hierarchy (layout components > utility classes > raw divs).
 
 ## UI Primitives
 

@@ -102,6 +102,8 @@ const [{ siteUrl }, { t, language }] = await Promise.all([getServerConfig(), get
 return buildMetadata({ siteUrl, language, title: t('example.meta.title', 'Example Page'), path: '/example' });
 ```
 
+A `generateMetadata` that needs the language but no translated text calls `resolveMetadataLanguage(params)` from the same module and passes the result to `buildMetadata`. Either way, a translated page's canonical URL names its own address. A canonical URL pointing at the English page would tell search engines the translation is a copy to drop.
+
 The translator `createTranslator` and `getServerTranslator` return is an `ICatalogTranslator`: the shared `ITranslator` plus `has(key)`, which says whether the catalog holds a translation for the key without reporting the lookup. Use it only where an English fallback would be worse than other text, as the landing page search title does; see the [Menu README](../menu/README.md#node-semantics). Plugins build their own translators and do not get `has`.
 
 A plugin page's `serverDataFetcher` and `serverMetadataFetcher` get that translator on `ctx.translator`, bound to the plugin's namespace. `buildServerDataContext` in `src/frontend/lib/` builds it for both routes that run them. A plugin page that is published in another language returns its title, description, and structured data from `serverMetadataFetcher`, because the static fields on its page config are never translated. See [plugins-seo-and-ssr.md](../../../../docs/plugins/plugins-seo-and-ssr.md#translating-metadata).
