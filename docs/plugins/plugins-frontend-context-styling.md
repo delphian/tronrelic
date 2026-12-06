@@ -10,42 +10,42 @@ Use design tokens (`var(--color-border)`, `var(--card-padding-md)`) — never ha
 
 ## Pattern
 
-Create `Component.module.scss` next to the component:
+Build structure from `context.layout` and `context.ui` rather than from raw `<div>` elements with inline styles or global classes. A public plugin page wraps its content in `layout.Page`, and an admin page uses `layout.AdminPage` (see [plugins-frontend-context-ui.md](./plugins-frontend-context-ui.md)). Add a colocated `Component.module.scss` only for what those components do not already cover:
 
-```css
-/* MyPluginPage.module.scss */
-.dashboard {
-    display: grid;
-    gap: var(--grid-gap-lg);
-    container-type: inline-size;
-}
-
-.card {
-    padding: var(--card-padding-sm);
-    border-radius: var(--radius-md);
-    background: var(--color-surface-muted);
-}
-
-@container (min-width: 600px) {
-    .dashboard { grid-template-columns: repeat(2, 1fr); }
-}
-```
-
-Import and apply:
-
-```typescript
+```tsx
 import styles from './MyPluginPage.module.scss';
 
 export function MyPluginPage({ context }: { context: IFrontendPluginContext }) {
+    const { layout, ui } = context;
+
     return (
-        <div className={styles.dashboard}>
-            <div className={styles.card}>Card content</div>
-        </div>
+        <layout.Page>
+            <layout.PageHeader title="My Plugin" subtitle="Description" />
+            <layout.Grid columns="responsive" gap="md">
+                <ui.Card className={styles.highlight_card}>
+                    <layout.Stack gap="sm">
+                        <h3>Title</h3>
+                        <p className="text-muted">Content</p>
+                    </layout.Stack>
+                </ui.Card>
+            </layout.Grid>
+        </layout.Page>
     );
 }
 ```
 
-Multi-word identifiers use underscores (`styles.market_card`) so dot-notation works. See [ui-scss-modules.md](../frontend/ui/ui-scss-modules.md) for the token layer rule and naming.
+```scss
+/* MyPluginPage.module.scss */
+.highlight_card {
+    border: var(--border-width-thin) solid var(--color-primary);
+    container-type: inline-size;
+    container-name: highlight-card;
+}
+```
+
+Multi-word identifiers use underscores (`styles.highlight_card`) so dot-notation works. See [ui-scss-modules.md](../frontend/ui/ui-scss-modules.md) for the token layer rule and naming, and [ui-responsive-design.md](../frontend/ui/ui-responsive-design.md) for container queries and importing the core breakpoints.
+
+A plugin's UI can render in a full page, a card, a modal, or a slideout. Before shipping, check it at full page width, in a narrow slideout (about 45% of the window), in a modal, and below 768px.
 
 ## Status Colors and Brand-Tinted Overlays
 

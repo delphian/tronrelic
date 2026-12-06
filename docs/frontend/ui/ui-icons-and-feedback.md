@@ -83,8 +83,6 @@ Always feed state changes back to the user. Most patterns ship as React componen
 </button>
 ```
 
-> Known orphan: `surface--flash` and `surface--pending` are referenced as string literals in some `.tsx` files (e.g. `TransactionFeed.tsx`) but have no CSS definition — the animations never fire. Either define them in `globals.scss` or remove the call sites.
-
 ### Loading
 
 Set `loading` on a `<Button>` while work the user started is running. The button disables itself so a second press cannot start the work again, swaps its icon for a turning spinner (or adds one before the label when it has no icon), keeps its label, and announces "Working" to screen readers. Do not also pass `disabled={isSubmitting}`; `loading` already covers it.

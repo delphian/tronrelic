@@ -1,10 +1,10 @@
-# Accessibility and Plugin Styling
+# Accessibility
 
-TronRelic components use semantic HTML, visible focus states, and ARIA labels to ensure accessibility. This document also covers the styling rules specific to plugin frontends, which access design system components through dependency injection rather than direct imports.
+TronRelic components use semantic HTML, visible focus states, ARIA labels, and associated validation messages so the interface works with a keyboard and a screen reader. Styling rules for plugin frontends are in [plugins-frontend-context-styling.md](../../plugins/plugins-frontend-context-styling.md).
 
 ## Why This Matters
 
-Without semantic HTML, screen readers cannot navigate the interface. Without visible focus states, keyboard users cannot tell which element is active. Without ARIA labels, icon-only buttons are invisible to assistive technology. Plugins that ignore the design system clash visually and break accessibility guarantees.
+Without semantic HTML, screen readers cannot navigate the interface. Without visible focus states, keyboard users cannot tell which element is active. Without ARIA labels, icon-only buttons are invisible to assistive technology.
 
 ## Semantic HTML
 
@@ -93,83 +93,8 @@ Set `invalid` on the control itself for the visual state and `aria-invalid`. The
 
 Pass a single element as children where you can — that is the case `Field` can inject `aria-describedby` into. A fragment or several controls still renders correctly, but nothing is injected, so set `aria-describedby` yourself in that shape.
 
-## Plugin Styling Rules
-
-Plugin frontends access design system components through `context.ui` and `context.layout` — they cannot import from `apps/frontend` directly. These rules ensure plugins integrate visually.
-
-### Use Layout Components for Page Structure
-
-Plugin pages must use `<layout.Page>` for page-level structure:
-
-```tsx
-export function MyPluginPage({ context }: { context: IFrontendPluginContext }) {
-    const { layout, ui } = context;
-
-    return (
-        <layout.Page>
-            <layout.PageHeader title="My Plugin" subtitle="Description" />
-            <ui.Card>
-                <layout.Stack gap="md">
-                    <p>Content here</p>
-                </layout.Stack>
-            </ui.Card>
-        </layout.Page>
-    );
-}
-```
-
-For container queries on the page wrapper, add a module class alongside the Page component:
-
-```tsx
-<div className={styles.container}>
-    <layout.Page>
-        <ui.Card>...</ui.Card>
-    </layout.Page>
-</div>
-```
-
-```scss
-.container {
-    container-type: inline-size;
-    container-name: my-plugin-page;
-}
-```
-
-Plugins render in full pages, cards, modals, and slideouts — always use container queries, never viewport media queries. See [ui-responsive-design.md](./ui-responsive-design.md).
-
-### Use Context Components Over Raw Divs
-
-Access design system components through `context.ui` and `context.layout`. Never use raw divs with inline styles or surface classes when a component exists:
-
-```tsx
-// Good - context components with SCSS Module customization
-<layout.Grid columns="responsive" gap="md">
-    <ui.Card className={styles.custom_card}>
-        <layout.Stack gap="sm">
-            <h3>Title</h3>
-            <p className="text-muted">Content</p>
-        </layout.Stack>
-    </ui.Card>
-</layout.Grid>
-```
-
-```scss
-.custom_card {
-    border: var(--border-width-thin) solid var(--color-primary);
-    container-type: inline-size;
-    container-name: custom-card;
-}
-```
-
-### Use SCSS Modules for Plugin Styles
-
-Add custom styling via colocated `.module.scss` files on top of context components. Never add plugin styles to `globals.scss` — CSS Modules auto-scope to prevent conflicts between plugins and with the core app. Verify the result in full page, narrow slideout (~45% width), modal, and mobile viewport (< 768px) before shipping.
-
-See [plugins-frontend-context.md](../../plugins/plugins-frontend-context.md) for the full context API.
-
 ## Further Reading
 
+- [ui-icons-and-feedback.md](./ui-icons-and-feedback.md) - Icon usage and the loading state a `<Button>` announces
 - [ui-scss-modules.md](./ui-scss-modules.md) - SCSS Module architecture and naming conventions
-- [ui-icons-and-feedback.md](./ui-icons-and-feedback.md) - Icon usage and ARIA label patterns
-- [ui-responsive-design.md](./ui-responsive-design.md) - Container queries for responsive plugin layouts
-- [plugins-frontend-context.md](../../plugins/plugins-frontend-context.md) - Plugin frontend context and CSS Modules usage
+- [plugins-frontend-context-styling.md](../../plugins/plugins-frontend-context-styling.md) - Styling rules for plugin frontends

@@ -71,6 +71,12 @@ Canonical sibling-package provider: `trp-x-poster` (publishes `IXPosterService` 
 
 Tempting alternative: write a "minimal structural adapter" describing only the methods the consumer calls, type registered payloads as `unknown`, avoid the dependency on the provider's types package. Don't. It reproduces the contract *by guessing*, and when the provider changes a method signature, adds a required field to its payload type, or renames an identifier, the consumer compiles green and fails at runtime. The types-only package exists to close that gap — import the real interface, never redeclare it locally.
 
+### Never Edit the Version Field by Hand
+
+Continuous integration owns the `version` field of a types package. Each plugin's `publish-types.yml` workflow runs `npm version patch` on every push to `main` that touches `packages/types/**` or `src/shared/types/**`, commits the bump, and publishes the result to GitHub Packages.
+
+Changing the version in a feature branch means two things are writing the same line. Any other pull request touching types that merges while yours is open moves that line too, and the resulting conflict blocks a rebase merge with `This branch can't be rebased`, which forces a squash merge instead of the rebase merge this project uses by default. The workflow only ever bumps the patch number, so setting a minor version by hand achieves nothing. If your working tree already carries a bump, restore both `package.json` and its lockfile from `main` before committing, rather than sweeping them in with `git add -A`.
+
 ## Consuming a Service
 
 Two lookup shapes. The choice is about consumer lifetime, not provider identity.

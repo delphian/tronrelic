@@ -11,7 +11,7 @@
  *
  * Architecture:
  * - Backend stores siteUrl in MongoDB (editable via /system/system admin UI)
- * - SSR fetches config from backend once at container startup (see lib/serverConfig.ts)
+ * - SSR fetches config from backend on its first request and caches it (see lib/serverConfig.ts)
  * - SSR injects config into HTML as <script>window.__RUNTIME_CONFIG__ = {...}</script>
  * - Client code reads from window.__RUNTIME_CONFIG__ (this module)
  * - No client-side HTTP fetch needed (config already in DOM)
@@ -19,7 +19,7 @@
  * Usage pattern:
  * ```typescript
  * // In client components, hooks, event handlers
- * import { getRuntimeConfig } from '@/lib/runtimeConfig';
+ * import { getRuntimeConfig } from '../../lib/runtimeConfig'; // relative path; there is no @/lib alias
  *
  * export function MyClientComponent() {
  *   const config = getRuntimeConfig(); // Synchronous!
@@ -31,7 +31,8 @@
  * IMPORTANT:
  * - ONLY call this from client-side code (client components, hooks, event handlers)
  * - DO NOT call from server components (use getServerConfig() instead)
- * - The legacy lib/config.ts module was removed; this and lib/serverConfig.ts are the only config sources
+ * - The legacy lib/config.ts module was removed. URL configuration comes from this module in the browser,
+ *   lib/serverConfig.ts on the server, and lib/api-url.ts for server-side fetches to the backend
  * - This function is SYNCHRONOUS (no await needed)
  */
 

@@ -71,7 +71,7 @@ Every provider that cuts across the application, such as Redux, `SessionProvider
 
 ### Never Read `process.env.*` Directly
 
-Server components and `generateMetadata` call `getServerConfig()` from `@/lib/serverConfig`. Client code calls `getRuntimeConfig()` from `@/lib/runtimeConfig`. The old `@/lib/config` module and every `NEXT_PUBLIC_*` variable are deprecated, because Next.js substitutes those values into the bundle at build time, which freezes one domain into what is meant to be a single image deployable anywhere. See [frontend-architecture-runtime-config.md](./frontend-architecture-runtime-config.md).
+Server code fetches from the backend through `getServerSideApiUrlWithPath()` in `lib/api-url.ts`, which returns the internal `SITE_BACKEND` address, and reads `siteUrl` from `getServerConfig()` in `lib/serverConfig.ts`. Never fetch through `getServerConfig().apiUrl` on the server, because it is the public address. Client code calls `getRuntimeConfig()` in `lib/runtimeConfig.ts`. `NEXT_PUBLIC_*` variables are forbidden, because Next.js substitutes them into the bundle at build time, which freezes one domain into what is meant to be a single image deployable anywhere. See [frontend-architecture-runtime-config.md](./frontend-architecture-runtime-config.md).
 
 ### Timestamps Render Through `<ClientTime>`
 
@@ -84,7 +84,7 @@ Before committing a UI component or a plugin page:
 - [ ] Server component fetches the initial data; the client receives it as a prop and calls `useState(initialData)`, so there is no loading flash on first render
 - [ ] Lives in `src/frontend/modules/<name>/` or in a plugin, with its public surface exported through `index.ts` and consumers importing from the module root
 - [ ] No `window`, `document`, or `localStorage` access happens in the render body — only inside `useEffect`
-- [ ] Backend URLs come from `getServerConfig()` on the server or `getRuntimeConfig()` in the browser, never from `process.env.*` or a `NEXT_PUBLIC_*` variable
+- [ ] Server fetches use `getServerSideApiUrlWithPath()` and browser code uses `getRuntimeConfig()`, never `process.env.*` or a `NEXT_PUBLIC_*` variable
 - [ ] Admin tab rows use the menu Submenu Pattern with `MenuNavClient` and a menu namespace, not a hand-rolled strip
 - [ ] A component owning scheduler jobs or storage has Schedules and Database tabs on its admin page, and every component with an admin page has a Logs tab, each built from the core components scoped to it
 - [ ] Passes the [UI checklist](./ui/ui.md#pre-ship-checklist): layout components, design tokens, container queries, icons and accessibility, `<ClientTime>`, and testing in a slideout, a modal, and at mobile width
@@ -95,7 +95,7 @@ Before committing a UI component or a plugin page:
 |----------|--------|
 | [frontend-architecture.md](./frontend-architecture.md) | Index linking the architecture documents below |
 | [frontend-architecture-modules.md](./frontend-architecture-modules.md) | Choosing between modules and features, module layout, public API barrels, thin route wrappers |
-| [frontend-architecture-runtime-config.md](./frontend-architecture-runtime-config.md) | `getServerConfig` versus `getRuntimeConfig`, environment variables, why `NEXT_PUBLIC_*` is forbidden |
+| [frontend-architecture-runtime-config.md](./frontend-architecture-runtime-config.md) | Which helper supplies backend URLs on the server and in the browser, environment variables, why `NEXT_PUBLIC_*` is forbidden |
 | [react.md](./react/react.md) | Implementing SSR + Live Updates, providers, hooks, server versus client components, hydration |
 | [ui.md](./ui/ui.md) | Layout components, design tokens, SCSS Modules, container queries, and links to each styling detail document |
 | [react/component-icon-picker-modal.md](./react/component-icon-picker-modal.md) | `IconPickerModal` and its `ModalProvider` integration |

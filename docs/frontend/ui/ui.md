@@ -67,7 +67,7 @@ Use underscores in multi-word class names so TypeScript dot notation works. The 
 
 ### Common UI Primitives
 
-Buttons and badges are React components backed by scoped SCSS Modules, so use `<Button>` and `<Badge>` rather than applying class names by hand. The only global utility class intended for general use is `.text-muted`.
+Buttons and badges are React components backed by scoped SCSS Modules, so use `<Button>` and `<Badge>` rather than applying class names by hand. The global utility classes in general use are `.text-muted`, `.text-subtle`, `.link`, and `.alert`, which [ui-scss-modules.md](./ui-scss-modules.md#two-layer-scss-architecture) describes.
 
 | Pattern | Use |
 |---------|-----|
@@ -106,10 +106,10 @@ Take every icon from `lucide-react`. Use 14px inline, 16px in headings, 18px in 
 - [ui-scss-modules.md](./ui-scss-modules.md) — SCSS architecture, naming conventions, and the component styling workflow
 - [ui-responsive-design.md](./ui-responsive-design.md) — container queries, breakpoints, and SCSS interpolation
 - [ui-icons-and-feedback.md](./ui-icons-and-feedback.md) — Lucide icons, animations, and feedback for state changes
-- [ui-accessibility.md](./ui-accessibility.md) — semantic HTML, ARIA labels, focus management, and plugin styling
+- [ui-accessibility.md](./ui-accessibility.md) — semantic HTML, focus states, ARIA labels, and validation messages
 - [ui-ssr-hydration.md](./ui-ssr-hydration.md) — preventing hydration errors, `ClientTime`, and two-phase rendering
-- [ui-design-token-layers.md](./ui-design-token-layers.md) — the token hierarchy, complete reference, and how it aligns with the W3C design token format
-- [ui-theme.md](./ui-theme.md) — the theme system, admin interface, and injection during server rendering
+- [ui-design-token-layers.md](./ui-design-token-layers.md) — the token hierarchy, composition rules, density, and the token compliance audit
+- [ui-theme.md](./ui-theme.md) — what a theme can override, how it reaches the page, and keeping components themable
 
 **Related topics:**
 - [frontend.md](../frontend.md) — frontend architecture overview

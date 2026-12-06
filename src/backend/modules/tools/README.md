@@ -258,9 +258,9 @@ The module creates a "Tools" container node in the `main` namespace with child e
 | Section | `order` band | Core tools | Plugin cards |
 |---|---|---|---|
 | Energy and staking | 10–19 | Energy Estimator, Stake Calculator, Staking Rewards | Energy Pools, Resource Tracker |
-| Safety checks | 20–29 | Counterparty Check, Approval Checker, Address Origins | Dust Tracker |
+| Safety checks | 20–29 | Counterparty Check, Approval Checker, Address Origins | — |
 | Wallet utilities | 30–39 | Address Generator, Address Converter, Signature Verifier, Timestamp Converter | — |
-| Live network activity | 40–49 | — | Whales, TRC10 Tokens, Relic Tracker |
+| Live network activity | 40–49 | — | Whales, TRC10 Tokens, Relic Tracker, Dust Tracker |
 | Just for fun | 50–59 | — | Universe, BaZi Fortune |
 
 A plugin that adds a card under Tools sets `section` to one of these headings and an `order` inside its band. It cannot import the constant, because plugins import only types from core, so it writes the string and checks it with `satisfies ToolsMenuSection`, which turns a misspelling into a compile error rather than a section of its own. A card with no section lands in a last section titled "Other". `__tests__/TOOL_PAGES.test.ts` keeps each core tool inside its band and every core icon distinct. An admin can move a card to another section, or clear its section, in the **Landing page section** field on `/system/menu`, which saves an override like the search title does.

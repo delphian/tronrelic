@@ -55,7 +55,7 @@ Other admin features live on dedicated pages — each owned by its module and do
 | `/system/menu` | Menu module | [Menu Module README](../../src/backend/modules/menu/README.md) |
 | `/system/users` | Identity module | [Identity Module README](../../src/backend/modules/identity/README.md) |
 | `/system/traffic` | Traffic module | [Traffic Module README](../../src/backend/modules/traffic/README.md) |
-| `/system/theme` | Theme system | [ui-theme.md](../frontend/ui/ui-theme.md) |
+| `/system/plugins/themes/settings` | `trp-themes` plugin | [trp-themes README](../../src/plugins/trp-themes/README.md), [ui-theme.md](../frontend/ui/ui-theme.md) |
 | `/system/logout` | — | Clears cookie and redirects |
 
 ## Common Diagnostic Flows

@@ -18,7 +18,6 @@
  * ## Environment Variables
  *
  * - `SITE_BACKEND` (server-only): Internal Docker network URL (http://backend:4000)
- * - `NEXT_PUBLIC_API_URL` (client + server): Public-facing API URL
  *
  * ## Usage Examples
  *
@@ -35,7 +34,6 @@
  * export function MyClientComponent() {
  *     const apiUrl = getClientSideApiUrl();
  *     const res = await fetch(`${apiUrl}/api/menu`);
- *     // Always uses NEXT_PUBLIC_API_URL from browser
  * }
  * ```
  */
@@ -45,8 +43,7 @@
  *
  * When running in Docker, this returns the internal Docker network URL
  * (http://backend:4000) to avoid SSL certificate validation issues and
- * improve performance. When running locally via npm, it falls back to
- * NEXT_PUBLIC_API_URL or localhost.
+ * improve performance.
  *
  * This function should ONLY be called from Server Components or server-side
  * code (getServerSideProps, API routes, etc.). Client components should use
@@ -149,7 +146,8 @@ export function getServerSideApiUrlWithPath(): string {
  * ```typescript
  * const apiUrl = getClientSideApiUrlWithPath();
  * const response = await fetch(`${apiUrl}/menu?namespace=system`);
- * // Always: http://localhost:4000/api/menu?namespace=system
+ * // Localhost: http://localhost:4000/api/menu?namespace=system
+ * // Production: https://tronrelic.com/api/menu?namespace=system
  * ```
  */
 export function getClientSideApiUrlWithPath(): string {

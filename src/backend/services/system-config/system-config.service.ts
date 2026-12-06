@@ -181,9 +181,8 @@ export class SystemConfigService implements ISystemConfigService {
      * to prevent configuration drift between siteUrl and apiUrl.
      *
      * Usage by frontend:
-     * - SSR fetches this once at container startup via /api/config/public
+     * - SSR fetches this via /api/config/public on its first request and caches it for the container's lifetime
      * - Client receives it injected in HTML via window.__RUNTIME_CONFIG__
-     * - Both SSR and client use the same value for API calls
      *
      * @returns API base URL (e.g., "https://tronrelic.com/api")
      */

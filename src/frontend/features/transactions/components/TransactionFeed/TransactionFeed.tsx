@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { TronTransactionDocument } from '@/shared';
 import { useAppDispatch, useAppSelector } from '../../../../store/hooks';
 import { setTransactions, type LiveTransaction, type RealtimeTransactionEvent } from '../../slice';
@@ -8,7 +8,6 @@ import { Card } from '../../../../components/ui/Card';
 import { Badge } from '../../../../components/ui/Badge';
 import { ClientTime } from '../../../../components/ui/ClientTime';
 import { useNumberFormat } from '../../../../modules/localization/hooks/useNumberFormat';
-import { cn } from '../../../../lib/cn';
 import { useRealtimeStatus } from '../../../realtime/hooks/useRealtimeStatus';
 import { useSocketSubscription } from '../../../realtime/hooks/useSocketSubscription';
 import styles from './TransactionFeed.module.scss';
@@ -23,9 +22,8 @@ const NOW_TICK_INTERVAL_MS = 5_000;
 /**
  * Renders the live transaction alerts card that displays real-time whale movements, delegations, and staking activity.
  *
- * This component subscribes to the WebSocket transaction stream, filters entries to show only the most recent alerts
- * within a rolling 2-minute window, and highlights the newest transaction with a visual flash animation so traders
- * can immediately notice fresh whale activity. The feed automatically updates every 5 seconds to age out older entries
+ * This component subscribes to the WebSocket transaction stream and filters entries to show only the most recent
+ * alerts within a rolling 2-minute window. The feed automatically updates every 5 seconds to age out older entries
  * and maintains a Redux store of live transactions for cross-component access.
  *
  * @param initialTransactions - Server-side hydration data containing the most recent transactions on page load
@@ -37,9 +35,7 @@ export function TransactionFeed({ initialTransactions }: ITransactionFeedProps) 
     const realtime = useRealtimeStatus();
     // Pinned to English until every figure on the page follows the page's language.
     const { format } = useNumberFormat('en');
-    const [highlightTxId, setHighlightTxId] = useState<string | null>(null);
     const [now, setNow] = useState<number>(() => Date.now());
-    const hydratedRef = useRef(false);
 
     const subscription = useMemo(() => ({ transactions: { minAmount: 10_000 } }), []);
     useSocketSubscription(subscription);
@@ -82,31 +78,6 @@ export function TransactionFeed({ initialTransactions }: ITransactionFeedProps) 
             return parsedTimestamp >= cutoff;
         });
     }, [transactions, now]);
-
-    const newestTxId = recentTransactions[0]?.txId;
-
-    /**
-     * Highlights the newest transaction with a flash animation for 3.2 seconds when a new transaction arrives.
-     * Skips the initial hydration to avoid flashing on page load.
-     */
-    useEffect(() => {
-        if (!hydratedRef.current) {
-            hydratedRef.current = true;
-            return;
-        }
-
-        if (!newestTxId) {
-            setHighlightTxId(null);
-            return;
-        }
-
-        setHighlightTxId(newestTxId);
-        const timer = window.setTimeout(() => {
-            setHighlightTxId(current => (current === newestTxId ? null : current));
-        }, 3200);
-
-        return () => window.clearTimeout(timer);
-    }, [newestTxId]);
 
     /**
      * Maps a realtime event type to its display metadata (label and badge tone).
@@ -151,10 +122,7 @@ export function TransactionFeed({ initialTransactions }: ITransactionFeedProps) 
                 {recentTransactions.map((transaction: LiveTransaction) => {
                     const meta = formatEventMeta(transaction.realtimeEvent);
                     return (
-                        <article
-                            key={transaction.txId}
-                            className={cn('surface surface--padding-sm', styles.transaction, highlightTxId === transaction.txId && 'surface--flash')}
-                        >
+                        <article key={transaction.txId} className={styles.transaction}>
                             <div className={styles.transaction__header}>
                                 <strong className={styles.transaction__amount}>{format(transaction.amountTRX ?? 0)} TRX</strong>
                                 <span className={`text-subtle ${styles.transaction__timestamp}`}><ClientTime date={transaction.timestamp} format="datetime" /></span>

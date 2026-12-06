@@ -48,6 +48,8 @@ Use `@container` instead of `@media`. Import breakpoints from `_breakpoints.scss
 
 Name containers after the component's purpose (`market-card`, `transaction-panel`, `whale-dashboard`) so debugging stays grep-friendly. Reserve `@media` for layout shells in `app/[lang]/layout.tsx` — component-level responsiveness always uses `@container`.
 
+When a rule needs a different value at a breakpoint, select a different token rather than redefining one, as the example above does with `--grid-gap-sm` and `--grid-gap-md`. The rule is in [ui-design-token-layers.md](./ui-design-token-layers.md#token-immutability--components-select-tokens-dont-redefine).
+
 ## SCSS Variable Interpolation Gotcha
 
 Container queries require `#{$variable}` interpolation. Without it, the rule compiles but the condition is silently dropped ([Sass #3471](https://github.com/sass/sass/issues/3471)):
@@ -60,27 +62,9 @@ Container queries require `#{$variable}` interpolation. Without it, the rule com
 
 Media queries do not need interpolation. Container queries always do.
 
-## Token Immutability in Responsive Rules
-
-Both container queries and media queries must follow the token immutability principle: select different tokens at different breakpoints instead of redefining what tokens mean.
-
-```scss
-/* CORRECT - select appropriate token */
-@container card (max-width: #{$breakpoint-mobile-lg}) {
-    .card { padding: var(--card-padding-sm); }
-}
-
-/* WRONG - redefine what "md" means */
-@container card (max-width: #{$breakpoint-mobile-lg}) {
-    :root { --card-padding-md: 0.75rem; }
-}
-```
-
-See [ui-design-token-layers.md](./ui-design-token-layers.md) for the full immutability rationale.
-
 ## Breakpoint Reference
 
-TronRelic uses an Asia-optimized breakpoint system. Breakpoints are SCSS variables (not CSS custom properties) defined in `_breakpoints.scss`.
+Breakpoints are SCSS variables defined in `_breakpoints.scss`, not CSS custom properties, because a CSS custom property cannot be used in a `@media` or `@container` condition. The mobile range is split into three steps because 360px is the most common phone width in Asia.
 
 | Variable | Value | Target |
 |----------|-------|--------|
@@ -94,47 +78,6 @@ TronRelic uses an Asia-optimized breakpoint system. Breakpoints are SCSS variabl
 | `$breakpoint-mobile` *(alias)* | = `$breakpoint-mobile-lg` (768px) | Convenience for the common mobile cutoff |
 
 Import with `@use '../../../app/breakpoints' as *;` at the top of any SCSS Module that uses them.
-
-## Complete Example
-
-```tsx
-import { Card } from '../../../components/ui/Card';
-import styles from './TransactionCard.module.scss';
-
-/**
- * Displays transaction details in a responsive grid that adapts
- * based on container width. Uses Card for surface styling.
- */
-export function TransactionCard({ transaction }: { transaction: ITransaction }) {
-    return (
-        <Card className={styles.card}>
-            <div className={styles.grid}>
-                <div className={styles.stat}>Hash: {transaction.hash}</div>
-                <div className={styles.stat}>Amount: {transaction.amount}</div>
-                <div className={styles.stat}>Status: {transaction.status}</div>
-            </div>
-        </Card>
-    );
-}
-```
-
-```scss
-@use '../../../app/breakpoints' as *;
-
-.card { container-type: inline-size; container-name: transaction-card; }
-.grid { display: grid; grid-template-columns: 1fr; gap: var(--grid-gap-sm); }
-.stat { font-size: var(--font-size-body-sm); color: var(--color-text-muted); }
-
-@container transaction-card (min-width: #{$breakpoint-mobile-md}) {
-    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gap-sm); }
-}
-
-@container transaction-card (min-width: #{$breakpoint-mobile-lg}) {
-    .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--grid-gap-md); }
-}
-```
-
-This component adapts whether rendered full-width, inside a 45%-width slideout, or within a plugin card.
 
 ## Further Reading
 

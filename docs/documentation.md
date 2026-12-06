@@ -60,6 +60,8 @@ Documentation serves both people and AI tools. AI coding assistants load project
 
 If a topic needs more than 300 lines, split it into several focused documents. Keep summary documents short: give context and link onward instead of duplicating what the detail document already says.
 
+A summary document built around a table can stay under its line limit while growing large, because each row is one line however long it gets. Keep each table cell in a summary document to about 30 words: what the component is, the service name it publishes, its admin page, and any rule a reader must know before changing it, such as a prohibition or two settings that must change together. Put everything else in the linked document, and edit the row only when one of those facts changes.
+
 ### Exception: Module and Plugin READMEs
 
 A `README.md` that sits inside a module directory (`src/backend/modules/*/README.md`) or a plugin directory (`src/plugins/*/README.md`) is the *complete* documentation for that feature. Architecture, API reference, database schema, usage examples, and troubleshooting all belong in that one file. These files are deliberately exempt from the 300-line limit, because they are the single source of truth for their feature and splitting them would scatter context that developers need together.

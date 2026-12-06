@@ -83,10 +83,10 @@ Everything under `src/backend/`: modules, blockchain sync, the scheduler, databa
 | [SCSS Modules](docs/frontend/ui/ui-scss-modules.md) | CSS variables, naming conventions, and styling a component |
 | [Responsive Design](docs/frontend/ui/ui-responsive-design.md) | Container queries and breakpoints |
 | [Icons and Feedback](docs/frontend/ui/ui-icons-and-feedback.md) | Lucide icons, animations, and feedback for state changes |
-| [Accessibility](docs/frontend/ui/ui-accessibility.md) | Semantic HTML, ARIA labels, and plugin styling rules |
+| [Accessibility](docs/frontend/ui/ui-accessibility.md) | Semantic HTML, focus states, ARIA labels, and validation messages |
 | [SSR Hydration](docs/frontend/ui/ui-ssr-hydration.md) | Preventing hydration errors, and the `ClientTime` component |
 | [Design Tokens](docs/frontend/ui/ui-design-token-layers.md) | Primitives, semantic tokens, and theming |
-| [Theme System](docs/frontend/ui/ui-theme.md) | Admin themes, CSS overrides, and injection during server rendering |
+| [Theme System](docs/frontend/ui/ui-theme.md) | What a theme can override, how it reaches the page, and keeping components themable |
 
 ### TRON Blockchain
 
