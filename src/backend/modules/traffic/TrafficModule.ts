@@ -260,13 +260,20 @@ export class TrafficModule implements IModule<ITrafficModuleDependencies> {
         await this.botRulesService.load();
         this.botRuleAnalytics = new BotRuleAnalyticsService(dependencies.clickhouse, this.logger);
 
+        // One in-memory record of each cookie's page load. The bootstrap
+        // controller writes it on a page load and reads it for a page report,
+        // and the goal recorder reads it for a goal, so both must hold this
+        // same instance for a goal to be labeled the way a page report is.
+        const firstTouchStore = new FirstTouchStore();
+
         // Goal recording for other components, published in run(). It shares
-        // the page beacon's bot rules and consent rule, and asks the ignore
-        // list only for goals from visitors without analytics consent, whose
-        // rows carry no tid to filter at read time.
+        // the page beacon's bot rules, page-load memory, and consent rule, and
+        // asks the ignore list only for goals from visitors without analytics
+        // consent, whose rows carry no tid to filter at read time.
         this.trafficGoalRecorder = new TrafficGoalRecorder(
             this.trafficService,
             this.botRulesService,
+            firstTouchStore,
             dependencies.consent,
             this.trafficIgnoreList,
             this.logger
@@ -293,13 +300,13 @@ export class TrafficModule implements IModule<ITrafficModuleDependencies> {
 
         // Slim first-touch analytics bootstrap (no identity, no Mongo). Reads the
         // bot rules from memory to classify each event, and keeps each cookie's
-        // page load briefly in memory for the rules' network-mismatch test.
-        // Also asks the consent module, per page event, whether the visitor
-        // allowed the analytics cookie.
+        // page load briefly in memory for the rules' network-mismatch test and
+        // the classifier's forged-referrer check. Also asks the consent module,
+        // per page event, whether the visitor allowed the analytics cookie.
         this.bootstrapController = new BootstrapController(
             this.trafficService,
             this.botRulesService,
-            new FirstTouchStore(),
+            firstTouchStore,
             dependencies.consent,
             this.logger
         );

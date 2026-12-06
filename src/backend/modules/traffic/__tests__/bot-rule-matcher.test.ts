@@ -18,6 +18,7 @@ import {
     type IBotRuleSignals,
     type ICompiledBotRule
 } from '../services/bot-rule-matcher.js';
+import type { IFirstTouchSnapshot } from '../services/first-touch-store.js';
 
 const NOW = Date.parse('2026-10-30T14:30:00Z');
 const MAC_CHROME_145 = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
@@ -41,6 +42,19 @@ function signals(overrides: Partial<IBotRuleSignals> = {}): IBotRuleSignals {
         now: NOW,
         ...overrides
     };
+}
+
+/**
+ * Build a remembered page load. The mismatch condition reads only its network,
+ * country, and time, so the fields the forged-referrer check uses stay empty.
+ *
+ * @param asn - Network the page load came from.
+ * @param country - Country the page load came from.
+ * @param at - When the page load was recorded, in epoch milliseconds.
+ * @returns A complete snapshot.
+ */
+function pageLoad(asn: number, country: string, at: number): IFirstTouchSnapshot {
+    return { asn, country, ipHash: null, forgedSearchReferrer: false, at };
 }
 
 /** Build a compiled rule with overrides. */
@@ -91,28 +105,28 @@ describe('matchesBotRuleConditions', () => {
         const mismatch = { networkMismatch: { compare: 'asn' as const, withinSeconds: 30 } };
 
         it('matches a report from a different network soon after the page load', () => {
-            const firstTouch = { asn: 12849, country: 'IL', at: NOW - 3000 };
+            const firstTouch = pageLoad(12849, 'IL', NOW - 3000);
             expect(matchesBotRuleConditions(mismatch, signals({ firstTouch }))).toBe(true);
         });
 
         it('does not match when the networks are the same', () => {
-            const firstTouch = { asn: 45102, country: 'SG', at: NOW - 3000 };
+            const firstTouch = pageLoad(45102, 'SG', NOW - 3000);
             expect(matchesBotRuleConditions(mismatch, signals({ firstTouch }))).toBe(false);
         });
 
         it('does not match outside the time window', () => {
-            const firstTouch = { asn: 12849, country: 'IL', at: NOW - 31_000 };
+            const firstTouch = pageLoad(12849, 'IL', NOW - 31_000);
             expect(matchesBotRuleConditions(mismatch, signals({ firstTouch }))).toBe(false);
         });
 
         it('does not match without a remembered page load or on a page load itself', () => {
             expect(matchesBotRuleConditions(mismatch, signals())).toBe(false);
-            const firstTouch = { asn: 12849, country: 'IL', at: NOW - 3000 };
+            const firstTouch = pageLoad(12849, 'IL', NOW - 3000);
             expect(matchesBotRuleConditions(mismatch, signals({ eventType: 'bootstrap', firstTouch }))).toBe(false);
         });
 
         it('can compare countries instead of networks', () => {
-            const firstTouch = { asn: 45102, country: 'IL', at: NOW - 3000 };
+            const firstTouch = pageLoad(45102, 'IL', NOW - 3000);
             expect(matchesBotRuleConditions({ networkMismatch: { compare: 'country', withinSeconds: 30 } }, signals({ firstTouch }))).toBe(true);
         });
     });

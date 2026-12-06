@@ -38,7 +38,7 @@ import type { IAccountDirectoryService, IClickHouseService, ISystemLogService, I
 import { REGION_HEADER, normalizeCountryCode, normalizeRegionCode } from '@/types';
 import { getClientIP, getCountryFromIP, getDeviceCategory } from './geo.service.js';
 import { getIpHash, getSubnetHash } from './ip-hash.js';
-import { classifyTrafficRequest, type BotClass } from './bot-classifier.js';
+import { classifyTrafficRequest, isFromForgedReferrerPageLoad, type BotClass } from './bot-classifier.js';
 import { applyBotRules, type IBotRuleMatcher } from './bot-rule-matcher.js';
 import type { IFirstTouchSnapshot } from './first-touch-store.js';
 import { classifyChannel, refererDomainFromUrl, type TrafficChannel } from './channel-classifier.js';
@@ -4432,7 +4432,7 @@ export class TrafficService {
  * referrer captured by the legacy-redirect middleware) on the bootstrap
  * call. The `startSession` payload supplies the same shape from the
  * frontend session-start fetch. Two fields, `botRules` and `firstTouch`, are
- * not request data but what the operator's bot rules need; see their comments.
+ * not request data but what bot classification needs; see their comments.
  */
 export interface ITrafficEventBuilderInputs {
     /** Sanitized landing path; falls back to `req.path` when omitted. */
@@ -4483,9 +4483,11 @@ export interface ITrafficEventBuilderInputs {
      */
     botRules?: IBotRuleMatcher;
     /**
-     * The same cookie's recent page load, which the controller recalls for
-     * `page` events so a rule's network-mismatch condition can compare the two.
-     * Null or omitted on every other event.
+     * The same cookie's recent page load, which the caller recalls for `page`
+     * events. Two checks compare the event with it: a rule's network-mismatch
+     * condition, and the built-in classifier's forged-referrer check, which
+     * labels the event `scanner` when that page load forged a search referrer
+     * from the same address. Null or omitted on every other event.
      */
     firstTouch?: IFirstTouchSnapshot | null;
 }
@@ -4560,6 +4562,15 @@ export function buildTrafficEvent(
     const clientIP = getClientIP({ ip: req.ip, headers });
     const country = cfIpCountry ?? getCountryFromIP(clientIP);
     const userId = inputs.userId ?? null;
+    const ipHash = getIpHash(clientIP);
+
+    // A page report inherits `scanner` from its own page load when that page
+    // load forged a search referrer from this same address. A logged-in
+    // visitor is exempt, as from the bot rules: an account holder is a real
+    // person, and login state is only known on page reports.
+    const forgedReferrerPageLoad = eventType === 'page'
+        && userId === null
+        && isFromForgedReferrerPageLoad(inputs.firstTouch ?? null, ipHash);
 
     // Built-in verdict first; the operator's rules are consulted only when it
     // reads `human`, and never for a logged-in visitor. A page report is judged
@@ -4569,7 +4580,8 @@ export function buildTrafficEvent(
         path,
         referer,
         secFetchSite,
-        automated: inputs.automated === true
+        automated: inputs.automated === true,
+        forgedReferrerPageLoad
     });
     const ruled = applyBotRules(builtInClass, inputs.botRules, {
         eventType: eventType === 'page' ? 'page' : 'bootstrap',
@@ -4620,7 +4632,7 @@ export function buildTrafficEvent(
         cf_ray: cfRay ?? null,
         cf_ipcountry: cfIpCountry,
 
-        ip_hash: getIpHash(clientIP),
+        ip_hash: ipHash,
         subnet_hash: getSubnetHash(clientIP),
 
         // Classified at write time so channel is a stored dimension every

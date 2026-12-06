@@ -33,8 +33,11 @@
  * - `scanner` — vulnerability probes identified by *request* signals
  *   rather than the UA (scanners lie in the UA): probe paths like
  *   `/.env` / `/wp-login.php` / encoded path traversal, or a spoofed
- *   search-engine `Referer` with no `Sec-Fetch-Site` header. Assigned
- *   by `classifyTrafficRequest`, never by the UA-only classifier.
+ *   search-engine `Referer` whose `Sec-Fetch-Site` is not `cross-site`.
+ *   A page report inherits the label from its own page load when that
+ *   page load's header contradicted the referrer and both came from the
+ *   same address. Assigned by `classifyTrafficRequest`, never by the
+ *   UA-only classifier.
  * - `bot_other` — `isbot` returned true but no explicit rule matched, or the
  *   page beacon reported `navigator.webdriver` on an otherwise human-looking
  *   request. Captures the long tail without forcing it into a misleading
@@ -68,6 +71,7 @@
 
 import { isbot } from 'isbot';
 import { refererDomainFromUrl } from './channel-classifier.js';
+import type { IFirstTouchSnapshot } from './first-touch-store.js';
 
 /**
  * Closed enum written to `traffic_events.bot_class`.
@@ -257,6 +261,14 @@ export interface ITrafficRequestSignals {
      * any script runs.
      */
     automated?: boolean;
+    /**
+     * True when this page report comes from a browser whose own page load
+     * forged its search referrer, as decided by
+     * {@link isFromForgedReferrerPageLoad}. A page report cannot show the
+     * forgery itself, because its `Referer` is this site's own URL. Absent on
+     * `bootstrap` rows, which are judged by their own headers.
+     */
+    forgedReferrerPageLoad?: boolean;
 }
 
 /**
@@ -373,8 +385,9 @@ function isScannerPath(path: string | null | undefined): boolean {
  * so a legacy browser arriving cross-site from an arbitrary site is untouched.
  * Accepted residual: a pre-16.4 iOS browser arriving from a real search click
  * (which sends no Sec-Fetch header) is mislabeled — the cost is one
- * first-touch analytics label, and its same-origin `page` events still
- * classify as human.
+ * first-touch analytics label. Its `page` events still classify as human,
+ * because only a header that is present and contradicts the referrer is
+ * carried to them; see {@link isContradictedSearchReferrer}.
  *
  * @param referer - Raw `Referer` header value.
  * @param secFetchSite - Raw `Sec-Fetch-Site` header value.
@@ -384,15 +397,87 @@ function isSpoofedSearchReferrer(
     referer: string | null | undefined,
     secFetchSite: string | null | undefined
 ): boolean {
-    let spoofed = false;
-    if (referer) {
-        const site = secFetchSite ? secFetchSite.trim().toLowerCase() : '';
-        if (site !== 'cross-site') {
-            const host = refererDomainFromUrl(referer);
-            spoofed = host !== null && SPOOF_TARGET_HOST_REGEX.test(host);
-        }
-    }
-    return spoofed;
+    return normalizeFetchSite(secFetchSite) !== 'cross-site' && isSearchEngineReferer(referer);
+}
+
+/**
+ * Put a `Sec-Fetch-Site` value in one form, so both referrer checks compare
+ * the same string and treat a missing header as the empty string.
+ */
+function normalizeFetchSite(secFetchSite: string | null | undefined): string {
+    return secFetchSite ? secFetchSite.trim().toLowerCase() : '';
+}
+
+/**
+ * True when the `Referer` names one of the search engines scanners pretend to
+ * arrive from. Both referrer checks share it so they always agree on which
+ * referrers are worth testing.
+ */
+function isSearchEngineReferer(referer: string | null | undefined): boolean {
+    const host = referer ? refererDomainFromUrl(referer) : null;
+    return host !== null && SPOOF_TARGET_HOST_REGEX.test(host);
+}
+
+/**
+ * True when a page load named a search engine as its referrer while its own
+ * `Sec-Fetch-Site` header said the navigation was not a cross-site click.
+ *
+ * This is the narrower half of {@link isSpoofedSearchReferrer}. That check
+ * also flags a page load with no `Sec-Fetch-Site` header at all, which a
+ * script produces but so does an iPhone older than iOS 16.4 on a real search
+ * click. A header that is present and wrong cannot come from such a browser,
+ * so this is the only result safe to carry from a page load to the page
+ * reports that follow it. The controller stores it in the page-load memory
+ * (`IFirstTouchSnapshot.forgedSearchReferrer`) for that purpose.
+ *
+ * @param referer - The page load's raw `Referer` header value.
+ * @param secFetchSite - The page load's raw `Sec-Fetch-Site` header value.
+ * @returns True when the referrer is a search engine and the header is present with a value other than `cross-site`.
+ */
+export function isContradictedSearchReferrer(
+    referer: string | null | undefined,
+    secFetchSite: string | null | undefined
+): boolean {
+    const site = normalizeFetchSite(secFetchSite);
+    return site !== '' && site !== 'cross-site' && isSearchEngineReferer(referer);
+}
+
+/**
+ * Decide whether a page report comes from the browser whose page load forged
+ * its search referrer.
+ *
+ * A headless fleet that forges `Referer: https://www.google.com/` is caught on
+ * its page load, but the JavaScript report it sends next carries this site's
+ * own URL as `Referer` and looks clean. Visitor and traffic-source figures are
+ * built from page reports, so without this the fleet is counted as people
+ * arriving from Google.
+ *
+ * Both conditions are required:
+ *
+ * - The page load's header was present and contradicted the referrer
+ *   ({@link isContradictedSearchReferrer}). A page load with no header is
+ *   never carried over, so an old iPhone's page reports stay `human`.
+ * - The report arrives from the same address as the page load. Do not drop
+ *   this condition. Some page loads reach the site through Google's own
+ *   network (AS15169) carrying `Sec-Fetch-Site: none` and a Google referrer,
+ *   and the visitor's browser then reports from the visitor's own connection.
+ *   Those are real people, so a different address must leave the report
+ *   `human`. A fleet that loads the page and reports from one machine has the
+ *   same address on both. This is the opposite of the bot rules'
+ *   `networkMismatch` condition, which covers fleets that split the two.
+ *
+ * @param pageLoad - The same cookie's remembered page load, or null when none is held.
+ * @param ipHash - Keyed hash of the address the page report arrived from, the value stored as `ip_hash`.
+ * @returns True when the page report should inherit the page load's `scanner` label.
+ */
+export function isFromForgedReferrerPageLoad(
+    pageLoad: IFirstTouchSnapshot | null,
+    ipHash: string | null
+): boolean {
+    return pageLoad !== null
+        && pageLoad.forgedSearchReferrer
+        && ipHash !== null
+        && pageLoad.ipHash === ipHash;
 }
 
 /**
@@ -401,6 +486,10 @@ function isSpoofedSearchReferrer(
  * scanners deliberately defeat UA-based classification with fake browser
  * UAs; everything that isn't a scanner falls through to the UA-only
  * {@link classifyUserAgent} pipeline.
+ *
+ * A page report is also a scanner when the caller found that its own page
+ * load forged a search referrer (`forgedReferrerPageLoad`). The report's own
+ * headers cannot show that, because its `Referer` is this site's URL.
  *
  * A headless browser fleet runs JavaScript and sends a stock browser UA, so
  * it passes both checks above and would be counted as a visitor. The beacon
@@ -416,7 +505,11 @@ function isSpoofedSearchReferrer(
  */
 export function classifyTrafficRequest(signals: ITrafficRequestSignals): BotClass {
     let result: BotClass;
-    if (isScannerPath(signals.path) || isSpoofedSearchReferrer(signals.referer, signals.secFetchSite)) {
+    if (
+        isScannerPath(signals.path) ||
+        isSpoofedSearchReferrer(signals.referer, signals.secFetchSite) ||
+        signals.forgedReferrerPageLoad === true
+    ) {
         result = 'scanner';
     } else {
         result = classifyUserAgent(signals.userAgent);

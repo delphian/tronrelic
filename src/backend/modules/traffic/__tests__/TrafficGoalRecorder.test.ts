@@ -14,6 +14,8 @@ import { CONSENT_COOKIE_NAME } from '@/types';
 import { TrafficGoalRecorder } from '../services/TrafficGoalRecorder.js';
 import { TrafficGoalValidationError } from '../services/validateTrafficGoal.js';
 import { selectBotRuleMatch, type IBotRuleMatcher } from '../services/bot-rule-matcher.js';
+import { FirstTouchStore } from '../services/first-touch-store.js';
+import { getIpHash } from '../services/ip-hash.js';
 import { NO_TID, type ITrafficGoalEvent } from '../services/traffic.service.js';
 import { TID_COOKIE_NAME } from '../api/traffic-cookies.js';
 
@@ -57,9 +59,13 @@ describe('TrafficGoalRecorder', () => {
     let resolveRequest: ReturnType<typeof vi.fn>;
     let isRequestIgnored: ReturnType<typeof vi.fn>;
     let logger: ISystemLogService;
+    let firstTouch: FirstTouchStore;
     let recorder: TrafficGoalRecorder;
 
     beforeEach(() => {
+        // Empty by default, so the tests below that predate the page-load
+        // comparison record goals exactly as before.
+        firstTouch = new FirstTouchStore();
         recordGoalEvent = vi.fn(async (_event: ITrafficGoalEvent) => undefined);
         enabled = true;
         resolveRequest = vi.fn(async () => ALLOWED);
@@ -71,6 +77,7 @@ describe('TrafficGoalRecorder', () => {
         recorder = new TrafficGoalRecorder(
             { recordGoalEvent, isEnabled: () => enabled },
             botRules,
+            firstTouch,
             consent,
             ignoreList,
             logger
@@ -154,5 +161,55 @@ describe('TrafficGoalRecorder', () => {
     it('leaves the page path empty when the referrer is another site', async () => {
         await recorder.recordGoal(buildReq({ headers: { referer: 'https://elsewhere.example/page' } }), GOAL);
         expect(recordedRow().path).toBe('');
+    });
+
+    /**
+     * Guards against a goal being counted as human while the same browser's
+     * page reports are labeled `scanner`: a goal must be compared with its
+     * browser's page load exactly as a page report is.
+     */
+    describe('goal from a browser whose page load forged its search referrer', () => {
+        /**
+         * Remember a forged-referrer page load for {@link TID}, as the
+         * page-view endpoint would have.
+         *
+         * @param ip - Address the page load came from; `buildReq` sends goals from 203.0.113.7.
+         */
+        function rememberForgedPageLoad(ip: string): void {
+            firstTouch.remember(TID, {
+                asn: null,
+                country: null,
+                ipHash: getIpHash(ip),
+                forgedSearchReferrer: true,
+                at: Date.now()
+            });
+        }
+
+        it('labels the goal scanner when it comes from the page load\'s address', async () => {
+            rememberForgedPageLoad('203.0.113.7');
+            await recorder.recordGoal(buildReq(), GOAL);
+            expect(recordedRow().bot_class).toBe('scanner');
+        });
+
+        it('keeps the goal human when it comes from a different address', async () => {
+            rememberForgedPageLoad('198.51.100.20');
+            await recorder.recordGoal(buildReq(), GOAL);
+            expect(recordedRow().bot_class).toBe('human');
+        });
+
+        it('never labels a logged-in visitor\'s goal', async () => {
+            rememberForgedPageLoad('203.0.113.7');
+            await recorder.recordGoal(buildReq({ userId: 'user-1' }), GOAL);
+            expect(recordedRow().bot_class).toBe('human');
+        });
+
+        it('does not look a page load up without analytics consent, because the tid is not read', async () => {
+            resolveRequest.mockResolvedValue(REFUSED);
+            rememberForgedPageLoad('203.0.113.7');
+            const recall = vi.spyOn(firstTouch, 'recall');
+            await recorder.recordGoal(buildReq(), GOAL);
+            expect(recall).not.toHaveBeenCalled();
+            expect(recordedRow().bot_class).toBe('human');
+        });
     });
 });

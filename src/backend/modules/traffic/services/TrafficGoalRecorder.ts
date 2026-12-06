@@ -27,6 +27,7 @@ import { CONSENT_COOKIE_NAME } from '@/types';
 import { resolveTid } from '../api/traffic-cookies.js';
 import type { IBotRuleMatcher } from './bot-rule-matcher.js';
 import { buildTrafficGoalEvent } from './buildTrafficGoalEvent.js';
+import type { IFirstTouchStore } from './first-touch-store.js';
 import type { TrafficService } from './traffic.service.js';
 import { validateTrafficGoal } from './validateTrafficGoal.js';
 
@@ -42,6 +43,10 @@ export class TrafficGoalRecorder implements ITrafficGoals {
      *   `TrafficService` in production, narrowed so tests can supply a stub.
      * @param botRules - The operator's bot rules, applied to the goal exactly
      *   as to a page event.
+     * @param firstTouch - The page-load memory the page-view endpoint writes,
+     *   read here so a goal is compared with its browser's page load exactly
+     *   as a page event is. Pass the same store the bootstrap controller
+     *   holds; a separate one would never contain a page load.
      * @param consent - The consent module's rule, asked on every goal.
      * @param ignoreList - The ignore-list check, used only for anonymous goals.
      * @param logger - Traffic-module logger, for a failed consent check.
@@ -49,6 +54,7 @@ export class TrafficGoalRecorder implements ITrafficGoals {
     constructor(
         private readonly store: Pick<TrafficService, 'recordGoalEvent' | 'isEnabled'>,
         private readonly botRules: IBotRuleMatcher,
+        private readonly firstTouch: Pick<IFirstTouchStore, 'recall'>,
         private readonly consent: IConsentService,
         private readonly ignoreList: Pick<ITrafficIgnoreList, 'isRequestIgnored'>,
         private readonly logger: ISystemLogService
@@ -75,12 +81,15 @@ export class TrafficGoalRecorder implements ITrafficGoals {
             const anonymousAndIgnored = decision === 'refused' && this.ignoreList.isRequestIgnored(req);
             if (decision !== 'unknown' && !anonymousAndIgnored) {
                 const analyticsConsent = decision === 'allowed';
+                // Without consent the analytics cookie is not read for the row,
+                // so there is no tid to look a page load up under either.
+                const tid = analyticsConsent ? resolveTid(req) : null;
                 const event = buildTrafficGoalEvent(req, valid, {
-                    // Without consent the analytics cookie is not read for the row.
-                    tid: analyticsConsent ? resolveTid(req) : null,
+                    tid,
                     userId: req.authSession?.user?.id ?? null,
                     analyticsConsent,
-                    botRules: this.botRules
+                    botRules: this.botRules,
+                    firstTouch: tid ? this.firstTouch.recall(tid, Date.now()) : null
                 });
                 await this.store.recordGoalEvent(event);
             }

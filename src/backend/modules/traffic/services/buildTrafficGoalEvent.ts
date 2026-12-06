@@ -19,6 +19,7 @@ import type { Request } from 'express';
 import type { IHttpRequest } from '@/types';
 import { buildTrafficEvent, NO_TID, type ITrafficGoalEvent } from './traffic.service.js';
 import type { IBotRuleMatcher } from './bot-rule-matcher.js';
+import type { IFirstTouchSnapshot } from './first-touch-store.js';
 
 /** Longest stored page path, the same cap the page beacon applies. */
 const MAX_GOAL_PATH_LENGTH = 500;
@@ -33,6 +34,14 @@ export interface IGoalEventContext {
     analyticsConsent: boolean;
     /** The operator's active bot rules, applied exactly as for a page event. */
     botRules: IBotRuleMatcher;
+    /**
+     * The same tid's remembered page load, or null when there is no tid or
+     * none is held. A page event is compared with it, so a goal must be too:
+     * otherwise a browser whose page reports are labeled `scanner` for a
+     * forged search referrer, or labeled by a network-mismatch rule, would
+     * still have its goals counted as human.
+     */
+    firstTouch: IFirstTouchSnapshot | null;
 }
 
 /**
@@ -84,7 +93,7 @@ export function pagePathFromReferer(req: IHttpRequest): string | null {
  *   At runtime this is the Express request, which is what `buildTrafficEvent`
  *   reads headers, address, and path from.
  * @param goal - The validated goal name and properties.
- * @param context - The tid, user, consent, and bot rules the recorder resolved.
+ * @param context - The tid, user, consent, bot rules, and remembered page load the recorder resolved.
  * @returns The row to insert.
  */
 export function buildTrafficGoalEvent(
@@ -101,7 +110,8 @@ export function buildTrafficGoalEvent(
     const event = buildTrafficEvent('page', context.tid ?? NO_TID, req as unknown as Request, {
         ...(pagePath ? { landingPath: pagePath } : {}),
         userId: context.userId,
-        botRules: context.botRules
+        botRules: context.botRules,
+        firstTouch: context.firstTouch
     });
     const identified = context.analyticsConsent;
 
