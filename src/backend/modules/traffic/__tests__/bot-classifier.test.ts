@@ -12,7 +12,13 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { classifyUserAgent, classifyTrafficRequest } from '../services/bot-classifier.js';
+import {
+    classifyUserAgent,
+    classifyTrafficRequest,
+    isContradictedSearchReferrer,
+    isFromForgedReferrerPageLoad
+} from '../services/bot-classifier.js';
+import type { IFirstTouchSnapshot } from '../services/first-touch-store.js';
 
 describe('classifyUserAgent', () => {
     describe('search_engine', () => {
@@ -346,5 +352,94 @@ describe('classifyTrafficRequest', () => {
                 automated: true
             })).toBe('scanner');
         });
+    });
+
+    /**
+     * Guards the fix for a headless fleet being counted as Google visitors: its
+     * page load was labeled `scanner`, but its page report carries this site's
+     * own URL as `Referer`, so the report read `human` on its own headers.
+     */
+    describe('page report from a forged-referrer page load', () => {
+        /** The headers a page report really carries: a same-origin request from one of this site's pages. */
+        const PAGE_REPORT = {
+            userAgent: CHROME_UA,
+            path: '/blog/some-post',
+            referer: 'https://tronrelic.com/blog/some-post',
+            secFetchSite: 'same-origin'
+        };
+
+        it('labels the report scanner when the caller found its page load forged the referrer', () => {
+            expect(classifyTrafficRequest({ ...PAGE_REPORT, forgedReferrerPageLoad: true })).toBe('scanner');
+        });
+
+        it('leaves the report human when the signal is false or absent', () => {
+            expect(classifyTrafficRequest({ ...PAGE_REPORT, forgedReferrerPageLoad: false })).toBe('human');
+            expect(classifyTrafficRequest(PAGE_REPORT)).toBe('human');
+        });
+    });
+});
+
+describe('isContradictedSearchReferrer', () => {
+    it.each(['none', 'same-origin', 'same-site', '  NONE '])(
+        'is true for a search referrer with Sec-Fetch-Site: %s',
+        (site) => {
+            expect(isContradictedSearchReferrer('https://www.google.com/', site)).toBe(true);
+        }
+    );
+
+    // The old-iPhone case: iOS before 16.4 sends no Sec-Fetch headers on a
+    // real search click, so a missing header must never count as forged here.
+    it.each([null, undefined, ''])('is false when the header is missing (%p)', (site) => {
+        expect(isContradictedSearchReferrer('https://www.google.com/', site)).toBe(false);
+    });
+
+    it('is false for a genuine cross-site search click', () => {
+        expect(isContradictedSearchReferrer('https://www.google.com/', 'Cross-Site')).toBe(false);
+    });
+
+    it('is false when the referrer is not a search engine', () => {
+        expect(isContradictedSearchReferrer('https://someblog.example.com/post', 'none')).toBe(false);
+        expect(isContradictedSearchReferrer('https://tronrelic.com/search?q=google.com', 'same-origin')).toBe(false);
+        expect(isContradictedSearchReferrer(null, 'none')).toBe(false);
+    });
+});
+
+describe('isFromForgedReferrerPageLoad', () => {
+    const ADDRESS = '0123456789abcdef';
+
+    /**
+     * Build a remembered page load that forged its search referrer from
+     * {@link ADDRESS}, with overrides.
+     *
+     * @param overrides - Fields to change for one test.
+     * @returns A complete snapshot.
+     */
+    function pageLoad(overrides: Partial<IFirstTouchSnapshot> = {}): IFirstTouchSnapshot {
+        return { asn: 7922, country: 'US', ipHash: ADDRESS, forgedSearchReferrer: true, at: 1000, ...overrides };
+    }
+
+    it('is true when the page load forged its referrer and the report comes from the same address', () => {
+        expect(isFromForgedReferrerPageLoad(pageLoad(), ADDRESS)).toBe(true);
+    });
+
+    // Some page loads reach the site through Google's own network with a
+    // contradicting header, and the real visitor then reports from their own
+    // connection. A different address must leave that report alone.
+    it('is false when the report comes from a different address', () => {
+        expect(isFromForgedReferrerPageLoad(pageLoad(), 'fedcba9876543210')).toBe(false);
+    });
+
+    it('is false when the page load did not forge its referrer', () => {
+        expect(isFromForgedReferrerPageLoad(pageLoad({ forgedSearchReferrer: false }), ADDRESS)).toBe(false);
+    });
+
+    it('is false when no page load is remembered', () => {
+        expect(isFromForgedReferrerPageLoad(null, ADDRESS)).toBe(false);
+    });
+
+    it('is false when either address is unknown, rather than matching null to null', () => {
+        expect(isFromForgedReferrerPageLoad(pageLoad({ ipHash: null }), null)).toBe(false);
+        expect(isFromForgedReferrerPageLoad(pageLoad(), null)).toBe(false);
+        expect(isFromForgedReferrerPageLoad(pageLoad({ ipHash: null }), ADDRESS)).toBe(false);
     });
 });

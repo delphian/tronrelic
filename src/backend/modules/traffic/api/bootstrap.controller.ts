@@ -26,6 +26,7 @@ import { CONSENT_COOKIE_NAME } from '@/types';
 import { TrafficService, buildTrafficEvent, type TrafficEventType } from '../services/traffic.service.js';
 import type { IBotRuleMatcher } from '../services/bot-rule-matcher.js';
 import type { IFirstTouchStore } from '../services/first-touch-store.js';
+import { isContradictedSearchReferrer } from '../services/bot-classifier.js';
 import { PAID_CLICK_IDS } from '../services/channel-classifier.js';
 import {
     UUID_V4_REGEX,
@@ -133,7 +134,9 @@ export class BootstrapController {
      * @param botRules - The operator's active bot rules, passed to every event
      *   so automated traffic the built-in classifier misses is labeled.
      * @param firstTouch - Short-lived memory of each cookie's page load, so a
-     *   rule can compare a JavaScript report's network with the page load's.
+     *   rule can compare a JavaScript report's network with the page load's
+     *   and the classifier can carry a forged search referrer over to the
+     *   report. The module shares one store with the goal recorder.
      * @param consent - The consent module's rule, asked on every page event so
      *   a visitor in a consent region who has not allowed analytics never gets
      *   a `tronrelic_tid` cookie from this endpoint.
@@ -207,9 +210,12 @@ export class BootstrapController {
      * Auth account when logged in), and return `{ success: true }`. No identity
      * mint, no MongoDB.
      *
-     * A page load's network and country are remembered under its tid, and a
-     * page report recalls them, so a bot rule can test whether the two came
-     * from different networks. Both steps are in-memory and never block.
+     * A page load's network, country, address hash, and whether it forged a
+     * search referrer are remembered under its tid, and a page report recalls
+     * them. A bot rule can then test whether the two came from different
+     * networks, and the classifier can label the report `scanner` when the
+     * page load forged its referrer from the same address. Both steps are
+     * in-memory and never block.
      *
      * An event carrying an account also tells the traffic service which
      * browser that account is using, so a browser logging in as an ignored
@@ -237,7 +243,13 @@ export class BootstrapController {
                 firstTouch: eventType === 'page' ? this.firstTouch.recall(tid, now) : null
             });
             if (eventType === 'bootstrap') {
-                this.firstTouch.remember(tid, { asn: event.asn, country: event.country, at: now });
+                this.firstTouch.remember(tid, {
+                    asn: event.asn,
+                    country: event.country,
+                    ipHash: event.ip_hash,
+                    forgedSearchReferrer: isContradictedSearchReferrer(event.referer, event.sec_fetch_site),
+                    at: now
+                });
             }
 
             // Fire-and-forget — never blocks the response, never throws into the

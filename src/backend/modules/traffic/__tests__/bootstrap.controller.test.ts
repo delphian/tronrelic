@@ -350,4 +350,108 @@ describe('BootstrapController', () => {
             expect(recordEvent.mock.calls[1][0].bot_class).toBe('human');
         });
     });
+
+    /**
+     * Guards the fix for a headless fleet being counted as visitors from
+     * Google. Its page load forged the referrer and was labeled `scanner`, but
+     * visitor and source figures read page reports, whose own `Referer` is this
+     * site's URL, so the fleet's reports were written `human`.
+     */
+    describe('page report after a forged search referrer', () => {
+        const CHROME_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36';
+
+        /**
+         * Build the page load the middleware forwards: the visitor's own
+         * headers, with the tid the middleware minted in the body.
+         *
+         * @param headers - The `Referer` and `Sec-Fetch-Site` under test.
+         * @param ip - Address the page load arrived from.
+         * @returns A request for {@link BootstrapController.bootstrap}.
+         */
+        function pageLoadReq(headers: Record<string, string>, ip = '203.0.113.7'): Request {
+            return buildReq({
+                ip,
+                headers: { 'user-agent': CHROME_UA, ...headers },
+                body: { tid: EXISTING_TID, landingPath: '/blog/some-post' }
+            } as unknown as Partial<Request>);
+        }
+
+        /**
+         * Build the page report the browser sends next: a same-origin request
+         * carrying the tid cookie, and the landing referrer in the body.
+         *
+         * @param ip - Address the report arrived from.
+         * @param authSession - Optional session, to test the logged-in exemption.
+         * @returns A request for {@link BootstrapController.page}.
+         */
+        function pageReportReq(ip = '203.0.113.7', authSession?: unknown): Request {
+            return buildReq({
+                ip,
+                cookies: { [TID_COOKIE_NAME]: EXISTING_TID },
+                headers: {
+                    'user-agent': CHROME_UA,
+                    referer: 'https://tronrelic.com/blog/some-post',
+                    'sec-fetch-site': 'same-origin'
+                },
+                body: { landingPath: '/blog/some-post', originalReferrer: 'https://www.google.com/' },
+                authSession
+            } as unknown as Partial<Request>);
+        }
+
+        /** A Google referrer on a navigation the browser itself says was not a cross-site click. */
+        const FORGED = { referer: 'https://www.google.com/', 'sec-fetch-site': 'none' };
+
+        it('labels the report scanner when the page load forged its referrer from the same address', async () => {
+            await controller.bootstrap(pageLoadReq(FORGED), buildRes().res);
+            await controller.page(pageReportReq(), buildRes().res);
+
+            expect(recordEvent.mock.calls[0][0].bot_class).toBe('scanner');
+            const report = recordEvent.mock.calls[1][0];
+            expect(report.event_type).toBe('page');
+            expect(report.bot_class).toBe('scanner');
+            // A built-in verdict, so no operator rule is credited.
+            expect(report.bot_rule).toBeNull();
+        });
+
+        // A page load that reached the site through Google's own network, then
+        // the real visitor reporting from their own connection.
+        it('keeps the report human when it comes from a different address than the page load', async () => {
+            await controller.bootstrap(pageLoadReq(FORGED, '198.51.100.20'), buildRes().res);
+            await controller.page(pageReportReq('203.0.113.7'), buildRes().res);
+
+            expect(recordEvent.mock.calls[0][0].bot_class).toBe('scanner');
+            expect(recordEvent.mock.calls[1][0].bot_class).toBe('human');
+        });
+
+        // The old-iPhone case: iOS before 16.4 sends no Sec-Fetch headers, so
+        // the page load is still labeled, but nothing is carried to the report.
+        it('keeps the report human when the page load sent no Sec-Fetch-Site header', async () => {
+            await controller.bootstrap(pageLoadReq({ referer: 'https://www.google.com/' }), buildRes().res);
+            await controller.page(pageReportReq(), buildRes().res);
+
+            expect(recordEvent.mock.calls[0][0].bot_class).toBe('scanner');
+            expect(recordEvent.mock.calls[1][0].bot_class).toBe('human');
+        });
+
+        it('keeps the report human after a genuine cross-site search click', async () => {
+            await controller.bootstrap(pageLoadReq({ referer: 'https://www.google.com/', 'sec-fetch-site': 'cross-site' }), buildRes().res);
+            await controller.page(pageReportReq(), buildRes().res);
+
+            expect(recordEvent.mock.calls[0][0].bot_class).toBe('human');
+            expect(recordEvent.mock.calls[1][0].bot_class).toBe('human');
+        });
+
+        it('never labels a logged-in visitor\'s report', async () => {
+            await controller.bootstrap(pageLoadReq(FORGED), buildRes().res);
+            await controller.page(pageReportReq('203.0.113.7', { user: { id: 'ba_user_42' } }), buildRes().res);
+
+            expect(recordEvent.mock.calls[1][0].bot_class).toBe('human');
+        });
+
+        it('keeps a report human when its cookie has no remembered page load', async () => {
+            await controller.page(pageReportReq(), buildRes().res);
+
+            expect(recordEvent.mock.calls[0][0].bot_class).toBe('human');
+        });
+    });
 });

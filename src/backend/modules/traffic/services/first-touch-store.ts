@@ -1,14 +1,20 @@
 /**
- * @fileoverview Short-lived memory of each cookie's page-load network.
+ * @fileoverview Short-lived memory of each cookie's page load.
  *
  * ## Why This Exists
  *
- * Some crawlers fetch each page through a residential proxy and send the page's
- * JavaScript analytics report from their own cloud servers. Neither request
- * looks automated on its own. Compared with each other they do: a real
- * visitor's page load and report come from the same network seconds apart.
- * The bot rules' `networkMismatch` condition makes that comparison, and this
- * store keeps the page-load half long enough for the report to arrive.
+ * A page load and the JavaScript analytics report that follows it are two
+ * requests, and some automated traffic only shows when they are compared.
+ * This store keeps the page-load half long enough for the report to arrive.
+ * Two checks read it:
+ *
+ * - The bot rules' `networkMismatch` condition, for crawlers that fetch a page
+ *   through a residential proxy and report from their own cloud servers. A
+ *   real visitor's two requests come from the same network seconds apart.
+ * - The built-in classifier's forged-referrer check
+ *   (`isFromForgedReferrerPageLoad`), for fleets that forge a search-engine
+ *   referrer on the page load. The report carries this site's own URL as its
+ *   referrer, so only the page load shows the forgery.
  *
  * ## Design Decisions
  *
@@ -22,33 +28,45 @@
  *   window a rule may ask for, and the oldest entries are dropped once
  *   {@link FIRST_TOUCH_MAX_ENTRIES} is reached, so a flood of cookieless
  *   requests cannot grow memory without limit.
- * - **Forgetting is safe.** A restart or an evicted entry only means the
- *   mismatch condition cannot match that cookie. It never causes a false match.
+ * - **Forgetting is safe.** A restart or an evicted entry only means neither
+ *   check can match that cookie. It never causes a false match.
  */
 
 /**
- * The page-load facts the mismatch condition compares against.
+ * The page-load facts a later page report is compared against.
  */
 export interface IFirstTouchSnapshot {
     /** Network number of the page load, or null when none was recorded. */
     asn: number | null;
     /** Country of the page load, or null when none was recorded. */
     country: string | null;
+    /**
+     * Keyed hash of the page load's address, the value stored as `ip_hash`, or
+     * null when none was recorded. The forged-referrer check requires a page
+     * report to carry the same hash before it inherits the page load's label.
+     */
+    ipHash: string | null;
+    /**
+     * True when the page load named a search engine as its referrer while its
+     * own `Sec-Fetch-Site` header said otherwise (`isContradictedSearchReferrer`).
+     * False when the header was missing, so an old iPhone is never marked.
+     */
+    forgedSearchReferrer: boolean;
     /** When the page load was recorded, in epoch milliseconds. */
     at: number;
 }
 
 /**
  * Remembers and recalls each cookie's most recent page load. Declared so the
- * ingestion controller depends on the two calls it makes and tests can supply
- * a stub.
+ * ingestion controller and the goal recorder depend only on the calls they
+ * make and tests can supply a stub.
  */
 export interface IFirstTouchStore {
     /**
      * Record a cookie's page load, replacing any earlier one.
      *
      * @param tid - The `tronrelic_tid` cookie value the page load was recorded under.
-     * @param snapshot - The page load's network, country, and time.
+     * @param snapshot - The page load's network, country, address hash, referrer verdict, and time.
      */
     remember(tid: string, snapshot: IFirstTouchSnapshot): void;
 
@@ -93,7 +111,7 @@ export class FirstTouchStore implements IFirstTouchStore {
      * end of the insertion order, so eviction keeps dropping the oldest write.
      *
      * @param tid - Cookie value the page load was recorded under.
-     * @param snapshot - The page load's network, country, and time.
+     * @param snapshot - The page load's network, country, address hash, referrer verdict, and time.
      */
     remember(tid: string, snapshot: IFirstTouchSnapshot): void {
         const key = tid.toLowerCase();
