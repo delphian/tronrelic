@@ -326,7 +326,7 @@ describe('ChainDataWriter', () => {
         expect(loggerMock.fatal).not.toHaveBeenCalled();
         expect(loggerMock.warn).toHaveBeenCalledWith(
             expect.objectContaining({ firstBlock: 100, lastBlock: 100, blockCount: 1, reason }),
-            expect.stringContaining('stored without their receipts')
+            expect.stringContaining('missing their receipts')
         );
     });
 
@@ -344,20 +344,29 @@ describe('ChainDataWriter', () => {
         expect(insertsInto(fake, 'tron._ingest_gap').flatMap(insert => insert.rows.map(row => row.block_number))).toEqual([101]);
     });
 
-    it('records one gap for a block needing a refetch whose batch failed', async () => {
-        // The failed write already records a gap for the block, and the repair
-        // job refetches the whole block from that. A second row would only
-        // repeat it.
+    it('keeps the receipt gap for a block needing a refetch whose batch failed', async () => {
+        // The write-failure reason does not carry the receipt prefix, so the
+        // repair job reads it as an ordinary partial write. With only that row,
+        // a refetch made while receipt fetching is switched off rewrites the
+        // block without receipts, and the newer block row clears the gap for
+        // good.
         const fake = createFakeClickHouse();
         fake.failTables.add('tron.transaction');
+        const reason = 'receipts missing: TronGrid returned 0 of 2, so the block was stored without them';
         const writer = createWriter(fake, { maxAttempts: 1 });
 
-        writer.submit({ ...buildRows(100), refetchReason: 'receipts missing: TronGrid returned 0 of 2, so the block was stored without them' });
+        writer.submit({ ...buildRows(100), refetchReason: reason });
         await writer.drain();
 
         const gaps = insertsInto(fake, 'tron._ingest_gap');
-        expect(gaps).toHaveLength(1);
-        expect(gaps[0].rows).toEqual([expect.objectContaining({ block_number: 100, reason: 'insert into tron.transaction failed' })]);
+        expect(gaps.flatMap(insert => insert.rows.map(row => row.reason))).toEqual([
+            'insert into tron.transaction failed',
+            reason
+        ]);
+        // The block row may already be stored, so both gaps must be newer than it.
+        expect(gaps.every(insert => insert.rows.every(row =>
+            row.block_number === 100 && row.recorded_at === '2026-09-24 03:12:40.001'
+        ))).toBe(true);
     });
 
     it('logs fatal, naming what is lost, when a refetch gap cannot be recorded', async () => {
@@ -375,7 +384,7 @@ describe('ChainDataWriter', () => {
         expect(loggerMock.fatal).toHaveBeenCalledTimes(1);
         expect(loggerMock.fatal).toHaveBeenCalledWith(
             expect.objectContaining({ table: 'tron._ingest_gap', attempts: 2 }),
-            expect.stringContaining('the repair job will not fetch them again')
+            expect.stringContaining('the repair job will not fetch their receipts again')
         );
     });
 

@@ -31,9 +31,9 @@
  * certainty that it is complete, and a block that failed to write looks exactly
  * like a block with no activity in every other table. `tron._ingest_gap` is what
  * tells the two apart, so every path where the writer itself loses a block
- * writes to it. A block that was written but arrived with a refetch reason,
- * because its receipts came back short, gets a gap row too, since that row is
- * what makes the repair job fetch the block again.
+ * writes to it. A block that arrived with a refetch reason, because its
+ * receipts came back short, gets a gap row too, written or not, since that row
+ * is what makes the repair job fetch the block again with its receipts.
  *
  * One loss is outside the writer's reach, and a consumer reading the gap table
  * has to know about it. A block is handed over into an in-memory queue, so a
@@ -187,11 +187,11 @@ const LOST_BLOCK_GAP_CONSEQUENCE =
     'these blocks are missing from ClickHouse and from _ingest_gap, so nothing records that they are missing';
 
 /**
- * What a gap insert failing every attempt means when the gap is for a block
- * that was written but has to be fetched again. Written into the `fatal` log line.
+ * What a gap insert failing every attempt means when the gap marks a block
+ * whose receipts came back short. Written into the `fatal` log line.
  */
 const REFETCH_GAP_CONSEQUENCE =
-    'these blocks are stored without their receipt rows and are missing from _ingest_gap, so the repair job will not fetch them again';
+    'the gap marking these blocks as short of receipts is missing from _ingest_gap, so the repair job will not fetch their receipts again';
 
 /**
  * Group blocks by the reason recorded for them, so each reason costs one insert.
@@ -571,8 +571,9 @@ export class ChainDataWriter implements IChainDataSink {
      * already succeeded. `_ingest_state` is updated only after every table
      * succeeded, so it never claims a block that is incomplete. A failed batch
      * records a gap for each of its blocks, since nothing says which of them the
-     * failing insert would have held. A batch that was written records a gap
-     * only for the blocks carrying a refetch reason; see {@link recordRefetchGaps}.
+     * failing insert would have held. Either way, a block carrying a refetch
+     * reason also gets the gap that marks it as waiting for its receipts; see
+     * {@link recordRefetchGaps}.
      *
      * @param batch - The blocks to write, in order.
      */
@@ -626,14 +627,21 @@ export class ChainDataWriter implements IChainDataSink {
                     await this.recordGaps(blockNumbers, message);
                 } else {
                     await this.recordProgress(built, stamp);
-                    await this.recordRefetchGaps(built);
                 }
+                // Recorded whether or not the batch succeeded. The
+                // write-failure gap says the block has to be fetched again but
+                // not that its receipts are part of what is missing, so the
+                // repair job would take it for an ordinary partial write,
+                // refetch it while receipt fetching is switched off, and
+                // rewrite it without receipts. The newer block row would then
+                // clear the gap for good.
+                await this.recordRefetchGaps(built);
             }
         }
     }
 
     /**
-     * Record a gap for each block in a written batch that has to be fetched again.
+     * Record a gap for each block in a batch whose receipts came back short.
      *
      * A block whose receipts came back short is written like any other, so it
      * is not missing and no insert failed for it. Without a gap row the repair
@@ -642,12 +650,14 @@ export class ChainDataWriter implements IChainDataSink {
      * after the block's rows, and {@link gapTime} stamps it later than they
      * were, which is the order the repair job's query tests for.
      *
-     * Runs only after every table in the batch was written. A failed batch
-     * already records a gap for each of its blocks. The block counts as written
-     * in `_ingest_state` either way, because its own rows are all stored. Never
-     * throws, because {@link recordGaps} does not.
+     * Runs whether or not the batch was written. A failed batch records a
+     * write-failure gap for each of its blocks as well, and that gap alone does
+     * not say receipts are missing: the repair job reads the reason's prefix,
+     * and a block it takes for an ordinary partial write is rewritten without
+     * receipts while the receipts switch is off, which clears the gap for good.
+     * Never throws, because {@link recordGaps} does not.
      *
-     * @param built - The blocks just written, in commit order.
+     * @param built - The batch's blocks in commit order, written or not.
      */
     private async recordRefetchGaps(built: IChainDataRows[]): Promise<void> {
         const marked = built.flatMap(rows => (
@@ -656,7 +666,7 @@ export class ChainDataWriter implements IChainDataSink {
         for (const [reason, blockNumbers] of groupBlocksByReason(marked)) {
             logger.warn(
                 { ...describeBlocks(blockNumbers), reason },
-                'Chain data blocks were stored without their receipts and are recorded as gaps, so the repair job fetches them again'
+                'Chain data blocks are missing their receipts and are recorded as gaps, so the repair job fetches them again'
             );
             await this.recordGaps(blockNumbers, reason, REFETCH_GAP_CONSEQUENCE);
         }
