@@ -21,6 +21,7 @@ import type {
 import {
     FeesPaidService,
     FEES_PAID_CALL_LIMIT,
+    FEES_PAID_EXTRA_READ_BUDGET_MS,
     FEES_PAID_REDUCED_CALL_LIMIT,
     FEES_PAID_RESULT_TTL_MS,
     FEES_PAID_WINDOW_TTL_MS,
@@ -109,6 +110,26 @@ describe('FeesPaidService', () => {
             now: () => clock
         });
     });
+
+    /**
+     * Build a service over the same stubbed reads with a deadline timer the
+     * test controls, so no test waits out a real deadline.
+     *
+     * @param startDeadline - The timer the service starts for each extra read.
+     * @returns The service.
+     */
+    function serviceWithDeadline(startDeadline: NonNullable<IFeesPaidServiceDependencies['startDeadline']>): FeesPaidService {
+        return new FeesPaidService({
+            chain,
+            readAccount,
+            energyFromTrx: trx => trx * 10,
+            readTrxUsd,
+            readRentalQuotes,
+            logger,
+            now: () => clock,
+            startDeadline
+        });
+    }
 
     describe('check()', () => {
         it('reports a wallet that burned TRX, with its account, the cheapest rental, and a monthly projection', async () => {
@@ -209,6 +230,53 @@ describe('FeesPaidService', () => {
 
             expect(outcome).toMatchObject({ status: 'ok', data: { status: 'burned', account: null } });
             expect(outcome.status === 'ok' && outcome.data.burn).not.toBeNull();
+        });
+
+        /**
+         * An unresponsive TronGrid makes the account lookup wait out four
+         * request timeouts and their backoff, which is longer than the browser
+         * gives the whole check. The deadline is what keeps the burn figures
+         * reaching the page during an outage at the vendor.
+         */
+        it('answers without account figures when the account lookup passes its deadline', async () => {
+            const stop = vi.fn<() => void>();
+            const startDeadline = vi.fn<NonNullable<IFeesPaidServiceDependencies['startDeadline']>>(
+                /** Expire at once, as if the read had already used its whole budget. */
+                (_ms, onExpired) => {
+                    onExpired();
+                    return stop;
+                }
+            );
+            readAccount.mockReturnValue(new Promise<ITronGridAccountResponse | null>(
+                /** Never settle, as a request to an unresponsive vendor does. */
+                () => undefined
+            ));
+
+            const outcome = await serviceWithDeadline(startDeadline).check(WALLET, QUOTA_KEY);
+
+            expect(outcome).toMatchObject({ status: 'ok', data: { status: 'burned', account: null } });
+            expect(outcome.status === 'ok' && outcome.data.burn).not.toBeNull();
+            expect(startDeadline).toHaveBeenCalledWith(FEES_PAID_EXTRA_READ_BUDGET_MS, expect.any(Function));
+            expect(logger.warn).toHaveBeenCalled();
+        });
+
+        /**
+         * A deadline left running would hold the process open, so every extra
+         * read that answers in time must stop its own.
+         */
+        it('stops the deadline of every extra read that answers in time', async () => {
+            const stop = vi.fn<() => void>();
+            const startDeadline = vi.fn<NonNullable<IFeesPaidServiceDependencies['startDeadline']>>(
+                /** Never expire, so each read wins and has to stop its own deadline. */
+                () => stop
+            );
+
+            const outcome = await serviceWithDeadline(startDeadline).check(WALLET, QUOTA_KEY);
+
+            expect(outcome).toMatchObject({ status: 'ok', data: { status: 'burned' } });
+            expect(startDeadline).toHaveBeenCalledTimes(3);
+            expect(stop).toHaveBeenCalledTimes(3);
+            expect(logger.warn).not.toHaveBeenCalled();
         });
 
         it('logs a warning and answers without a price when the TRX close cannot be read', async () => {

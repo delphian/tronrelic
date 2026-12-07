@@ -120,7 +120,7 @@ The calculator works out per-year, per-month, and per-day TRX in the browser (`l
 
 `/tools/fees-paid` shows what one wallet burned in fees on the smart contract calls it signed, which includes every USDT transfer it sent, over the chain history ClickHouse holds. A visitor types any address. Nothing is signed and no wallet is connected, and a signed-out visitor gets the same answer as a signed-in one.
 
-**What a check reads.** Two ClickHouse reads through the blockchain module's `FeesPaidChainReader`, one TronGrid account lookup, the latest TRX close from the `'price-history'` service, and, when the wallet burned TRX for energy, the `http.energyRentalQuotes` hook. Only the chain reads can fail a check. The other three are extras: the service logs a warning and answers without whichever one could not be read.
+**What a check reads.** Two ClickHouse reads through the blockchain module's `FeesPaidChainReader`, one TronGrid account lookup, the latest TRX close from the `'price-history'` service, and, when the wallet burned TRX for energy, the `http.energyRentalQuotes` hook. Only the chain reads can fail a check. The other three are extras: the service logs a warning and answers without whichever one could not be read. Each extra read also runs under a 5-second deadline (`FEES_PAID_EXTRA_READ_BUDGET_MS`) and is treated as unread when it passes it, because the browser abandons a check after 30 seconds and an unresponsive TronGrid holds the account lookup for about 45 seconds before it gives up.
 
 | `status` (`FeesPaidStatus`) | When |
 |---|---|

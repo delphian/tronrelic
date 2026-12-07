@@ -61,6 +61,19 @@ export const FEES_PAID_CALL_LIMIT = 5_000;
  */
 export const FEES_PAID_REDUCED_CALL_LIMIT = 500;
 
+/**
+ * How long one extra read may take before the check answers without it.
+ *
+ * The browser abandons a check after 30 seconds, and an unresponsive TronGrid
+ * makes the account lookup wait out four 10-second request timeouts and their
+ * backoff, about 45 seconds, before it resolves null. Without a deadline here
+ * an outage at the vendor throws away a chain read that already succeeded.
+ * The extras run in two rounds, the account and the TRX close together and
+ * then the rental quotes, so this budget is spent at most twice and leaves
+ * the chain read the rest of the browser's 30 seconds.
+ */
+export const FEES_PAID_EXTRA_READ_BUDGET_MS = 5_000;
+
 /** The length of the month the burn is projected to. */
 const PROJECTION_DAYS = 30;
 
@@ -87,6 +100,12 @@ export interface IFeesPaidServiceDependencies {
     logger: ISystemLogService;
     /** The clock, in milliseconds. Defaults to `Date.now`; a test passes its own. */
     now?: () => number;
+    /**
+     * Starts the deadline one extra read runs under and returns the function
+     * that stops it. Defaults to a real timer; a test passes its own, so no
+     * test waits out a deadline.
+     */
+    startDeadline?: (ms: number, onExpired: () => void) => () => void;
 }
 
 /** One cached answer and when it stops being reused. */
@@ -102,6 +121,21 @@ interface IBurnRead {
 }
 
 /**
+ * Start a real timer for an extra read's deadline.
+ *
+ * The service stops the timer whichever way the read ends, so a deadline
+ * never outlives the check that set it.
+ *
+ * @param ms - How long the read may take.
+ * @param onExpired - Called when the read has taken longer than that.
+ * @returns The function that stops the timer.
+ */
+function startRealDeadline(ms: number, onExpired: () => void): () => void {
+    const timer = setTimeout(onExpired, ms);
+    return () => clearTimeout(timer);
+}
+
+/**
  * Runs fees paid checks and serves the span of history they cover.
  */
 export class FeesPaidService {
@@ -114,11 +148,15 @@ export class FeesPaidService {
     /** The clock every time comparison uses. */
     private readonly now: () => number;
 
+    /** How every extra read's deadline is started. */
+    private readonly startDeadline: (ms: number, onExpired: () => void) => () => void;
+
     /**
-     * @param deps - The chain reader, the three extra reads, the logger, and the clock.
+     * @param deps - The chain reader, the three extra reads, the logger, the clock, and the deadline timer.
      */
     constructor(private readonly deps: IFeesPaidServiceDependencies) {
         this.now = deps.now ?? Date.now;
+        this.startDeadline = deps.startDeadline ?? startRealDeadline;
     }
 
     /**
@@ -349,18 +387,39 @@ export class FeesPaidService {
     }
 
     /**
-     * Run a read the check can answer without.
+     * Run a read the check can answer without, under its own deadline.
+     *
+     * A read that hangs is abandoned and not waited out, because the browser
+     * gives the whole check less time than one TronGrid lookup can spend on
+     * its request timeouts and retries, and an extra read must never cost a
+     * visitor the chain figures the check already has. The abandoned read
+     * keeps running, since nothing here can cancel it, and its late result is
+     * dropped. The deadline is stopped whichever side wins, so no timer is
+     * left behind.
      *
      * @param label - What was being read, for the log entry.
      * @param read - The read.
-     * @returns What the read resolved with, or undefined when it threw.
+     * @returns What the read resolved with, or undefined when it threw or passed its deadline.
      */
     private async optional<T>(label: string, read: () => Promise<T>): Promise<T | undefined> {
         let value: T | undefined;
+        let stopDeadline: () => void = () => undefined;
         try {
-            value = await read();
+            value = await new Promise<T>(
+                /** Settle with whichever comes first, the read or its deadline. A promise settles once, so the loser is ignored. */
+                (resolve, reject) => {
+                    stopDeadline = this.startDeadline(
+                        FEES_PAID_EXTRA_READ_BUDGET_MS,
+                        /** Fail the wait so the check answers without this read. */
+                        () => reject(new Error(`The ${label} read passed its ${FEES_PAID_EXTRA_READ_BUDGET_MS}ms deadline`))
+                    );
+                    read().then(resolve, reject);
+                }
+            );
         } catch (error) {
             this.deps.logger.warn({ error }, `Fees paid check could not read the ${label}`);
+        } finally {
+            stopDeadline();
         }
         return value;
     }
