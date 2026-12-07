@@ -22,6 +22,9 @@ export const ADDRESS_EXPLORER_ACCOUNT_ID = 'address-explorer';
 /** Id of the managed account the counterparty check reads chain data through. */
 export const COUNTERPARTY_CHECK_ACCOUNT_ID = 'counterparty-check';
 
+/** Id of the managed account the fees paid check reads chain data through. */
+export const FEES_PAID_ACCOUNT_ID = 'fees-paid';
+
 /**
  * Build the list of declared accounts.
  *
@@ -48,6 +51,13 @@ export const COUNTERPARTY_CHECK_ACCOUNT_ID = 'counterparty-check';
  * check on the same terms as the address page, and is separate from it for the
  * same reason: one signed-in check runs about seven chain reads at once, and a
  * busy check page must not take the address page's concurrency slots.
+ *
+ * The `fees-paid` account serves the tools module's fees paid check, the one
+ * chain read a signed-out visitor can start. It is separate so that public
+ * traffic can never take the slots or quota of the signed-in pages. A
+ * signed-out caller's quota key is a hash of their network range, which many
+ * visitors can share, so its hourly query limit starts at twice the other
+ * accounts'. The concurrency limit is still what bounds its total load.
  *
  * @param rootUser - The ClickHouse user the shared connection authenticates as.
  * @returns Every declared account, in the order the admin page lists them.
@@ -156,6 +166,44 @@ export function buildAccountDefinitions(rootUser: string): IClickHouseAccountDef
                     maxResultRows: 5_000,
                     maxConcurrentQueries: 4,
                     hourlyQueries: 600,
+                    hourlyReadRows: 2_000_000_000,
+                    hourlyExecutionSeconds: 600
+                },
+                ceilings: {
+                    maxExecutionSeconds: 60,
+                    maxRowsToRead: 500_000_000,
+                    maxBytesToRead: 50_000_000_000,
+                    maxMemoryBytes: 4_000_000_000,
+                    maxThreads: 8,
+                    maxResultRows: 100_000,
+                    maxConcurrentQueries: 8,
+                    hourlyQueries: 5_000,
+                    hourlyReadRows: 20_000_000_000,
+                    hourlyExecutionSeconds: 3_600
+                }
+            }
+        },
+        {
+            id: FEES_PAID_ACCOUNT_ID,
+            label: 'Fees paid check',
+            description:
+                'Read-only access to the tron chain database for the public fees paid tool. A signed-in visitor ' +
+                'has their own hourly quota and signed-out visitors share one per network range; the ' +
+                'concurrency limit caps the tool\'s total load.',
+            clickhouseUser: 'tronrelic_fees_paid',
+            policy: {
+                grants: ['tron.*'],
+                defaultDatabase: 'tron',
+                poolSize: 4,
+                defaultLimits: {
+                    maxExecutionSeconds: 10,
+                    maxRowsToRead: 50_000_000,
+                    maxBytesToRead: 5_000_000_000,
+                    maxMemoryBytes: 1_000_000_000,
+                    maxThreads: 2,
+                    maxResultRows: 5_000,
+                    maxConcurrentQueries: 4,
+                    hourlyQueries: 1_200,
                     hourlyReadRows: 2_000_000_000,
                     hourlyExecutionSeconds: 600
                 },

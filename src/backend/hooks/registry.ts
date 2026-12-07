@@ -21,7 +21,7 @@
  * @module backend/hooks/registry
  */
 
-import type { IHeadFragment, ISsrHeadContext, IAiToolInvokeContext, IToolInvocationRecord, IWalletLinkedContext, IUserGroupDeletedContext, ISyndicationDeliveredContext, IContentPublishedContext, IContentWriteContext, ISitemapEntry, ISitemapHookContext } from '@/types';
+import type { IHeadFragment, ISsrHeadContext, IAiToolInvokeContext, IToolInvocationRecord, IWalletLinkedContext, IUserGroupDeletedContext, ISyndicationDeliveredContext, IContentPublishedContext, IContentWriteContext, ISitemapEntry, ISitemapHookContext, IEnergyRentalQuote, IEnergyRentalQuoteContext } from '@/types';
 import { defineHook } from './define-hook.js';
 
 /**
@@ -210,6 +210,35 @@ export const HOOKS = {
                 'Fired after an admin deletes a user group and its members are removed from it. Carries the ' +
                 'group id. Group ids can be reused, so components that stored grants or settings against the ' +
                 'id remove them here (e.g. the MCP module) — handlers cannot change the deletion outcome.'
+        }),
+
+        /**
+         * Waterfall that gathers what renting an amount of energy would have
+         * cost. The tools module's fees paid check fires it for a wallet that
+         * burned TRX on energy, inside `POST /api/tools/fees-paid/check`, and
+         * compares the cheapest quote with the burn.
+         *
+         * Core holds no rental prices; a component that tracks energy rental
+         * providers does. A waterfall rather than a bail, because more than
+         * one component may track providers and core wants the cheapest
+         * quote across all of them, not the first answer. Each handler adds
+         * the cheapest quote it knows and returns the list.
+         *
+         * Seeded with `[]`. A quote names pages on this site only, so core
+         * never renders a provider's own link. With no handler, or when every
+         * handler throws, the list stays empty and the check reports the burn
+         * without a comparison.
+         */
+        energyRentalQuotes: defineHook<IEnergyRentalQuoteContext, ReadonlyArray<IEnergyRentalQuote>, 'waterfall'>({
+            id: 'http.energyRentalQuotes',
+            kind: 'waterfall',
+            phase: 'http.api',
+            order: 400,
+            description:
+                'Fired while the fees paid tool answers a check for a wallet that burned TRX on energy. Carries ' +
+                'the burned energy and the days it was used over, and threads a list of rental quotes seeded []. ' +
+                'A component that tracks energy rental prices adds its cheapest quote; core compares the cheapest ' +
+                'one with the burn. With no handler the tool shows the burn alone.'
         })
     },
     websocket: {} as Record<string, never>,

@@ -6,7 +6,7 @@
  */
 
 import { apiClient } from '../../../lib/api';
-import type { CounterpartyDirection, ICounterpartyCheckResult } from '@/types';
+import type { CounterpartyDirection, ICounterpartyCheckResult, IFeesPaidResult } from '@/types';
 import type {
     IAddressConversionResult,
     IEnergyEstimate,
@@ -110,6 +110,22 @@ export async function checkApprovals(address: string): Promise<IApprovalCheckRes
  */
 export async function checkCounterparty(address: string, direction: CounterpartyDirection): Promise<ICounterpartyCheckResult> {
     const response = await apiClient.post('/tools/counterparty/check', { address, direction }, { timeout: 30000 });
+    return response.data.result;
+}
+
+/**
+ * Read what a wallet burned in fees on its recent contract calls.
+ *
+ * The check is public, so the call is the same for a signed-out visitor. A
+ * check that cannot read chain data rejects with a 429 or 503 whose body
+ * carries a `reason`, which the form turns into its message. The 30-second
+ * timeout covers a busy wallet, whose read is retried once over fewer calls.
+ *
+ * @param address - The wallet to check, base58 or hex.
+ * @returns The burn figures, the account's energy supply, and the rental comparison when there is one.
+ */
+export async function checkFeesPaid(address: string): Promise<IFeesPaidResult> {
+    const response = await apiClient.post('/tools/fees-paid/check', { address }, { timeout: 30000 });
     return response.data.result;
 }
 

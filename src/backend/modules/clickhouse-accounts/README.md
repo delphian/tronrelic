@@ -1,6 +1,6 @@
 # ClickHouse Accounts
 
-Provisions ClickHouse users so that different kinds of caller reach ClickHouse under limits the server enforces, and gives admins configuration, an audit trail, and usage history for each one. Three managed accounts read the `tron` chain database: `ai-agent` for AI tools, `address-explorer` for the signed-in `/a/<address>` page, and `counterparty-check` for the tools module's signed-in counterparty check.
+Provisions ClickHouse users so that different kinds of caller reach ClickHouse under limits the server enforces, and gives admins configuration, an audit trail, and usage history for each one. Four managed accounts read the `tron` chain database: `ai-agent` for AI tools, `address-explorer` for the signed-in `/a/<address>` page, `counterparty-check` for the tools module's signed-in counterparty check, and `fees-paid` for the tools module's public fees paid check.
 
 A **ClickHouse account** here is a ClickHouse user together with its settings profile (per-query limits) and quota (per-hour limits). A **managed** account is created and maintained by this module. An **observed** account is only reported on.
 
@@ -44,10 +44,13 @@ Accounts are declared in `buildAccountDefinitions.ts`, not created from the admi
 | `ai-agent` | `tronrelic_ai_agent` | Managed | `SELECT` on `tron.*` |
 | `address-explorer` | `tronrelic_address_explorer` | Managed | `SELECT` on `tron.*` |
 | `counterparty-check` | `tronrelic_counterparty_check` | Managed | `SELECT` on `tron.*` |
+| `fees-paid` | `tronrelic_fees_paid` | Managed | `SELECT` on `tron.*` |
 
 `address-explorer` serves the [Address Explorer module](../address-explorer/README.md). It starts with the `ai-agent` limits except `maxConcurrentQueries`, which is 4 rather than 2 and is what caps the page's total load. The page passes each visitor's user id as the quota key, so the hourly limits apply per visitor. It is a separate account so page visitors and AI agents cannot use up each other's slots or quota.
 
 `counterparty-check` serves the counterparty check in the [Tools module](../tools/README.md) with the same limits and quota key as `address-explorer`. It is separate from that account because one signed-in check runs several chain reads at once, and a busy check must not take the address page's slots.
+
+`fees-paid` serves the fees paid check in the [Tools module](../tools/README.md), the one chain read a signed-out visitor can start, so it is separate from every signed-in account. A signed-in visitor's quota key is their user id. A signed-out visitor's is `anon:` followed by a salted hash of their network range (a /24 for IPv4, a /64 for IPv6), so no IP address reaches ClickHouse's query log and one caller cannot get a fresh quota by changing address inside the range. Many visitors can share one range, so `hourlyQueries` starts at 1,200 instead of 600. The other limits match `address-explorer`.
 
 `default` stays observed. The chain writer, migrations, table creation, and the admin table browser use it, and a limit that stopped one of the writer's inserts would leave a gap in the chain data. For the same reason its queries cannot be stopped from the admin page.
 

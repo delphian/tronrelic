@@ -39,6 +39,8 @@ import type { ISyndicationDeliveredContext } from './ISyndicationDeliveredContex
 import type { IContentPublishedContext } from './IContentPublishedContext.js';
 import type { IContentWriteContext } from './IContentWriteContext.js';
 import type { ISitemapEntry, ISitemapHookContext } from './ISitemapEntry.js';
+import type { IEnergyRentalQuote } from './IEnergyRentalQuote.js';
+import type { IEnergyRentalQuoteContext } from './IEnergyRentalQuoteContext.js';
 
 /**
  * SSR-phase declared seams. Mirrors the `HOOKS.ssr` object in core's
@@ -125,6 +127,17 @@ export interface ICoreHttpHooks {
      * Handlers cannot change the deletion outcome.
      */
     readonly groupDeleted: HookDescriptor<IUserGroupDeletedContext, void, 'observer'>;
+
+    /**
+     * Waterfall seam fired while the fees paid tool answers a check for a
+     * wallet that burned TRX on energy. Handlers receive the energy and the
+     * days it was used over, plus the quotes gathered so far, and return the
+     * next list (conventionally by adding their own cheapest quote). Lets a
+     * component that tracks energy rental prices say what renting would have
+     * cost, which core cannot know. Seeded `[]`; with no handler the tool
+     * shows the burn alone.
+     */
+    readonly energyRentalQuotes: HookDescriptor<IEnergyRentalQuoteContext, ReadonlyArray<IEnergyRentalQuote>, 'waterfall'>;
 }
 
 /**

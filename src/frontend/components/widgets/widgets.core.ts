@@ -34,6 +34,7 @@ import {
     APPROVAL_CHECKER_WIDGET_TYPE_ID,
     COUNTERPARTY_CHECK_WIDGET_TYPE_ID,
     ENERGY_ESTIMATOR_WIDGET_TYPE_ID,
+    FEES_PAID_WIDGET_TYPE_ID,
     SIGNATURE_VERIFIER_WIDGET_TYPE_ID,
     STAKE_CALCULATOR_WIDGET_TYPE_ID,
     STAKING_REWARDS_WIDGET_TYPE_ID,
@@ -112,5 +113,8 @@ export const coreWidgetComponents: Record<string, WidgetComponent> = {
             .catch(handleWidgetLoadFailure(ADDRESS_ORIGINS_WIDGET_TYPE_ID))),
     [COUNTERPARTY_CHECK_WIDGET_TYPE_ID]: dynamic(() =>
         import('../../modules/tools/components/CounterpartyCheck/CounterpartyCheckWidget').then((mod) => mod.CounterpartyCheckWidget)
-            .catch(handleWidgetLoadFailure(COUNTERPARTY_CHECK_WIDGET_TYPE_ID)))
+            .catch(handleWidgetLoadFailure(COUNTERPARTY_CHECK_WIDGET_TYPE_ID))),
+    [FEES_PAID_WIDGET_TYPE_ID]: dynamic(() =>
+        import('../../modules/tools/components/FeesPaid/FeesPaidWidget').then((mod) => mod.FeesPaidWidget)
+            .catch(handleWidgetLoadFailure(FEES_PAID_WIDGET_TYPE_ID)))
 };

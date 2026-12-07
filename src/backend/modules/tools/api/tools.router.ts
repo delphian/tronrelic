@@ -13,6 +13,7 @@ import { createRateLimiter } from '../../../api/middleware/rate-limit.js';
 import { requireLogin } from '../../../api/middleware/require-login.js';
 import type { ToolsController } from './tools.controller.js';
 import type { CounterpartyCheckController } from './CounterpartyCheckController.js';
+import type { FeesPaidController } from './FeesPaidController.js';
 
 /**
  * Create the tools router with all public endpoints.
@@ -22,9 +23,14 @@ import type { CounterpartyCheckController } from './CounterpartyCheckController.
  *
  * @param controller - Initialized tools controller with all dependencies
  * @param counterparty - The counterparty check's controller
+ * @param feesPaid - The fees paid check's controller
  * @returns Express router ready for mounting
  */
-export function createToolsRouter(controller: ToolsController, counterparty: CounterpartyCheckController): Router {
+export function createToolsRouter(
+    controller: ToolsController,
+    counterparty: CounterpartyCheckController,
+    feesPaid: FeesPaidController
+): Router {
     const router = Router();
 
     const rateLimiter = createRateLimiter({
@@ -82,6 +88,18 @@ export function createToolsRouter(controller: ToolsController, counterparty: Cou
         keyPrefix: 'tools:counterparty'
     });
     router.post('/counterparty/check', counterpartyRateLimiter, asyncHandler(counterparty.check));
+
+    // The fees paid check is the one tool that lets a signed-out caller start
+    // ClickHouse reads, up to three per check that misses the cache. Six a minute is
+    // enough for a person checking a few wallets, and it keeps one address
+    // from holding the check's ClickHouse account busy. The account's own
+    // hourly quota and concurrency limit bound what gets past this.
+    const feesPaidRateLimiter = createRateLimiter({
+        windowSeconds: 60,
+        maxRequests: 6,
+        keyPrefix: 'tools:fees-paid'
+    });
+    router.post('/fees-paid/check', feesPaidRateLimiter, asyncHandler(feesPaid.check));
 
     return router;
 }

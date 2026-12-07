@@ -3,8 +3,8 @@
  *
  * Provides user-facing TRON utility tools: address conversion, energy estimation,
  * bidirectional stake calculation, signature verification, token approval checking,
- * and timestamp/block conversion. Registers a "Tools" menu category with individual
- * entries for each tool.
+ * a check of the fees a wallet paid, and timestamp/block conversion. Registers a
+ * "Tools" menu category with individual entries for each tool.
  *
  * Also registers every tool as an embeddable widget, refreshes the staking
  * rewards snapshot on a schedule, and runs the `/system/tools` admin page,
@@ -21,6 +21,8 @@ import type {
     IChainParametersService,
     ICounterpartyChainReader,
     IDatabaseService,
+    IEnergyRentalQuote,
+    IFeesPaidChainReader,
     IHookRegistry,
     IMenuService,
     IModule,
@@ -63,6 +65,10 @@ import { CounterpartyCheckSettingsStore } from './services/CounterpartyCheckSett
 import { CounterpartySignalGrader } from './services/CounterpartySignalGrader.js';
 import { CounterpartyCheckService } from './services/CounterpartyCheckService.js';
 import { CounterpartyCheckController } from './api/CounterpartyCheckController.js';
+import { FeesPaidService } from './services/FeesPaidService.js';
+import { readLatestTrxUsdPrice } from './services/readLatestTrxUsdPrice.js';
+import { createFeesPaidWidgetType } from './services/createFeesPaidWidgetType.js';
+import { FeesPaidController } from './api/FeesPaidController.js';
 
 /** Collection name for transaction lookups used by the calculator service. */
 const TRANSACTIONS_COLLECTION = 'transactions';
@@ -142,6 +148,19 @@ export interface IToolsModuleDependencies {
      * providers module's singletons itself.
      */
     counterpartySecuritySource: ICounterpartySecuritySource;
+    /**
+     * The fees paid check's chain reads over ClickHouse, bound by bootstrap to
+     * the check's own ClickHouse account. The blockchain module owns the
+     * queries; the tools module only assembles their results.
+     */
+    feesPaidChainReader: IFeesPaidChainReader;
+    /**
+     * Builds the ClickHouse quota key of a signed-out caller from the request
+     * address. Bootstrap passes a function that hashes the caller's network
+     * range with the deployment's salt, so the tools module never sends an IP
+     * address to ClickHouse and does not hold the salt.
+     */
+    anonymousQuotaKey: (ip: string | undefined) => string;
 }
 
 /**
@@ -163,6 +182,7 @@ export interface IToolsModuleDependencies {
  * - Creates SignatureService for wallet verification
  * - Creates ToolsController with both services
  * - Creates the staking rewards service, which owns the stored rewards snapshot
+ * - Creates the fees paid service over the injected chain reader, and its controller
  * - Creates the bootstrap catalog and the admin controller for `/system/tools`
  * - Does NOT mount routes or register menu items
  *
@@ -171,7 +191,7 @@ export interface IToolsModuleDependencies {
  * - Registers child menu items for each tool
  * - Declares `/tools` to the sitemap through `http.sitemapEntries`; the tool pages are CMS pages the pages module lists
  * - Mounts tools router at /api/tools
- * - Registers the form tools in `TOOL_FORM_WIDGET_TYPES` and the staking rewards calculator as embeddable widget types
+ * - Registers the form tools in `TOOL_FORM_WIDGET_TYPES`, the staking rewards calculator, and the fees paid check as embeddable widget types
  * - Registers the staking rewards refresh job when a scheduler is present
  * - Registers the `/system/tools` menu entry and tab row, and mounts the admin router at /api/admin/tools
  */
@@ -180,8 +200,8 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
     readonly metadata: IModuleMetadata = {
         id: 'tools',
         name: 'Tools',
-        version: '1.6.0',
-        description: 'User-facing TRON utility tools: address converter, address generator, energy estimator, stake calculator, staking rewards calculator, signature verifier, approval checker, counterparty check, timestamp converter'
+        version: '1.7.0',
+        description: 'User-facing TRON utility tools: address converter, address generator, energy estimator, stake calculator, staking rewards calculator, fees paid check, signature verifier, approval checker, counterparty check, timestamp converter'
     };
 
     /** Stored dependencies from init() phase. */
@@ -199,6 +219,8 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
     private adminController!: ToolsAdminController;
     private stakingRewardsService!: StakingRewardsService;
     private counterpartyController!: CounterpartyCheckController;
+    private feesPaidService!: FeesPaidService;
+    private feesPaidController!: FeesPaidController;
 
     /** Logger instance for this module. */
     private readonly logger = logger.child({ module: 'tools' });
@@ -276,6 +298,22 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
         });
         this.counterpartyController = new CounterpartyCheckController(counterpartyService, addressService);
 
+        // The price history service and any component answering the rental
+        // quote hook start after this module, so both are reached per check.
+        this.feesPaidService = new FeesPaidService({
+            chain: dependencies.feesPaidChainReader,
+            readAccount: address => tronGridClient.getAccount(address),
+            energyFromTrx: trx => chainParameters.getEnergyFromTRX(trx),
+            readTrxUsd: () => readLatestTrxUsdPrice(dependencies.serviceRegistry, Date.now()),
+            readRentalQuotes: context => this.hookRegistry.invoke(
+                HOOKS.http.energyRentalQuotes,
+                context,
+                [] as ReadonlyArray<IEnergyRentalQuote>
+            ),
+            logger: this.logger
+        });
+        this.feesPaidController = new FeesPaidController(this.feesPaidService, addressService, dependencies.anonymousQuotaKey);
+
         const bootstrapCatalog = dependencies.pageBootstrap.createCatalog(TOOLS_BOOTSTRAP_PAGES, this.logger);
         this.adminController = new ToolsAdminController(bootstrapCatalog, this.logger);
 
@@ -299,7 +337,7 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
         await this.registerMenuItems();
         this.registerSitemapEntries();
 
-        const router = createToolsRouter(this.controller, this.counterpartyController);
+        const router = createToolsRouter(this.controller, this.counterpartyController, this.feesPaidController);
         this.app.use('/api/tools', router);
         this.logger.info('Tools router mounted at /api/tools');
 
@@ -319,6 +357,10 @@ export class ToolsModule implements IModule<IToolsModuleDependencies> {
         const stakingRewardsWidget = createStakingRewardsWidgetType(() => this.stakingRewardsService.getSnapshot());
         this.widgetsService.registerType(stakingRewardsWidget, this.metadata.id);
         this.logger.info({ typeId: stakingRewardsWidget.id }, 'Staking rewards calculator registered as an embeddable widget');
+
+        const feesPaidWidget = createFeesPaidWidgetType(quotaKey => this.feesPaidService.window(quotaKey), this.logger);
+        this.widgetsService.registerType(feesPaidWidget, this.metadata.id);
+        this.logger.info({ typeId: feesPaidWidget.id }, 'Fees paid check registered as an embeddable widget');
 
         await this.registerStakingRewardsRefresh();
 

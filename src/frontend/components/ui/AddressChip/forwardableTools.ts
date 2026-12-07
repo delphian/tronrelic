@@ -4,13 +4,15 @@
  * The address chip lets a user hand an address off to a public tool page that
  * can act on it. Only tools that actually consume a single address belong here
  * (converting it, checking its approvals, tracing its origin, verifying a
- * signature by it, checking it before paying it) — calculators and the timestamp converter take no address
- * and are deliberately excluded, so the menu never offers a dead end.
+ * signature by it, checking it before paying it, adding up the fees it paid) —
+ * calculators and the timestamp converter take no address and are deliberately
+ * excluded, so the menu never offers a dead end.
  *
  * Wallets and contracts get separate lists because most of those tools only
- * make sense for a wallet. A contract never signs a message, holds no token
- * approvals of its own worth auditing, and is created by a deployment rather
- * than an activating transfer, so Address Origins has no chain to climb.
+ * make sense for a wallet. A contract never signs a message or a contract
+ * call, so it has no signature to verify and paid no fees of its own. It
+ * holds no token approvals worth auditing, and it is created by a deployment
+ * rather than an activating transfer, so Address Origins has no chain to climb.
  *
  * The list is co-located with the component rather than pulled from the tools
  * module because a `components/ui/` primitive must not depend upward on a
@@ -51,6 +53,7 @@ export const FORWARDABLE_TOOLS: readonly IForwardableTool[] = [
     { slug: 'address-origins', label: 'Address Origins' },
     { slug: 'approval-checker', label: 'Approval Checker' },
     { slug: 'counterparty-check', label: 'Counterparty Check' },
+    { slug: 'fees-paid', label: 'Fees Paid' },
     { slug: 'signature-verifier', label: 'Signature Verifier' }
 ] as const;
 

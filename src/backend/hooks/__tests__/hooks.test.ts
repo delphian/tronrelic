@@ -545,6 +545,13 @@ describe('HOOKS registry — production seams', () => {
         expect(HOOKS.http.sitemapEntries.order).toBe(200);
     });
 
+    it('declares http.energyRentalQuotes as a waterfall under http.api at order 400', () => {
+        expect(HOOKS.http.energyRentalQuotes.id).toBe('http.energyRentalQuotes');
+        expect(HOOKS.http.energyRentalQuotes.kind).toBe('waterfall');
+        expect(HOOKS.http.energyRentalQuotes.phase).toBe('http.api');
+        expect(HOOKS.http.energyRentalQuotes.order).toBe(400);
+    });
+
     it('declares scheduler.legDelivered as an observer under scheduler.tick at order 100', () => {
         expect(HOOKS.scheduler.legDelivered.id).toBe('scheduler.legDelivered');
         expect(HOOKS.scheduler.legDelivered.kind).toBe('observer');

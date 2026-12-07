@@ -40,6 +40,7 @@ import {
     APPROVAL_CHECKER_WIDGET_TYPE_ID,
     COUNTERPARTY_CHECK_WIDGET_TYPE_ID,
     ENERGY_ESTIMATOR_WIDGET_TYPE_ID,
+    FEES_PAID_WIDGET_TYPE_ID,
     SIGNATURE_VERIFIER_WIDGET_TYPE_ID,
     STAKE_CALCULATOR_WIDGET_TYPE_ID,
     STAKING_REWARDS_WIDGET_TYPE_ID,
@@ -183,6 +184,8 @@ describe('ToolsModule', () => {
     let mockHooks: { register: ReturnType<typeof vi.fn> };
     let mockCounterpartyChain: { retentionDays: number };
     let mockCounterpartySecurity: { getAccountSecurity: ReturnType<typeof vi.fn>; getStatus: ReturnType<typeof vi.fn> };
+    let mockFeesPaidChain: { window: ReturnType<typeof vi.fn>; burn: ReturnType<typeof vi.fn> };
+    let mockAnonymousQuotaKey: (ip: string | undefined) => string;
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -201,6 +204,8 @@ describe('ToolsModule', () => {
         // The lifecycle tests never run a check, so the sources only need to exist.
         mockCounterpartyChain = { retentionDays: 21 };
         mockCounterpartySecurity = { getAccountSecurity: vi.fn(), getStatus: vi.fn() };
+        mockFeesPaidChain = { window: vi.fn(), burn: vi.fn() };
+        mockAnonymousQuotaKey = () => 'anon:test';
     });
 
     // ============================================================================
@@ -214,7 +219,7 @@ describe('ToolsModule', () => {
             expect(module.metadata).toBeDefined();
             expect(module.metadata.id).toBe('tools');
             expect(module.metadata.name).toBe('Tools');
-            expect(module.metadata.version).toBe('1.6.0');
+            expect(module.metadata.version).toBe('1.7.0');
             expect(module.metadata.description).toBeDefined();
         });
     });
@@ -237,7 +242,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             })).resolves.not.toThrow();
         });
 
@@ -254,7 +261,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             // init() completing without throwing verifies dependency storage
@@ -274,7 +283,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             expect(mockApp.use).not.toHaveBeenCalled();
@@ -293,7 +304,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             expect(mockMenu.create).not.toHaveBeenCalled();
@@ -313,7 +326,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             })).rejects.toThrow('ChainParametersService not found on service registry');
         });
 
@@ -331,7 +346,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             expect(getSpy).toHaveBeenCalledWith('chain-parameters');
@@ -362,7 +379,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await module.run();
@@ -392,25 +411,28 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await module.run();
 
-            // 1 container + 10 children, then the /system/tools entry and its 5 tabs
-            expect(mockMenu.create).toHaveBeenCalledTimes(17);
+            // 1 container + 11 children, then the /system/tools entry and its 5 tabs
+            expect(mockMenu.create).toHaveBeenCalledTimes(18);
 
             const calls = mockMenu.create.mock.calls;
 
             // Verify child items reference the container parent
             const parentId = 'mock-container-id';
-            const childCalls = calls.slice(1, 11);
+            const childCalls = calls.slice(1, 12);
             const childLabels = childCalls.map((c: unknown[]) => (c[0] as { label: string }).label);
             expect(childLabels).toContain('Address Converter');
             expect(childLabels).toContain('Address Generator');
             expect(childLabels).toContain('Energy Estimator');
             expect(childLabels).toContain('Stake Calculator');
             expect(childLabels).toContain('Staking Rewards');
+            expect(childLabels).toContain('Fees Paid');
             expect(childLabels).toContain('Signature Verifier');
             expect(childLabels).toContain('Approval Checker');
             expect(childLabels).toContain('Address Origins');
@@ -443,7 +465,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await module.run();
@@ -466,7 +490,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await module.run();
@@ -494,7 +520,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
             expect(mockWidgets.registerType).not.toHaveBeenCalled();
 
@@ -510,7 +538,8 @@ describe('ToolsModule', () => {
                 SIGNATURE_VERIFIER_WIDGET_TYPE_ID,
                 APPROVAL_CHECKER_WIDGET_TYPE_ID,
                 ADDRESS_ORIGINS_WIDGET_TYPE_ID,
-                COUNTERPARTY_CHECK_WIDGET_TYPE_ID
+                COUNTERPARTY_CHECK_WIDGET_TYPE_ID,
+                FEES_PAID_WIDGET_TYPE_ID
             ]) {
                 expect(mockWidgets.registerType).toHaveBeenCalledWith(
                     expect.objectContaining({ id, embeddable: true }),
@@ -543,6 +572,8 @@ describe('ToolsModule', () => {
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
                 counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey,
                 scheduler: scheduler as any
             });
             expect(scheduler.register).not.toHaveBeenCalled();
@@ -572,7 +603,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
             expect(mockHooks.register).not.toHaveBeenCalled();
 
@@ -607,7 +640,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
             await module.run();
 
@@ -635,7 +670,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
             await module.run();
             mockServiceRegistry.register('curation', {});
@@ -658,7 +695,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
             await module.run();
 
@@ -683,7 +722,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await expect(module.run()).rejects.toThrow('Failed to register tools menu items');
@@ -708,7 +749,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await module.run();
@@ -740,7 +783,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await module.run();
@@ -761,7 +806,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await module.run();
@@ -782,7 +829,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await module.run();
@@ -804,7 +853,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             // The module resolved chain-parameters during init
@@ -832,7 +883,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             });
 
             await expect(module.run()).rejects.toThrow();
@@ -852,7 +905,9 @@ describe('ToolsModule', () => {
                 hookRegistry: mockHooks as any,
                 widgetsService: mockWidgets as any,
                 counterpartyChainReader: mockCounterpartyChain as any,
-                counterpartySecuritySource: mockCounterpartySecurity as any
+                counterpartySecuritySource: mockCounterpartySecurity as any,
+                feesPaidChainReader: mockFeesPaidChain as any,
+                anonymousQuotaKey: mockAnonymousQuotaKey
             })).rejects.toThrow();
         });
     });

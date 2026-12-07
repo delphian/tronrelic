@@ -329,7 +329,7 @@ Blog posts are not pages. The `trp-blog` plugin has its own `list-blog-posts`, `
 
 A translation holds one page's visitor-facing text in one language. It has no slug of its own: the Chinese translation of `/about` is served at `/zh/about`, which is the address the localization module's prefix rule already gives that path. Translations are the per-page opt-in to a language. A page without a published translation into a language gets no translated address, no `hreflang` link, no translated sitemap entry, and no entry in the language switcher.
 
-The core content service runs the translation workflow for every translatable type — who may write, the stale fingerprint, published and deleted state, the AI Suggest request, the editor, and the translated addresses. Its contract and admin routes are documented once, in [system-content.md](../../../../docs/system/system-content.md#translations). This section covers only what pages supplies.
+The core content service runs the translation workflow for every translatable type — who may write, the stale fingerprint, published and deleted state, the AI Suggest request, the editor, and the translated addresses. Its contract and admin routes are documented once, in [system-content-translations.md](../../../../docs/system/system-content-translations.md). This section covers only what pages supplies.
 
 | | |
 |---|---|
@@ -340,7 +340,7 @@ The core content service runs the translation workflow for every translatable ty
 | Translated text | `module_pages_translation_values`, through the store core hands out; unique on `(contentId, language)`, where `contentId` is the page's id |
 | Admin UI | `/system/pages` → a page's **Translations** button opens the core `ContentTranslations` editor, with the page editor's preview endpoint as its Markdown preview. Each row in the page list shows the core `TranslationStatusBadges` row: one badge per live translation, green when published, amber when the English changed, neutral for a draft |
 | Who may write | A signed-in admin, live at once. The `ADMIN_API_TOKEN` service token is refused with 403, because a direct save is not reviewed |
-| Proposals | `PageTranslatable.proposals`, built with `createValueStoreProposals(store)`, so a non-curator such as the `content-propose-translation` AI tool can propose a page translation that waits in `/system/curation`. Pages add no value rule of their own. See [system-content.md](../../../../docs/system/system-content.md#proposed-translations) |
+| Proposals | `PageTranslatable.proposals`, built with `createValueStoreProposals(store)`, so a non-curator such as the `content-propose-translation` AI tool can propose a page translation that waits in `/system/curation`. Pages add no value rule of their own. See [system-content-translations.md](../../../../docs/system/system-content-translations.md#proposed-translations) |
 | Served when | The page is served at that slug, the translation is published and not deleted, and the language is enabled |
 
 **No English fallback.** A translated request for a page with no published translation into that language is a 404, never the English body. The same applies when an administrator publishes a route pattern covering a CMS page on the localization Routes tab: requests in that language 404 until the page has a translation.

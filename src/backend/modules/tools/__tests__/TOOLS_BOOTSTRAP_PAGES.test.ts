@@ -95,6 +95,20 @@ describe('TOOLS_BOOTSTRAP_PAGES', () => {
     });
 
     /**
+     * The form states how many days a check covers, read from stored chain
+     * data. A number of days written into the page text would be wrong as
+     * soon as the retention setting changed.
+     */
+    it('proposes the fees paid page with its check widget at its default address, naming no number of days', () => {
+        const { proposal } = TOOLS_BOOTSTRAP_PAGES[10];
+
+        expect(proposal.slug).toBe('/tools/fees-paid');
+        expect(proposal.source).toBe('tools-module');
+        expect(proposal.body).toContain('```widget\n{"type":"tools:fees-paid","config":{},"required":true}\n```');
+        expect(`${proposal.body} ${proposal.description}`).not.toMatch(/\d+\s+days/i);
+    });
+
+    /**
      * Every tool address belongs to a CMS page, so a tool with no entry here
      * would have no way to get a page and would answer 404 for good.
      */
