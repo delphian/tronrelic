@@ -257,10 +257,13 @@ describe('ChainDataWriter', () => {
         expect((fake.service.insert as ReturnType<typeof vi.fn>).mock.calls
             .filter(call => call[0] === 'tron.transaction')).toHaveLength(3);
         expect(insertsInto(fake, 'tron._ingest_state')).toHaveLength(0);
+        // One millisecond after the rows' own stamp although the clock has not
+        // moved. The repair job selects a block only when its gap is newer
+        // than its block row, and the block row may have been written.
         expect(insertsInto(fake, 'tron._ingest_gap')[0].rows).toEqual([{
             block_number: 100,
             reason: 'insert into tron.transaction failed',
-            recorded_at: '2026-09-24 03:12:40.000',
+            recorded_at: '2026-09-24 03:12:40.001',
             _provider: 'trongrid'
         }]);
         expect(loggerMock.fatal).toHaveBeenCalledTimes(1);
@@ -287,6 +290,92 @@ describe('ChainDataWriter', () => {
         expect(loggerMock.fatal).toHaveBeenCalledWith(
             expect.objectContaining({ blockNumber: 100 }),
             expect.stringContaining('missing from ClickHouse')
+        );
+    });
+
+    it('writes a block that needs fetching again, then records a gap stamped later than its rows', async () => {
+        // A block whose receipts came back short is stored like any other, so
+        // it is neither missing nor a failed write. The gap row is the only
+        // thing that makes the repair job fetch it again, and that job selects
+        // a block only when the gap is newer than the block row. The clock
+        // here never moves, which is the case that ordering has to survive.
+        const fake = createFakeClickHouse();
+        const writer = createWriter(fake);
+        const reason = 'receipts missing: TronGrid returned 0 of 2, so the block was stored without them';
+
+        writer.submit({ ...buildRows(100), refetchReason: reason });
+        await writer.drain();
+
+        const block = insertsInto(fake, 'tron.block')[0];
+        const gaps = insertsInto(fake, 'tron._ingest_gap');
+        expect(block.rows[0]).toEqual(expect.objectContaining({ block_number: 100, _ingested_at: '2026-09-24 03:12:40.000' }));
+        expect(insertsInto(fake, 'tron.transaction')).toHaveLength(1);
+        expect(gaps).toHaveLength(1);
+        expect(gaps[0].rows).toEqual([{
+            block_number: 100,
+            reason,
+            recorded_at: '2026-09-24 03:12:40.001',
+            _provider: 'trongrid'
+        }]);
+        expect(gaps[0].options).toEqual({ synchronous: true });
+        expect(String(gaps[0].rows[0].recorded_at) > String(block.rows[0]._ingested_at)).toBe(true);
+        expect(fake.inserts.indexOf(gaps[0])).toBeGreaterThan(fake.inserts.indexOf(block));
+        // The block's own rows are all stored, so it counts as written.
+        expect(insertsInto(fake, 'tron._ingest_state')[0].rows[0]).toEqual(expect.objectContaining({ block_number: 100 }));
+        // Nothing is lost, so this is a warning and not a fatal.
+        expect(loggerMock.fatal).not.toHaveBeenCalled();
+        expect(loggerMock.warn).toHaveBeenCalledWith(
+            expect.objectContaining({ firstBlock: 100, lastBlock: 100, blockCount: 1, reason }),
+            expect.stringContaining('stored without their receipts')
+        );
+    });
+
+    it('records a refetch gap only for the blocks in a batch that carry a reason', async () => {
+        const fake = createFakeClickHouse();
+        const writer = createWriter(fake);
+
+        // The first block is written alone; the other two wait and share a batch.
+        writer.submit(buildRows(100));
+        writer.submit({ ...buildRows(101), refetchReason: 'receipts missing: TronGrid returned 1 of 2, so the block was stored without them' });
+        writer.submit(buildRows(102));
+        await writer.drain();
+
+        expect(insertsInto(fake, 'tron.block').flatMap(insert => insert.rows.map(row => row.block_number))).toEqual([100, 101, 102]);
+        expect(insertsInto(fake, 'tron._ingest_gap').flatMap(insert => insert.rows.map(row => row.block_number))).toEqual([101]);
+    });
+
+    it('records one gap for a block needing a refetch whose batch failed', async () => {
+        // The failed write already records a gap for the block, and the repair
+        // job refetches the whole block from that. A second row would only
+        // repeat it.
+        const fake = createFakeClickHouse();
+        fake.failTables.add('tron.transaction');
+        const writer = createWriter(fake, { maxAttempts: 1 });
+
+        writer.submit({ ...buildRows(100), refetchReason: 'receipts missing: TronGrid returned 0 of 2, so the block was stored without them' });
+        await writer.drain();
+
+        const gaps = insertsInto(fake, 'tron._ingest_gap');
+        expect(gaps).toHaveLength(1);
+        expect(gaps[0].rows).toEqual([expect.objectContaining({ block_number: 100, reason: 'insert into tron.transaction failed' })]);
+    });
+
+    it('logs fatal, naming what is lost, when a refetch gap cannot be recorded', async () => {
+        // Without the gap row nothing fetches the block again, so its receipt
+        // rows are missing for good and an operator must hear about it.
+        const fake = createFakeClickHouse();
+        fake.failTables.add('tron._ingest_gap');
+        const writer = createWriter(fake, { maxAttempts: 2 });
+
+        writer.submit({ ...buildRows(100), refetchReason: 'receipts missing: TronGrid returned 0 of 2, so the block was stored without them' });
+        await writer.drain();
+
+        expect(insertsInto(fake, 'tron.block')).toHaveLength(1);
+        expect(insertsInto(fake, 'tron._ingest_state')).toHaveLength(1);
+        expect(loggerMock.fatal).toHaveBeenCalledTimes(1);
+        expect(loggerMock.fatal).toHaveBeenCalledWith(
+            expect.objectContaining({ table: 'tron._ingest_gap', attempts: 2 }),
+            expect.stringContaining('the repair job will not fetch them again')
         );
     });
 

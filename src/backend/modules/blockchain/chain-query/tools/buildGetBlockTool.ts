@@ -66,12 +66,28 @@ interface IBlockRow {
     version: string | number;
     transaction_count: string | number;
     receipts_fetched: string | number;
+    /** When the block's newest row was written, which is what an ingest gap record is compared with. */
+    ingested_at: string;
 }
 
 /** One `tron._ingest_gap` row. */
 interface IGapRow {
     reason: string;
     recorded_at: string;
+}
+
+/** One ingest gap record as the response reports it. */
+interface IIngestGap {
+    /** Why the record was written, cut to a safe length. */
+    reason: string;
+    /** When the record was written, in ISO 8601. */
+    recordedAt: string;
+    /**
+     * Whether the block was written again after this record. True means the
+     * record describes an earlier state of the block. False means nothing has
+     * been stored for the block since, so what the record reports still holds.
+     */
+    blockWrittenSince: boolean;
 }
 
 /** The first and last stored heights, read when the block is not found. */
@@ -131,7 +147,8 @@ export function buildGetBlockTool(toolkit: IChainQueryToolkit): IAiTool {
             'Describe one stored TRON block by its number. Returns its header (blockId, parentHash, txTrieRoot, time, producer address and witness id, version), ' +
             'transactionCount as the block reports it beside the number of transactions actually stored, whether its receipts were fetched and how many are stored, ' +
             'totals (internal transactions and how many were rejected, energy used, bandwidth used, TRX burned for fees), transaction counts by contract type and status, ' +
-            `any ingest gap records for the height (written when TronRelic failed to store the block; on a found block, one means the block may be stored only in part), and a page of its transactions in chain order with index, txId, type, status, account (the account the transaction acts for, which is not necessarily the key that signed; ${AI_TOOL_NAMES.transactionTrace} recovers the signers), recipient or contract, ` +
+            'any ingest gap records for the height as ingestGaps (written when TronRelic failed to store the block, stored only part of it, or stored it without its receipts; a repair job fetches such a block again, and blockWrittenSince on each record says whether the block has been written again since, so a record with it false means the block may still be short), ' +
+            `and a page of its transactions in chain order with index, txId, type, status, account (the account the transaction acts for, which is not necessarily the key that signed; ${AI_TOOL_NAMES.transactionTrace} recovers the signers), recipient or contract, ` +
             'and, when receipts exist, each transaction\'s receipt result, energy, fee, and internal transaction count. ' +
             `Use to inspect a block another answer named, to check whether a height was stored completely, or to see who produced it. For everything one transaction did, use ${AI_TOOL_NAMES.transactionTrace}; ` +
             `for activity across many blocks, use ${AI_TOOL_NAMES.networkStats}. Event logs are not counted here, because reading them for one block scans its whole day; ${AI_TOOL_NAMES.transactionTrace} with includeEvents reads one transaction's. ` +
@@ -166,7 +183,7 @@ export function buildGetBlockTool(toolkit: IChainQueryToolkit): IAiTool {
 
             const [block] = await session.query<IBlockRow>(
                 `SELECT block_id, timestamp, parent_hash, tx_trie_root, witness_address, witness_id, version, transaction_count,
-       toUInt8(_receipts_fetched) AS receipts_fetched
+       toUInt8(_receipts_fetched) AS receipts_fetched, _ingested_at AS ingested_at
 FROM ${CHAIN_DATA_DATABASE}.block FINAL
 WHERE block_number = {block:UInt64}
 LIMIT 1`,
@@ -255,7 +272,7 @@ WHERE timestamp >= {from:DateTime64(3, 'UTC')} AND timestamp < {to:DateTime64(3,
         note = `This height is above the newest stored block, ${last}. Either it has not been written yet (stored blocks run about a minute behind the chain) or it has not been produced.`;
     } else {
         position = 'hole';
-        note = `This height lies inside the stored data (${first} to ${last}) but no block is stored for it, so it is missing.${gaps.length > 0 ? ' ingestGaps records why the write failed.' : ' No ingest gap was recorded, so the cause is unknown here.'}`;
+        note = `This height lies inside the stored data (${first} to ${last}) but no block is stored for it, so it is missing.${gaps.length > 0 ? ' ingestGaps records why the write failed.' : ' No ingest gap was recorded, so the cause is unknown here.'} A repair job fetches missing blocks again, usually within half an hour, so a recent hole may fill.`;
     }
 
     return buildChainResponse(
@@ -270,7 +287,7 @@ WHERE timestamp >= {from:DateTime64(3, 'UTC')} AND timestamp < {to:DateTime64(3,
             blockNumber,
             found: false,
             storedRange: { firstBlock: first, lastBlock: last, position },
-            ingestGaps: describeGaps(gaps)
+            ingestGaps: describeGaps(gaps, null)
         }
     );
 }
@@ -282,7 +299,7 @@ WHERE timestamp >= {from:DateTime64(3, 'UTC')} AND timestamp < {to:DateTime64(3,
  * @param session - The call's session, so every read is charged to the run's quota and deadline.
  * @param blockNumber - The block's height, which leads the sort key of every table read here.
  * @param block - The header row, whose time names the one partition the other reads open.
- * @param gaps - Ingest gap records for the height. A stored block can still have one, because a batch that wrote some tables and then gave up on another records a gap and is never retried, so the block may be stored only in part.
+ * @param gaps - Ingest gap records for the height. A stored block can have one for two reasons: a batch wrote some of its tables and then gave up on another, or its receipts came back short while receipts were switched on. The chain data repair job fetches such a block again, so a record matters only while it is newer than the block's last write.
  * @param limit - How many transactions to list; 0 lists none.
  * @param afterIndex - The transaction index the page starts after, -1 for the first page.
  * @returns The response.
@@ -370,11 +387,12 @@ LIMIT {limit:UInt32}`,
         ...transactions.flatMap(row => [row.account, row.to])
     ].filter((address): address is string => Boolean(address)));
 
+    const ingestGaps = describeGaps(gaps, block.ingested_at);
     const notes = [
         ...(stored === reported ? [] : [`The block reports ${reported} transactions but ${stored} are stored. The missing ones are absent from every chain query tool.`]),
         ...(receiptsFetched ? [] : ['This block was stored without receipts, so its energy, fees, internal transactions, and each transaction\'s receipt are unknown here, not zero.']),
         ...(receiptsFetched && receipts.length !== stored ? [`Receipts are stored for ${receipts.length} of ${stored} transactions, so the totals are lower bounds.`] : []),
-        ...(gaps.length > 0 ? ['ingestGaps lists failed attempts to store this block. The header row is stored, but a write that stored some of the block\'s tables and then gave up on another records a gap and is never retried, so this block may be stored only in part. Treat storedTransactions, storedReceipts, byType, totals, and each transaction\'s receipt and internalTransactions as lower bounds, and do not read a zero among them as proof the block held none.'] : [])
+        ...describeGapNotes(ingestGaps)
     ];
 
     return buildChainResponse(
@@ -397,7 +415,7 @@ LIMIT {limit:UInt32}`,
             storedReceipts: receipts.length,
             totals: describeTotals(receipts, internalCounts, receiptsFetched, trx),
             byType: typeCounts.map(row => ({ type: row.contract_type, status: row.contract_ret, count: Number(row.total) })),
-            ingestGaps: describeGaps(gaps),
+            ingestGaps,
             returned: transactions.length,
             truncated,
             ...(truncated && last ? { nextCursor: encodeCursor({ block: blockNumber, index: Number(last.transaction_index) }) } : {}),
@@ -492,14 +510,60 @@ function describeTransaction(
 /**
  * Turn ingest gap rows into the response's `ingestGaps` list.
  *
+ * A gap record stays in its table for 90 days, long after the chain data
+ * repair job has fetched the block again, so a record alone does not say the
+ * block is short today. Comparing each record's time with the block's last
+ * write does: a record older than that write describes a state the block has
+ * since replaced. A record written in the same millisecond as the write counts
+ * as not replaced, which is the cautious reading.
+ *
  * @param gaps - The rows, newest first.
- * @returns Each record's reason, cut to a safe length, and when it was written.
+ * @param lastWrittenAt - When the block's newest row was written, as ClickHouse
+ *                        returns it, or null when no block is stored for the
+ *                        height, in which case nothing has replaced any record.
+ * @returns Each record's reason, cut to a safe length, when it was written,
+ *          and whether the block was written again afterwards.
  */
-function describeGaps(gaps: IGapRow[]): Array<{ reason: string; recordedAt: string }> {
-    return gaps.map(row => ({
-        reason: row.reason.length > MAX_TEXT ? `${row.reason.slice(0, MAX_TEXT)}… (${row.reason.length} characters)` : row.reason,
-        recordedAt: fromClickHouseTime(row.recorded_at)
-    }));
+function describeGaps(gaps: IGapRow[], lastWrittenAt: string | null): IIngestGap[] {
+    const lastWrittenMs = lastWrittenAt === null ? Number.NaN : Date.parse(fromClickHouseTime(lastWrittenAt));
+    return gaps.map(row => {
+        const recordedAt = fromClickHouseTime(row.recorded_at);
+        return {
+            reason: row.reason.length > MAX_TEXT ? `${row.reason.slice(0, MAX_TEXT)}… (${row.reason.length} characters)` : row.reason,
+            recordedAt,
+            // A comparison with NaN is false, so an unreadable time on either
+            // side reads as "not written since" rather than as replaced.
+            blockWrittenSince: Date.parse(recordedAt) < lastWrittenMs
+        };
+    });
+}
+
+/**
+ * Say what a found block's ingest gap records mean for the figures beside them.
+ *
+ * The model must treat the block's counts as lower bounds while a record is
+ * newer than the block's last write, and must not do so once every record has
+ * been replaced by a later write, because that would discount a complete block.
+ *
+ * @param ingestGaps - The records as the response reports them.
+ * @returns One note, or none when the block has no records.
+ */
+function describeGapNotes(ingestGaps: IIngestGap[]): string[] {
+    let notes: string[] = [];
+    if (ingestGaps.some(gap => !gap.blockWrittenSince)) {
+        notes = [
+            'ingestGaps holds a record written after this block was last stored (blockWrittenSince false), so the block may be short: ' +
+            'either a write stored some of its tables and gave up on another, or its receipts came back short, and the record\'s reason says which. ' +
+            'A repair job fetches such a block again, usually within half an hour. Until it has, treat storedTransactions, storedReceipts, byType, totals, ' +
+            'and each transaction\'s receipt and internalTransactions as lower bounds, and do not read a zero among them as proof the block held none.'
+        ];
+    } else if (ingestGaps.length > 0) {
+        notes = [
+            'Every record in ingestGaps is older than this block\'s last write (blockWrittenSince true), so the block was stored again after them. ' +
+            'They are history, and by themselves they no longer mean any of this block\'s rows are missing.'
+        ];
+    }
+    return notes;
 }
 
 /**

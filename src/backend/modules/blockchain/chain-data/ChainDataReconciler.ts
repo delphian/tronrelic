@@ -21,30 +21,52 @@
  * The newest stretch of blocks is left alone: sync's own backfill may still be
  * filling it, and a block there may simply not have reached the writer yet.
  *
+ * A stored block that is only waiting for its receipts is left alone while
+ * receipt fetching is switched off. Refetching it then would write it again
+ * without receipts, and the newer block row would make its gap look repaired.
+ *
  * @module backend/modules/blockchain/chain-data/ChainDataReconciler
  */
 
 import type { IClickHouseService, IPipelineChainData } from '@/types';
 import { logger } from '../logger.js';
-import { CHAIN_DATA_DATABASE, CHAIN_DATA_RETENTION_DAYS } from './buildChainDataSchema.js';
+import { CHAIN_DATA_DATABASE, CHAIN_DATA_REPAIR_WINDOW_DAYS } from './buildChainDataSchema.js';
 import type { IChainDataRows } from './buildChainDataRows.js';
+import { RECEIPT_GAP_REASON_PREFIX } from './buildReceiptGapReason.js';
 import type { IChainDataSink } from './ChainDataWriter.js';
 
 /**
  * Where a missing block's rows come from.
  *
  * `BlockchainService` satisfies this by refetching the block from TronGrid and
- * building its rows the way sync does. The reconciler depends on this one
- * method so a test can hand it a stub.
+ * building its rows the way sync does. The reconciler depends on these two
+ * methods so a test can hand it a stub.
  */
 export interface IChainDataBlockSource {
     /**
      * Fetch one block and build its ClickHouse rows without touching anything else.
      *
      * @param blockNumber - The block to fetch.
+     * @param receiptsRequired - True when the block is refetched because it is
+     *                           stored without its receipts. The source must
+     *                           then throw instead of returning rows without
+     *                           them, because writing those rows would make
+     *                           the block look repaired and it would never be
+     *                           fetched again.
      * @returns The block's rows, or a failure marker the writer records as a gap.
      */
-    fetchChainDataRows(blockNumber: number): Promise<IChainDataRows>;
+    fetchChainDataRows(blockNumber: number, receiptsRequired: boolean): Promise<IChainDataRows>;
+
+    /**
+     * Whether a refetch through this source includes a block's receipts right now.
+     *
+     * The reconciler asks before choosing blocks, so a block that only needs
+     * its receipts waits for a later run instead of being tried, failed, and
+     * counted against its attempt limit while receipts cannot be fetched.
+     *
+     * @returns True when receipt fetching is switched on.
+     */
+    areReceiptsEnabled(): Promise<boolean>;
 }
 
 /**
@@ -102,8 +124,14 @@ interface IMissingRange {
 interface IChainDataFindings {
     /** Holes between stored blocks, newest first. */
     ranges: IMissingRange[];
-    /** Blocks stored only in part, newest first. */
+    /** Blocks stored only in part because a write failed, newest first. */
     partial: number[];
+    /**
+     * Stored blocks waiting for their receipts, newest first. Kept apart from
+     * `partial` because refetching one repairs it only while receipts can be
+     * fetched, while a failed write is repaired however the switch is set.
+     */
+    awaitingReceipts: number[];
 }
 
 /**
@@ -165,20 +193,31 @@ ORDER BY gap_start DESC
 LIMIT ${QUERY_LIMIT}`;
 
 /**
- * Blocks stored only in part: the writer recorded a failure for the block after
- * its block row was last written, so some of its tables may be missing rows.
- * A block rewritten after the failure has a newer `_ingested_at` and drops out.
+ * Blocks stored only in part: a gap was recorded for the block after its block
+ * row was last written, either because a write failed and some of its tables
+ * may be missing rows, or because it was stored without its receipts. A block
+ * rewritten after the record has a newer `_ingested_at` and drops out.
  *
  * The aggregate is named `gap_recorded_at` rather than `recorded_at` on
  * purpose. ClickHouse resolves a name in `WHERE` to a `SELECT` alias before a
  * table column, so reusing the column name turns the window filter into
  * `max(recorded_at) >= ...` and the server rejects the query as an aggregate in
  * `WHERE`, failing every run of the repair job.
+ *
+ * `awaiting_receipts` is true when a receipt gap is among the records newer
+ * than the block row, whatever else was recorded after it. `maxIf` answers
+ * the zero time when the block has no receipt gap, which is never newer than
+ * a block row.
  */
 const PARTIAL_SQL = `
-SELECT gap.block_number AS block_number
+SELECT
+    gap.block_number AS block_number,
+    gap.receipt_gap_recorded_at > stored.ingested_at AS awaiting_receipts
 FROM (
-    SELECT block_number, max(recorded_at) AS gap_recorded_at
+    SELECT
+        block_number,
+        max(recorded_at) AS gap_recorded_at,
+        maxIf(recorded_at, startsWith(reason, {receiptGapPrefix:String})) AS receipt_gap_recorded_at
     FROM ${CHAIN_DATA_DATABASE}._ingest_gap
     WHERE recorded_at >= now64(3) - INTERVAL {windowDays:UInt32} DAY
     GROUP BY block_number
@@ -193,6 +232,20 @@ WHERE stored.ingested_at < gap.gap_recorded_at
   AND gap.block_number <= {ceiling:UInt64}
 ORDER BY block_number DESC
 LIMIT ${QUERY_LIMIT}`;
+
+/**
+ * Join the sentences a run has to report into one message.
+ *
+ * A run can have two things to say at once, such as why it stopped and which
+ * blocks it set aside, and the snapshot holds one message.
+ *
+ * @param parts - The sentences, with null for each one that does not apply.
+ * @returns The sentences that apply joined by a space, or null when none do.
+ */
+function joinMessages(...parts: Array<string | null>): string | null {
+    const present = parts.filter((part): part is string => part !== null);
+    return present.length > 0 ? present.join(' ') : null;
+}
 
 /** The newest stored block, which sets the top of the checked range. */
 const NEWEST_SQL = `SELECT max(block_number) AS newest FROM ${CHAIN_DATA_DATABASE}.block`;
@@ -264,7 +317,7 @@ export class ChainDataReconciler {
         private readonly sink: IChainDataRepairSink,
         private readonly options: IChainDataReconcilerOptions
     ) {
-        this.windowDays = Math.max(1, options.windowDays ?? CHAIN_DATA_RETENTION_DAYS - 1);
+        this.windowDays = Math.max(1, options.windowDays ?? CHAIN_DATA_REPAIR_WINDOW_DAYS);
         this.settleBlocks = Math.max(0, options.settleBlocks ?? DEFAULT_SETTLE_BLOCKS);
         this.maxRepairsPerRun = Math.max(0, options.maxRepairsPerRun ?? DEFAULT_MAX_REPAIRS);
         this.repairChunkSize = Math.max(1, options.repairChunkSize ?? DEFAULT_CHUNK_SIZE);
@@ -315,12 +368,14 @@ export class ChainDataReconciler {
         const consecutive = this.snapshot.consecutiveRunsWithGaps;
 
         try {
-            const findings = await this.findMissing();
+            const { findings, deferred } = await this.setAsideAwaitingReceipts(await this.findMissing());
+            const deferredNote = this.describeDeferred(deferred);
             const missingBlocks = findings.ranges.reduce((total, range) => total + range.end - range.start + 1, 0);
             const missingLast24h = findings.ranges
                 .filter(range => range.recent)
                 .reduce((total, range) => total + range.end - range.start + 1, 0);
-            const needing = missingBlocks + findings.partial.length;
+            const partialBlocks = findings.partial.length + findings.awaitingReceipts.length;
+            const needing = missingBlocks + partialBlocks;
             const extremes = this.findExtremes(findings);
 
             const base: IPipelineChainData = {
@@ -328,7 +383,7 @@ export class ChainDataReconciler {
                 message: null,
                 lastRunAt: startedAt.toISOString(),
                 missingBlocks,
-                partialBlocks: findings.partial.length,
+                partialBlocks,
                 missingLast24h,
                 oldestMissing: extremes.oldest,
                 newestMissing: extremes.newest,
@@ -340,21 +395,24 @@ export class ChainDataReconciler {
 
             if (needing === 0) {
                 this.attempts.clear();
-                this.snapshot = { ...base, status: 'clean' };
+                this.snapshot = { ...base, status: 'clean', message: deferredNote };
             } else if (!this.options.isSyncCaughtUp()) {
                 this.snapshot = {
                     ...base,
                     status: 'skipped',
-                    message: 'Block sync is behind, so missing blocks were counted but not refetched; repairs share the TronGrid queue with sync.'
+                    message: joinMessages(
+                        'Block sync is behind, so missing blocks were counted but not refetched; repairs share the TronGrid queue with sync.',
+                        deferredNote
+                    )
                 };
             } else {
                 const candidates = this.selectCandidates(findings);
-                const outcome = await this.repair(candidates, startedAt.getTime());
+                const outcome = await this.repair(candidates, new Set(findings.awaitingReceipts), startedAt.getTime());
                 const remaining = Math.max(0, needing - outcome.repaired);
                 this.snapshot = {
                     ...base,
                     status: remaining === 0 ? 'repaired' : 'incomplete',
-                    message: outcome.stopReason ?? this.describeRemainder(remaining, candidates.length),
+                    message: joinMessages(outcome.stopReason ?? this.describeRemainder(remaining, candidates.length), deferredNote),
                     repaired: outcome.repaired,
                     repairFailures: outcome.failures,
                     remaining
@@ -385,10 +443,11 @@ export class ChainDataReconciler {
      * margin, so the newest stretch is left to sync. An empty table has nothing
      * to compare against, so it reports nothing missing.
      *
-     * @returns Holes and partly written blocks, newest first.
+     * @returns Holes, partly written blocks, and stored blocks waiting for
+     *          their receipts, each newest first.
      */
     private async findMissing(): Promise<IChainDataFindings> {
-        let findings: IChainDataFindings = { ranges: [], partial: [] };
+        let findings: IChainDataFindings = { ranges: [], partial: [], awaitingReceipts: [] };
         const newestRows = await this.clickhouse.query<{ newest: string | number }>(NEWEST_SQL);
         const newest = Number(newestRows[0]?.newest ?? 0);
         const ceiling = newest - this.settleBlocks;
@@ -396,18 +455,69 @@ export class ChainDataReconciler {
         if (Number.isFinite(newest) && newest > 0 && ceiling > 0) {
             const params = { windowDays: this.windowDays, ceiling };
             const holes = await this.clickhouse.query<{ gap_start: string | number; gap_end: string | number; recent: number | boolean }>(HOLES_SQL, params);
-            const partial = await this.clickhouse.query<{ block_number: string | number }>(PARTIAL_SQL, params);
+            const partial = await this.clickhouse.query<{ block_number: string | number; awaiting_receipts: number | boolean }>(
+                PARTIAL_SQL,
+                { ...params, receiptGapPrefix: RECEIPT_GAP_REASON_PREFIX }
+            );
             findings = {
                 ranges: holes.map(row => ({
                     start: Number(row.gap_start),
                     end: Number(row.gap_end),
                     recent: Boolean(Number(row.recent))
                 })),
-                partial: partial.map(row => Number(row.block_number))
+                partial: partial.filter(row => !Number(row.awaiting_receipts)).map(row => Number(row.block_number)),
+                awaitingReceipts: partial.filter(row => Boolean(Number(row.awaiting_receipts))).map(row => Number(row.block_number))
             };
         }
 
         return findings;
+    }
+
+    /**
+     * Take the blocks waiting for receipts out of the findings while receipts
+     * cannot be fetched.
+     *
+     * Refetching such a block with the switch off writes it again without
+     * receipts. The newer block row then makes its gap look repaired, and the
+     * block is never fetched again, even after the switch is turned back on.
+     * Trying it and failing instead would use up the block's attempts and
+     * could stop the run before it reaches blocks it can repair. So these
+     * blocks are left exactly as they are, and counted, until a run finds the
+     * switch on.
+     *
+     * The source is asked only when a block is waiting, so a run with none
+     * costs no extra read.
+     *
+     * @param findings - What the checks found.
+     * @returns The findings this run can act on, and how many blocks were set aside.
+     */
+    private async setAsideAwaitingReceipts(findings: IChainDataFindings): Promise<{ findings: IChainDataFindings; deferred: number }> {
+        let result = { findings, deferred: 0 };
+
+        if (findings.awaitingReceipts.length > 0 && !(await this.source.areReceiptsEnabled())) {
+            result = {
+                findings: { ...findings, awaitingReceipts: [] },
+                deferred: findings.awaitingReceipts.length
+            };
+        }
+
+        return result;
+    }
+
+    /**
+     * Say how many blocks were set aside because receipts cannot be fetched.
+     *
+     * Those blocks are left out of the run's counts, because the run cannot
+     * repair them and an operator who switched receipts off does not need a
+     * failing status for it. This sentence is what keeps them visible.
+     *
+     * @param deferred - Blocks set aside this run.
+     * @returns The sentence, or null when none were set aside.
+     */
+    private describeDeferred(deferred: number): string | null {
+        return deferred > 0
+            ? `${deferred} stored ${deferred === 1 ? 'block is' : 'blocks are'} waiting for receipts and left alone while receipt fetching is switched off; they are refetched once it is switched on.`
+            : null;
     }
 
     /**
@@ -419,7 +529,8 @@ export class ChainDataReconciler {
     private findExtremes(findings: IChainDataFindings): { oldest: number | null; newest: number | null } {
         const ends = [
             ...findings.ranges.flatMap(range => [range.start, range.end]),
-            ...findings.partial
+            ...findings.partial,
+            ...findings.awaitingReceipts
         ];
         return {
             oldest: ends.length > 0 ? Math.min(...ends) : null,
@@ -460,6 +571,7 @@ export class ChainDataReconciler {
             }
         }
         findings.partial.forEach(add);
+        findings.awaitingReceipts.forEach(add);
 
         const trimmed = new Map<number, number>();
         for (const blockNumber of missing) {
@@ -485,12 +597,18 @@ export class ChainDataReconciler {
      * time budget runs out, and says which.
      *
      * @param candidates - Blocks to refetch, newest first.
+     * @param awaitingReceipts - The candidates that are stored and only need
+     *                           their receipts. The source is told receipts
+     *                           are required for these, so a switch turned off
+     *                           after the run chose them fails the refetch
+     *                           instead of clearing the gap.
      * @param startedAtMs - When the run started, for the time budget.
      * @returns How many ClickHouse confirmed it now holds, how many failed, and
      *          why the run stopped early, if it did.
      */
     private async repair(
         candidates: number[],
+        awaitingReceipts: ReadonlySet<number>,
         startedAtMs: number
     ): Promise<{ repaired: number; failures: number; stopReason: string | null }> {
         let repaired = 0;
@@ -511,7 +629,7 @@ export class ChainDataReconciler {
 
                 this.attempts.set(blockNumber, (this.attempts.get(blockNumber) ?? 0) + 1);
                 try {
-                    const rows = await this.source.fetchChainDataRows(blockNumber);
+                    const rows = await this.source.fetchChainDataRows(blockNumber, awaitingReceipts.has(blockNumber));
                     this.sink.submit(rows);
                     consecutiveFailures = 0;
                     if (rows.failure === undefined) {

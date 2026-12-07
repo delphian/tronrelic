@@ -36,6 +36,17 @@ export const CHAIN_DATA_DATABASE = 'tron';
 export const CHAIN_DATA_RETENTION_DAYS = 21;
 
 /**
+ * Days back from now the chain data repair job checks and refetches.
+ *
+ * One day short of the retention, so a block is never refetched just before
+ * its day expires. Everything that decides which blocks the job can reach
+ * measures from this one value: the job itself, and migration 005, which
+ * hands it blocks. A filter that disagreed with the job's own window would
+ * count blocks the job never fetches.
+ */
+export const CHAIN_DATA_REPAIR_WINDOW_DAYS = CHAIN_DATA_RETENTION_DAYS - 1;
+
+/**
  * The derived table recording each value movement between two accounts twice,
  * once from each party's side. `buildTransferRows.ts` lists which movements it
  * covers. Not a java-tron message, hence the leading underscore.

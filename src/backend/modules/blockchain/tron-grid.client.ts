@@ -8,6 +8,7 @@ import { logger } from './logger.js';
 import type { ITrc10, ITrc20TokenInfo, IActivatingTransaction, ITransactionReceipt } from '@/types';
 import { decodeAbiDecimals, decodeAbiString } from './trc20-metadata.js';
 import { BlockNotYetAvailableError } from './BlockNotYetAvailableError.js';
+import { BlockReceiptsNotYetAvailableError } from './BlockReceiptsNotYetAvailableError.js';
 
 /**
  * TRON's all-zero address (hex `41` followed by twenty zero bytes).
@@ -83,6 +84,113 @@ const BLOCK_NOT_YET_AVAILABLE_RETRY = {
     delayMs: 1000,
     factor: 2
 };
+
+/**
+ * How `getTransactionInfoByBlockNum()` retries receipts TronGrid has not served yet.
+ *
+ * A node asked for the receipts of a block it does not hold yet replies with
+ * HTTP 200 and an empty list rather than an error. It is the same lag between
+ * nodes that {@link BLOCK_NOT_YET_AVAILABLE_RETRY} waits out for the block
+ * itself, and it costs the same when it lasts, because the worker fetches one
+ * block at a time and every retry stalls the fetches behind it. So the two
+ * share one schedule, and a change to it applies to both.
+ */
+const RECEIPTS_NOT_YET_AVAILABLE_RETRY = BLOCK_NOT_YET_AVAILABLE_RETRY;
+
+/**
+ * Count the receipts in a reply that can be joined back to a transaction.
+ *
+ * Block sync joins receipts to transactions by `id`, so an entry without one,
+ * or a second entry for the same transaction, does not make the answer any more
+ * complete. Counting distinct ids keeps this check the same as the join.
+ *
+ * @param infos - The receipts as TronGrid returned them.
+ * @returns How many distinct transactions the receipts cover.
+ */
+function countJoinableReceipts(infos: readonly TronGridTransactionInfo[]): number {
+    const ids = new Set<string>();
+    for (const info of infos) {
+        if (info?.id) {
+            ids.add(info.id);
+        }
+    }
+    return ids.size;
+}
+
+/**
+ * Read the error text out of a successful reply that carried one.
+ *
+ * java-tron reports some failures as HTTP 200 with an `{"Error": ...}` body.
+ * That body is not a receipt list, so it counts as a short answer either way,
+ * but logging its text is what tells a failing node from one that is behind.
+ *
+ * @param response - The parsed reply body, of any shape.
+ * @returns The error text, or null when the reply carried none.
+ */
+function readUpstreamError(response: unknown): string | null {
+    let message: string | null = null;
+    if (response !== null && typeof response === 'object' && !Array.isArray(response)) {
+        const text = (response as { Error?: unknown }).Error;
+        if (text !== undefined && text !== null) {
+            message = String(text).slice(0, 500);
+        }
+    }
+    return message;
+}
+
+/**
+ * Build the log fields for a short receipts answer.
+ *
+ * The retry warning and the final warning describe the same shortfall, so both
+ * take their fields from here and an operator reads the same names on each.
+ *
+ * @param error - What the retry was handed. Only a
+ *                {@link BlockReceiptsNotYetAvailableError} carries the counts;
+ *                anything else yields the block number alone.
+ * @param blockNumber - The block the request was for, so the line names it
+ *                      whatever the error turns out to be.
+ * @returns The block, how many receipts were expected and received, and the
+ *          reply's own error text when it carried one.
+ */
+function describeReceiptShortfall(error: unknown, blockNumber: number): Record<string, unknown> {
+    let fields: Record<string, unknown> = { blockNumber };
+    if (error instanceof BlockReceiptsNotYetAvailableError) {
+        fields = {
+            blockNumber,
+            transactionCount: error.expectedCount,
+            receiptCount: countJoinableReceipts(error.receipts),
+            upstreamError: error.upstreamError
+        };
+    }
+    return fields;
+}
+
+/**
+ * Keep whichever short answer covers more transactions.
+ *
+ * TronGrid spreads the retries across several nodes, so an attempt can answer
+ * emptier than an earlier one, or fail outright. The receipts that did arrive
+ * are enrichment the caller writes onto its transaction documents and hands to
+ * observers, and nothing fetches them again for either, so an attempt must
+ * never cost the call receipts an earlier one already served.
+ *
+ * @param best - The fullest receipts any earlier attempt returned.
+ * @param error - What the attempt that just failed threw. Only a
+ *                {@link BlockReceiptsNotYetAvailableError} carries receipts; a
+ *                transport failure carries none and leaves `best` as it is.
+ * @returns The list covering more distinct transactions.
+ */
+function selectBetterReceipts(
+    best: TronGridTransactionInfo[],
+    error: unknown
+): TronGridTransactionInfo[] {
+    let result = best;
+    if (error instanceof BlockReceiptsNotYetAvailableError
+        && countJoinableReceipts(error.receipts) > countJoinableReceipts(best)) {
+        result = error.receipts;
+    }
+    return result;
+}
 
 /**
  * Raw TRC10 asset-issue record as TronGrid returns it from
@@ -863,41 +971,119 @@ export class TronGridClient {
      * the whole block at once, so the cost stays at one extra call — one extra
      * throttle slot — however many transactions the block holds.
      *
-     * A failure returns an empty array rather than throwing, because the caller
-     * treats receipts as enrichment: a block that loses them is still a complete,
-     * correctly indexed block, and failing the whole block over an optional
-     * enrichment call would push it into the backfill queue over a problem it can
-     * survive.
+     * Two kinds of failure are retried on separate budgets, the way
+     * {@link getBlockByNumber} retries them. A transport failure (a network
+     * error, a 5xx, a 429) is retried by the inner loop on the block-sync retry
+     * budget. A successful reply holding fewer receipts than the block has
+     * transactions, which is what a node sends for a block it does not hold
+     * yet, is retried by the outer loop, see
+     * {@link RECEIPTS_NOT_YET_AVAILABLE_RETRY}. That reply must not pass as
+     * "this block has no receipts": accepted as it is, the block is stored
+     * without its energy, fee, log, and internal transaction data.
+     *
+     * Nothing is thrown, because the caller treats receipts as enrichment: a
+     * block that loses them is still a complete, correctly indexed block, and
+     * failing the whole block over an optional enrichment call would push it
+     * into the backfill queue over a problem it can survive. When the attempts
+     * end without a complete answer, whether on a reply still short after its
+     * retries or on a transport failure that outlasts its own, the fullest short
+     * answer any attempt returned is handed back. That is an empty array when no
+     * attempt served a receipt. The caller compares what it gets with the
+     * block's transactions to decide whether the receipts are complete.
      *
      * @param blockNumber - Height whose receipts are wanted. The caller already
      *                      holds the block itself and needs only the execution
      *                      results the block payload omits.
+     * @param transactionCount - How many transactions that block holds. It is
+     *                           what tells a complete answer from one a node sent
+     *                           before it held the block, so a short answer is
+     *                           retried instead of accepted. An empty block
+     *                           passes 0 and any answer is complete.
      * @returns One entry per transaction, each carrying the `id` a caller joins
-     *          back to the block's transactions on. Empty when the block has no
-     *          transactions or the request failed. Parsed with exact integers,
-     *          like {@link getBlockByNumber}, so an amount beyond 2^53 arrives
-     *          as a decimal string rather than a rounded number.
+     *          back to the block's transactions on. Fewer than
+     *          `transactionCount` when TronGrid never served them all, and empty
+     *          when the block has no transactions or no attempt served a
+     *          receipt. Parsed
+     *          with exact integers, like {@link getBlockByNumber}, so an amount
+     *          beyond 2^53 arrives as a decimal string rather than a rounded
+     *          number.
      */
-    async getTransactionInfoByBlockNum(blockNumber: number): Promise<TronGridTransactionInfo[]> {
+    async getTransactionInfoByBlockNum(blockNumber: number, transactionCount: number): Promise<TronGridTransactionInfo[]> {
         let infos: TronGridTransactionInfo[] = [];
+        // The fullest short answer any attempt returned, kept because the
+        // retries end on the last attempt's outcome and that one can be emptier
+        // than an earlier one, or a transport failure carrying nothing.
+        let best: TronGridTransactionInfo[] = [];
 
         try {
-            const response = await retry(
-                () => this.post<TronGridTransactionInfo[]>('/wallet/gettransactioninfobyblocknum', { num: blockNumber }, { exactIntegers: true }),
-                {
-                    ...blockchainConfig.retry,
-                    onRetry: (attempt, error) =>
-                        logger.warn({ attempt, error, blockNumber }, 'Retrying TronGrid getTransactionInfoByBlockNum')
+            infos = await retry(() => this.fetchServedReceipts(blockNumber, transactionCount), {
+                ...RECEIPTS_NOT_YET_AVAILABLE_RETRY,
+                shouldRetry: (error) => error instanceof BlockReceiptsNotYetAvailableError,
+                onRetry: (attempt, error, delayMs) => {
+                    best = selectBetterReceipts(best, error);
+                    logger.warn(
+                        { attempt, delayMs, ...describeReceiptShortfall(error, blockNumber) },
+                        'TronGrid has not served every receipt for block yet; retrying getTransactionInfoByBlockNum'
+                    );
                 }
-            );
-            // A block holding no transactions answers with an empty object rather
-            // than an empty array, so the shape check is what stops a non-array
-            // reaching a caller that is about to map over it.
-            infos = Array.isArray(response) ? response : [];
+            });
         } catch (error) {
-            logger.error({ error, blockNumber }, 'Failed to fetch block transaction receipts');
+            // Keep what did arrive, from whichever attempt served most of it.
+            // The block is still committed, and the caller marks its receipts
+            // incomplete from the count. `receiptCount` names the list actually
+            // returned, which the final error does not when an earlier attempt
+            // served more.
+            infos = selectBetterReceipts(best, error);
+            if (error instanceof BlockReceiptsNotYetAvailableError) {
+                logger.warn(
+                    { ...describeReceiptShortfall(error, blockNumber), receiptCount: countJoinableReceipts(infos) },
+                    'TronGrid still returned fewer receipts than the block has transactions after every retry'
+                );
+            } else {
+                logger.error(
+                    { error, blockNumber, receiptCount: countJoinableReceipts(infos) },
+                    'Failed to fetch block transaction receipts'
+                );
+            }
         }
 
+        return infos;
+    }
+
+    /**
+     * Fetch one block's receipts and reject a reply that does not cover every
+     * transaction.
+     *
+     * Kept apart from {@link getTransactionInfoByBlockNum} so the transport
+     * retry and the not-yet-served retry stay two separate loops with separate
+     * budgets, as {@link fetchServedBlock} does for the block. The inner retry
+     * only fires on errors, and a short reply is not one, so this method turns
+     * it into a {@link BlockReceiptsNotYetAvailableError} for the outer loop to
+     * act on.
+     *
+     * @param blockNumber - The height whose receipts to fetch, also carried on
+     *                      the error so the log line names it.
+     * @param transactionCount - How many receipts a complete answer holds.
+     * @returns The receipts, confirmed to cover every transaction in the block.
+     * @throws {BlockReceiptsNotYetAvailableError} When the reply covers fewer
+     *         transactions than the block holds.
+     */
+    private async fetchServedReceipts(blockNumber: number, transactionCount: number): Promise<TronGridTransactionInfo[]> {
+        const response = await retry(
+            () => this.post<unknown>('/wallet/gettransactioninfobyblocknum', { num: blockNumber }, { exactIntegers: true }),
+            {
+                ...blockchainConfig.retry,
+                onRetry: (attempt, error) =>
+                    logger.warn({ attempt, error, blockNumber }, 'Retrying TronGrid getTransactionInfoByBlockNum')
+            }
+        );
+        // A block holding no transactions answers with an empty object rather
+        // than an empty array, so the shape check is what stops a non-array
+        // reaching a caller that is about to map over it.
+        const infos: TronGridTransactionInfo[] = Array.isArray(response) ? response : [];
+        if (countJoinableReceipts(infos) < transactionCount) {
+            throw new BlockReceiptsNotYetAvailableError(blockNumber, transactionCount, infos, readUpstreamError(response));
+        }
         return infos;
     }
 
