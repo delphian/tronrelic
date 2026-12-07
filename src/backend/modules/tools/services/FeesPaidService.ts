@@ -27,6 +27,7 @@ import type {
     ISystemLogService,
     ITronGridAccountResponse
 } from '@/types';
+import { ExpiringCache } from '../lib/ExpiringCache.js';
 import { accountExists, buildFeesPaidAccount } from './buildFeesPaidAccount.js';
 import { pickCheapestRentalQuote } from './pickCheapestRentalQuote.js';
 
@@ -108,12 +109,6 @@ export interface IFeesPaidServiceDependencies {
     startDeadline?: (ms: number, onExpired: () => void) => () => void;
 }
 
-/** One cached answer and when it stops being reused. */
-interface ICachedResult {
-    result: IFeesPaidResult;
-    expiresAt: number;
-}
-
 /** The burn read and the call limit it ran with, which decides whether the answer is a sample. */
 interface IBurnRead {
     read: FeesPaidChainRead<IFeesPaidChainBurn>;
@@ -142,8 +137,8 @@ export class FeesPaidService {
     /** The cached span and when it expires. Only a span that was read is kept. */
     private cachedWindow: { window: IFeesPaidWindow; expiresAt: number } | null = null;
 
-    /** Answers by wallet, in the order they were stored, so the first key is the oldest. */
-    private readonly results = new Map<string, ICachedResult>();
+    /** Answers by wallet, reused for five minutes. Only a finished answer is stored. */
+    private readonly results: ExpiringCache<IFeesPaidResult>;
 
     /** The clock every time comparison uses. */
     private readonly now: () => number;
@@ -157,6 +152,11 @@ export class FeesPaidService {
     constructor(private readonly deps: IFeesPaidServiceDependencies) {
         this.now = deps.now ?? Date.now;
         this.startDeadline = deps.startDeadline ?? startRealDeadline;
+        this.results = new ExpiringCache<IFeesPaidResult>({
+            ttlMs: FEES_PAID_RESULT_TTL_MS,
+            maxEntries: FEES_PAID_RESULT_CACHE_SIZE,
+            now: this.now
+        });
     }
 
     /**
@@ -196,12 +196,12 @@ export class FeesPaidService {
     async check(address: string, quotaKey: string): Promise<FeesPaidChainRead<IFeesPaidResult>> {
         let outcome: FeesPaidChainRead<IFeesPaidResult>;
         const cached = this.results.get(address);
-        if (cached && cached.expiresAt > this.now()) {
-            outcome = { status: 'ok', data: cached.result };
+        if (cached) {
+            outcome = { status: 'ok', data: cached };
         } else {
             outcome = await this.compute(address, quotaKey);
             if (outcome.status === 'ok') {
-                this.remember(address, outcome.data);
+                this.results.set(address, outcome.data);
             }
         }
         return outcome;
@@ -422,26 +422,5 @@ export class FeesPaidService {
             stopDeadline();
         }
         return value;
-    }
-
-    /**
-     * Store an answer and drop the oldest one when the cache is over its size.
-     *
-     * The wallet's entry is deleted before it is set, so a refreshed answer
-     * moves to the end of the map and is the last to be dropped. One answer is
-     * added per call, so dropping one keeps the cache at its size.
-     *
-     * @param address - The wallet the answer is for.
-     * @param result - The answer.
-     */
-    private remember(address: string, result: IFeesPaidResult): void {
-        this.results.delete(address);
-        this.results.set(address, { result, expiresAt: this.now() + FEES_PAID_RESULT_TTL_MS });
-        if (this.results.size > FEES_PAID_RESULT_CACHE_SIZE) {
-            const oldest = this.results.keys().next().value;
-            if (oldest !== undefined) {
-                this.results.delete(oldest);
-            }
-        }
     }
 }
