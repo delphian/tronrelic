@@ -9,22 +9,60 @@
  * would attach energy figures to the wrong transactions, which no downstream
  * check can detect because every value involved is a plausible number.
  *
+ * The quietest failure is a successful reply that is short. A TronGrid node
+ * asked for the receipts of a block it does not hold yet answers HTTP 200 with
+ * an empty list. Accepted as it is, that reply stores the block without its
+ * energy, fee, log, and internal transaction data and logs nothing. These cases
+ * pin the handling: a reply covering fewer transactions than the block holds
+ * is retried on its own budget of three, receipts that arrive within that
+ * budget are returned, the fullest reply is returned with a warning when
+ * every reply is still short afterwards or a later request fails, and
+ * transport retries do not use up that budget.
+ *
  * The HTTP layer is mocked so each case states exactly what TronGrid replied.
- * `retry` is stubbed to a single pass because what is under test is this
- * method's handling of the answer, not the shared backoff helper, and the real
- * helper's 750ms–3s delays would put the failure case past the test timeout.
+ * The real retry helper runs, because the two retry budgets are part of what
+ * is under test, but its waits are skipped so the cases do not sit through
+ * real backoff delays.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import * as BSON from 'bson';
 import type { Model } from 'mongoose';
+import type { IRetryOptions } from '../../../lib/retry.js';
+
+const { loggerMock } = vi.hoisted(() => ({
+    loggerMock: {
+        trace: vi.fn(),
+        debug: vi.fn(),
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+        fatal: vi.fn()
+    }
+}));
+
+vi.mock('../logger.js', () => ({ logger: loggerMock }));
 
 vi.mock('../../../lib/http-client.js', () => ({
     httpClient: { post: vi.fn(), get: vi.fn() }
 }));
 
-vi.mock('../../../lib/retry.js', () => ({
-    retry: <T>(operation: () => Promise<T>): Promise<T> => operation()
-}));
+vi.mock('../../../lib/retry.js', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../lib/retry.js')>();
+    return {
+        ...actual,
+        /**
+         * Run the real retry helper with its waits removed, so every retry
+         * path is exercised without real backoff delays.
+         *
+         * @param operation - The call being retried, passed through unchanged.
+         * @param options - The caller's retry options, kept as they are except
+         *                  for the wait.
+         * @returns Whatever the real helper returns.
+         */
+        retry: <T>(operation: () => Promise<T>, options: IRetryOptions = {}): Promise<T> =>
+            actual.retry(operation, { ...options, sleep: async () => undefined })
+    };
+});
 
 import { httpClient } from '../../../lib/http-client.js';
 import { TronGridClient } from '../tron-grid.client.js';
@@ -55,11 +93,23 @@ function receipt(id: string, energyFee: number) {
     };
 }
 
+/**
+ * Build the error `post()` throws for a refused connection, why: a transport
+ * failure carries no HTTP status, which is what makes the inner retry treat it
+ * as retryable.
+ *
+ * @returns An error shaped like the one the HTTP client raises.
+ */
+function connectionRefused(): Error {
+    return Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+}
+
 describe('TronGridClient.getTransactionInfoByBlockNum', () => {
     const post = httpClient.post as unknown as ReturnType<typeof vi.fn>;
     let client: TronGridClient;
 
     beforeEach(() => {
+        vi.clearAllMocks();
         post.mockReset();
         client = TronGridClient.getInstance();
     });
@@ -67,7 +117,7 @@ describe('TronGridClient.getTransactionInfoByBlockNum', () => {
     it('asks for the whole block once and returns every receipt in it', async () => {
         post.mockResolvedValue({ data: [receipt('tx-a', 288_900), receipt('tx-b', 0)] });
 
-        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER);
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
 
         // One request for the block, not one per transaction — that ratio is the
         // whole reason this endpoint is used instead of gettransactioninfobyid.
@@ -84,7 +134,7 @@ describe('TronGridClient.getTransactionInfoByBlockNum', () => {
     it('parses the reply with exact integers so an amount beyond 2^53 is not rounded', async () => {
         post.mockResolvedValue({ data: [] });
 
-        await client.getTransactionInfoByBlockNum(BLOCK_NUMBER);
+        await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 0);
 
         // The mock skips axios's own response step, so run the parser the
         // request handed axios against a body a plain JSON.parse would round.
@@ -99,7 +149,12 @@ describe('TronGridClient.getTransactionInfoByBlockNum', () => {
         // through would reach a caller that is about to map over it.
         post.mockResolvedValue({ data: {} });
 
-        await expect(client.getTransactionInfoByBlockNum(BLOCK_NUMBER)).resolves.toEqual([]);
+        await expect(client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 0)).resolves.toEqual([]);
+
+        // An empty block has nothing to wait for, so its empty answer is
+        // complete and must not be retried.
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(loggerMock.warn).not.toHaveBeenCalled();
     });
 
     it('returns an empty array rather than throwing when the request fails', async () => {
@@ -108,7 +163,142 @@ describe('TronGridClient.getTransactionInfoByBlockNum', () => {
         // round the backfill queue.
         post.mockRejectedValue(new Error('TronGrid API rate limit exceeded (HTTP 429)'));
 
-        await expect(client.getTransactionInfoByBlockNum(BLOCK_NUMBER)).resolves.toEqual([]);
+        await expect(client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2)).resolves.toEqual([]);
+        expect(loggerMock.error).toHaveBeenCalledWith(
+            expect.objectContaining({ blockNumber: BLOCK_NUMBER }),
+            'Failed to fetch block transaction receipts'
+        );
+    });
+
+    it('retries an empty answer for a block that has transactions and returns the receipts once TronGrid serves them', async () => {
+        // The reply a node sends for a block it does not hold yet. It is a
+        // successful response, so nothing but the transaction count shows that
+        // it is not the whole answer.
+        post
+            .mockResolvedValueOnce({ data: [] })
+            .mockResolvedValueOnce({ data: [receipt('tx-a', 288_900), receipt('tx-b', 0)] });
+
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
+
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(infos.map((info) => info.id)).toEqual(['tx-a', 'tx-b']);
+        expect(loggerMock.warn).toHaveBeenCalledTimes(1);
+        expect(loggerMock.warn).toHaveBeenCalledWith(
+            expect.objectContaining({ blockNumber: BLOCK_NUMBER, transactionCount: 2, receiptCount: 0, attempt: 1 }),
+            expect.stringContaining('retrying getTransactionInfoByBlockNum')
+        );
+    });
+
+    it('retries an answer that covers only some of the transactions', async () => {
+        post
+            .mockResolvedValueOnce({ data: [receipt('tx-a', 288_900)] })
+            .mockResolvedValueOnce({ data: [receipt('tx-a', 288_900), receipt('tx-b', 0)] });
+
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
+
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(infos).toHaveLength(2);
+    });
+
+    it('does not accept a repeated receipt as covering a second transaction', async () => {
+        // The caller joins receipts to transactions by id, so two entries for
+        // one transaction still leave the other without a receipt.
+        post
+            .mockResolvedValueOnce({ data: [receipt('tx-a', 288_900), receipt('tx-a', 288_900)] })
+            .mockResolvedValueOnce({ data: [receipt('tx-a', 288_900), receipt('tx-b', 0)] });
+
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
+
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(infos.map((info) => info.id)).toEqual(['tx-a', 'tx-b']);
+    });
+
+    it('returns what arrived and logs a warning when the answer is still short after three retries', async () => {
+        post.mockResolvedValue({ data: [receipt('tx-a', 288_900)] });
+
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
+
+        // The first attempt plus three retries. A larger count would mean the
+        // budget had grown, and every extra retry stalls the single fetch worker.
+        expect(post).toHaveBeenCalledTimes(4);
+        // The block is still committed, so the receipts that did arrive are
+        // kept, and the caller marks the block's receipts incomplete.
+        expect(infos.map((info) => info.id)).toEqual(['tx-a']);
+        // Three retry warnings and the final one. The final one is the only
+        // line an operator has for a block stored without all its receipts.
+        expect(loggerMock.warn).toHaveBeenCalledTimes(4);
+        expect(loggerMock.warn).toHaveBeenLastCalledWith(
+            { blockNumber: BLOCK_NUMBER, transactionCount: 2, receiptCount: 1, upstreamError: null },
+            expect.stringContaining('after every retry')
+        );
+        expect(loggerMock.error).not.toHaveBeenCalled();
+    });
+
+    it('keeps the fullest answer when a later retry comes back emptier', async () => {
+        // TronGrid spreads the retries over several nodes, so the attempt that
+        // served a receipt can be followed by one holding nothing. Returning the
+        // last answer would drop energy and bandwidth figures that nothing
+        // refetches for MongoDB or for the observers.
+        post
+            .mockResolvedValueOnce({ data: [receipt('tx-a', 288_900)] })
+            .mockResolvedValue({ data: [] });
+
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
+
+        expect(post).toHaveBeenCalledTimes(4);
+        expect(infos.map((info) => info.id)).toEqual(['tx-a']);
+        expect(loggerMock.warn).toHaveBeenLastCalledWith(
+            expect.objectContaining({ transactionCount: 2, receiptCount: 1 }),
+            expect.stringContaining('after every retry')
+        );
+    });
+
+    it('keeps the receipts an earlier attempt served when a later request fails outright', async () => {
+        // A transport failure is not a not-yet-served error, so it ends the
+        // attempts. The receipts already in hand must survive it.
+        post
+            .mockResolvedValueOnce({ data: [receipt('tx-a', 288_900)] })
+            .mockRejectedValue(connectionRefused());
+
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
+
+        expect(infos.map((info) => info.id)).toEqual(['tx-a']);
+        expect(loggerMock.error).toHaveBeenCalledWith(
+            expect.objectContaining({ blockNumber: BLOCK_NUMBER, receiptCount: 1 }),
+            'Failed to fetch block transaction receipts'
+        );
+    });
+
+    it('treats an error body sent with HTTP 200 as a short answer and logs its text', async () => {
+        // java-tron reports some failures in a 200 body. It is not a receipt
+        // list, and its text is what tells a failing node from one that is behind.
+        post.mockResolvedValue({ data: { Error: 'class java.lang.NullPointerException : null' } });
+
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
+
+        expect(post).toHaveBeenCalledTimes(4);
+        expect(infos).toEqual([]);
+        expect(loggerMock.warn).toHaveBeenLastCalledWith(
+            expect.objectContaining({ receiptCount: 0, upstreamError: 'class java.lang.NullPointerException : null' }),
+            expect.stringContaining('after every retry')
+        );
+    });
+
+    it('does not count a transport retry against the not-yet-served budget', async () => {
+        // A refused connection is retried by the inner transport loop. If it
+        // also used up one of the three not-yet-served retries, the receipts
+        // would be given up on before the fifth reply that finally carries them.
+        post
+            .mockRejectedValueOnce(connectionRefused())
+            .mockResolvedValueOnce({ data: [] })
+            .mockResolvedValueOnce({ data: [] })
+            .mockResolvedValueOnce({ data: [] })
+            .mockResolvedValueOnce({ data: [receipt('tx-a', 288_900), receipt('tx-b', 0)] });
+
+        const infos = await client.getTransactionInfoByBlockNum(BLOCK_NUMBER, 2);
+
+        expect(post).toHaveBeenCalledTimes(5);
+        expect(infos.map((info) => info.id)).toEqual(['tx-a', 'tx-b']);
     });
 });
 

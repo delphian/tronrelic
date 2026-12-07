@@ -31,7 +31,9 @@
  * certainty that it is complete, and a block that failed to write looks exactly
  * like a block with no activity in every other table. `tron._ingest_gap` is what
  * tells the two apart, so every path where the writer itself loses a block
- * writes to it.
+ * writes to it. A block that was written but arrived with a refetch reason,
+ * because its receipts came back short, gets a gap row too, since that row is
+ * what makes the repair job fetch the block again.
  *
  * One loss is outside the writer's reach, and a consumer reading the gap table
  * has to know about it. A block is handed over into an in-memory queue, so a
@@ -178,6 +180,36 @@ interface IDeferredGap {
 }
 
 /**
+ * What a gap insert failing every attempt means when the gap is for a block
+ * the writer could not write. Written into the `fatal` log line.
+ */
+const LOST_BLOCK_GAP_CONSEQUENCE =
+    'these blocks are missing from ClickHouse and from _ingest_gap, so nothing records that they are missing';
+
+/**
+ * What a gap insert failing every attempt means when the gap is for a block
+ * that was written but has to be fetched again. Written into the `fatal` log line.
+ */
+const REFETCH_GAP_CONSEQUENCE =
+    'these blocks are stored without their receipt rows and are missing from _ingest_gap, so the repair job will not fetch them again';
+
+/**
+ * Group blocks by the reason recorded for them, so each reason costs one insert.
+ *
+ * @param gaps - The blocks and the reason for each, in order.
+ * @returns The block numbers for each distinct reason, in the order given.
+ */
+function groupBlocksByReason(gaps: ReadonlyArray<{ blockNumber: number; reason: string }>): Map<string, number[]> {
+    const byReason = new Map<string, number[]>();
+    for (const gap of gaps) {
+        const blockNumbers = byReason.get(gap.reason) ?? [];
+        blockNumbers.push(gap.blockNumber);
+        byReason.set(gap.reason, blockNumbers);
+    }
+    return byReason;
+}
+
+/**
  * Describe a list of block numbers for a log line without writing all of them.
  *
  * A batch can hold 50 blocks, and a log entry listing every one of them is hard
@@ -240,6 +272,13 @@ export class ChainDataWriter implements IChainDataSink {
 
     /** Set once shutdown has begun, after which failed calls are not retried. */
     private shuttingDown = false;
+
+    /**
+     * The newest `_ingested_at` this writer has stamped on rows, as epoch
+     * milliseconds, or null before the first write. {@link gapTime} reads it so
+     * a gap is always stamped later than the rows written before it.
+     */
+    private lastStampedAtMs: number | null = null;
 
     /**
      * Blocks lost while the gap table did not exist yet, oldest first. They are
@@ -532,7 +571,8 @@ export class ChainDataWriter implements IChainDataSink {
      * already succeeded. `_ingest_state` is updated only after every table
      * succeeded, so it never claims a block that is incomplete. A failed batch
      * records a gap for each of its blocks, since nothing says which of them the
-     * failing insert would have held.
+     * failing insert would have held. A batch that was written records a gap
+     * only for the blocks carrying a refetch reason; see {@link recordRefetchGaps}.
      *
      * @param batch - The blocks to write, in order.
      */
@@ -586,8 +626,39 @@ export class ChainDataWriter implements IChainDataSink {
                     await this.recordGaps(blockNumbers, message);
                 } else {
                     await this.recordProgress(built, stamp);
+                    await this.recordRefetchGaps(built);
                 }
             }
+        }
+    }
+
+    /**
+     * Record a gap for each block in a written batch that has to be fetched again.
+     *
+     * A block whose receipts came back short is written like any other, so it
+     * is not missing and no insert failed for it. Without a gap row the repair
+     * job has no way to select it, and its `transaction_info`, `log`, and
+     * `internal_transaction` rows are never filled in. The gap is recorded
+     * after the block's rows, and {@link gapTime} stamps it later than they
+     * were, which is the order the repair job's query tests for.
+     *
+     * Runs only after every table in the batch was written. A failed batch
+     * already records a gap for each of its blocks. The block counts as written
+     * in `_ingest_state` either way, because its own rows are all stored. Never
+     * throws, because {@link recordGaps} does not.
+     *
+     * @param built - The blocks just written, in commit order.
+     */
+    private async recordRefetchGaps(built: IChainDataRows[]): Promise<void> {
+        const marked = built.flatMap(rows => (
+            rows.refetchReason === undefined ? [] : [{ blockNumber: rows.blockNumber, reason: rows.refetchReason }]
+        ));
+        for (const [reason, blockNumbers] of groupBlocksByReason(marked)) {
+            logger.warn(
+                { ...describeBlocks(blockNumbers), reason },
+                'Chain data blocks were stored without their receipts and are recorded as gaps, so the repair job fetches them again'
+            );
+            await this.recordGaps(blockNumbers, reason, REFETCH_GAP_CONSEQUENCE);
         }
     }
 
@@ -732,16 +803,26 @@ export class ChainDataWriter implements IChainDataSink {
     }
 
     /**
-     * Record blocks the writer could not write.
+     * Record blocks the writer could not write, or wrote but that have to be
+     * fetched again.
      *
      * Never throws: a failure here is retried, then logged at `fatal` and
      * dropped, because nothing further can be done about a block whose gap
      * cannot be recorded, and throwing would stop the write loop behind it.
      *
-     * @param blockNumbers - The blocks missing from the tables.
+     * @param blockNumbers - The blocks the gap rows are for.
      * @param reason - Why, in words an operator can act on.
+     * @param consequence - What it means when the gap insert itself fails every
+     *                      attempt, for the `fatal` log line. Defaults to the
+     *                      wording for a block missing from the tables, which
+     *                      is wrong for a block that was written, so that
+     *                      caller passes its own.
      */
-    private async recordGaps(blockNumbers: number[], reason: string): Promise<void> {
+    private async recordGaps(
+        blockNumbers: number[],
+        reason: string,
+        consequence: string = LOST_BLOCK_GAP_CONSEQUENCE
+    ): Promise<void> {
         if (!this.schemaReady) {
             logger.warn({ ...describeBlocks(blockNumbers), reason }, 'Chain data blocks lost before the gap table existed; recording them once it does');
             for (const blockNumber of blockNumbers) {
@@ -752,9 +833,9 @@ export class ChainDataWriter implements IChainDataSink {
                 }
             }
         } else {
-            const recordedAt = formatClickHouseDateTime64Utc(this.now());
+            const recordedAt = formatClickHouseDateTime64Utc(this.gapTime());
             await this.withRetry(
-                'these blocks are missing from ClickHouse and from _ingest_gap, so nothing records that they are missing',
+                consequence,
                 // Summarized rather than listed: a flush of gaps held while the
                 // tables were missing can name tens of thousands of blocks, and
                 // this context is repeated on every retry warning and the fatal.
@@ -779,13 +860,7 @@ export class ChainDataWriter implements IChainDataSink {
      */
     private async flushDeferredGaps(): Promise<void> {
         const deferred = this.deferredGaps.splice(0);
-        const byReason = new Map<string, number[]>();
-        for (const gap of deferred) {
-            const blockNumbers = byReason.get(gap.reason) ?? [];
-            blockNumbers.push(gap.blockNumber);
-            byReason.set(gap.reason, blockNumbers);
-        }
-        for (const [reason, blockNumbers] of byReason) {
+        for (const [reason, blockNumbers] of groupBlocksByReason(deferred)) {
             await this.recordGaps(blockNumbers, reason);
         }
         if (this.droppedDeferredGaps > 0) {
@@ -800,12 +875,36 @@ export class ChainDataWriter implements IChainDataSink {
     /**
      * The columns the ingest adds to every row.
      *
+     * Also remembers the time it stamped, so a gap recorded afterwards can be
+     * stamped later than these rows; see {@link gapTime}.
+     *
      * @returns `_provider` and `_ingested_at` for the current write.
      */
     private bookkeeping(): { _provider: string; _ingested_at: string } {
+        const stampedAt = this.now();
+        this.lastStampedAtMs = Math.max(this.lastStampedAtMs ?? 0, stampedAt.getTime());
         return {
             _provider: this.options.provider,
-            _ingested_at: formatClickHouseDateTime64Utc(this.now())
+            _ingested_at: formatClickHouseDateTime64Utc(stampedAt)
         };
+    }
+
+    /**
+     * The time to stamp on a gap recorded now.
+     *
+     * The repair job selects a stored block only when a gap was recorded after
+     * the block's row was last written, and it compares the two times to the
+     * millisecond. A gap recorded in the same millisecond as the write before
+     * it would compare as equal, and the block would never be selected. So a
+     * gap is stamped at least one millisecond after the newest row stamp, which
+     * holds whatever the clock reads.
+     *
+     * @returns The current time, or one millisecond after the newest row stamp
+     *          when the clock has not moved past it.
+     */
+    private gapTime(): Date {
+        const nowMs = this.now().getTime();
+        const earliestMs = this.lastStampedAtMs === null ? nowMs : this.lastStampedAtMs + 1;
+        return new Date(Math.max(nowMs, earliestMs));
     }
 }

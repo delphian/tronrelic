@@ -6,12 +6,15 @@
  * all, repairs wait while sync is behind, a run stops at its limit and after
  * repeated TronGrid failures, and a block that keeps failing is given up on.
  * They also pin what an operator reads: the counts and status on the snapshot,
- * and the run streak the health banner reports on.
+ * and the run streak the health banner reports on. And they pin that a stored
+ * block waiting for its receipts is left untouched while receipts cannot be
+ * fetched, because refetching it then would clear its gap without repairing it.
  */
 import { describe, it, expect, vi, type Mock } from 'vitest';
 import type { IClickHouseService } from '@/types';
 import { ChainDataReconciler, type IChainDataBlockSource, type IChainDataRepairSink } from '../chain-data/ChainDataReconciler.js';
 import type { IChainDataRows } from '../chain-data/buildChainDataRows.js';
+import { RECEIPT_GAP_REASON_PREFIX } from '../chain-data/buildReceiptGapReason.js';
 
 /** A fixed clock, so every stamped time is predictable. */
 const NOW = new Date(Date.UTC(2026, 9, 25, 23, 41, 0, 0));
@@ -25,8 +28,10 @@ interface IFakeChainData {
     newest?: number;
     /** Holes between stored blocks, as `[start, end, recent]`. */
     holes?: Array<[number, number, boolean]>;
-    /** Blocks stored only in part. */
+    /** Blocks stored only in part because a write failed. */
     partial?: number[];
+    /** Stored blocks whose newest gap says they are waiting for receipts. */
+    awaitingReceipts?: number[];
     /** An error every query throws, to stand in for an unreachable ClickHouse. */
     failWith?: Error;
     /** Blocks the writer never stored, so the confirmation query leaves them out. */
@@ -57,7 +62,10 @@ function buildClickHouse(data: IFakeChainData): { clickhouse: IClickHouseService
         } else if (sql.includes('lagInFrame')) {
             rows = (data.holes ?? []).map(([start, end, recent]) => ({ gap_start: String(start), gap_end: String(end), recent: recent ? 1 : 0 }));
         } else if (sql.includes('_ingest_gap')) {
-            rows = (data.partial ?? []).map(blockNumber => ({ block_number: String(blockNumber) }));
+            rows = [
+                ...(data.partial ?? []).map(blockNumber => ({ block_number: String(blockNumber), awaiting_receipts: 0 })),
+                ...(data.awaitingReceipts ?? []).map(blockNumber => ({ block_number: String(blockNumber), awaiting_receipts: 1 }))
+            ];
         }
         return rows;
     });
@@ -69,16 +77,22 @@ function buildClickHouse(data: IFakeChainData): { clickhouse: IClickHouseService
  * the blocks listed.
  *
  * @param failing - Blocks whose refetch rejects, as TronGrid failing would.
- * @returns The source, with a spy on `fetchChainDataRows`.
+ * @param receipts - Answers whether receipt fetching is switched on. A function,
+ *                   so a test can turn the switch on or off between runs.
+ * @returns The source, with spies on both of its methods.
  */
-function buildSource(failing: number[] = []): IChainDataBlockSource & { fetchChainDataRows: ReturnType<typeof vi.fn> } {
+function buildSource(
+    failing: number[] = [],
+    receipts: () => boolean = () => true
+): IChainDataBlockSource & { fetchChainDataRows: ReturnType<typeof vi.fn>; areReceiptsEnabled: ReturnType<typeof vi.fn> } {
     return {
-        fetchChainDataRows: vi.fn(async (blockNumber: number): Promise<IChainDataRows> => {
+        fetchChainDataRows: vi.fn(async (blockNumber: number, _receiptsRequired: boolean): Promise<IChainDataRows> => {
             if (failing.includes(blockNumber)) {
                 throw new Error(`TronGrid refused block ${blockNumber}`);
             }
             return { blockNumber, blockTimestamp: '2026-10-25 18:36:51.000', tables: {} };
-        })
+        }),
+        areReceiptsEnabled: vi.fn(async (): Promise<boolean> => receipts())
     };
 }
 
@@ -124,7 +138,12 @@ describe('ChainDataReconciler', () => {
         await reconciler.run();
 
         expect(query).toHaveBeenCalledWith(expect.stringContaining('lagInFrame'), { windowDays: 7, ceiling: NEWEST - 50 });
-        expect(query).toHaveBeenCalledWith(expect.stringContaining('_ingest_gap'), { windowDays: 7, ceiling: NEWEST - 50 });
+        // The partial-block query also gets the start of a receipt gap's reason,
+        // which is how it tells a block waiting for receipts from a failed write.
+        expect(query).toHaveBeenCalledWith(
+            expect.stringContaining('startsWith(reason, {receiptGapPrefix:String})'),
+            { windowDays: 7, ceiling: NEWEST - 50, receiptGapPrefix: RECEIPT_GAP_REASON_PREFIX }
+        );
     });
 
     it('never names an aggregate after the column it reads', async () => {
@@ -257,7 +276,8 @@ describe('ChainDataReconciler', () => {
     it('counts a block whose rows could not be built as a failure, not a repair', async () => {
         const { clickhouse } = buildClickHouse({ holes: [[500, 500, true]] });
         const source: IChainDataBlockSource = {
-            fetchChainDataRows: async blockNumber => ({ blockNumber, blockTimestamp: '', tables: {}, failure: 'mapping bug' })
+            fetchChainDataRows: async blockNumber => ({ blockNumber, blockTimestamp: '', tables: {}, failure: 'mapping bug' }),
+            areReceiptsEnabled: async () => true
         };
         const sink = buildSink();
         const reconciler = new ChainDataReconciler(clickhouse, source, sink, { isSyncCaughtUp: () => true });
@@ -289,6 +309,84 @@ describe('ChainDataReconciler', () => {
 
         holes.length = 0;
         expect((await reconciler.run()).consecutiveRunsWithGaps).toBe(0);
+    });
+
+    it('refetches a block waiting for receipts and tells the source the receipts are required', async () => {
+        const { clickhouse } = buildClickHouse({ holes: [[500, 500, true]], partial: [700], awaitingReceipts: [800] });
+        const source = buildSource();
+        const reconciler = new ChainDataReconciler(clickhouse, source, buildSink(), { isSyncCaughtUp: () => true });
+
+        const snapshot = await reconciler.run();
+
+        // Only the block waiting for receipts is marked. A hole or a failed
+        // write is repaired however the switch is set, so it is not.
+        expect(source.fetchChainDataRows.mock.calls).toEqual([[800, true], [700, false], [500, false]]);
+        expect(snapshot).toMatchObject({ status: 'repaired', missingBlocks: 1, partialBlocks: 2, newestMissing: 800, repaired: 3, remaining: 0 });
+        expect(snapshot.message).toBeNull();
+    });
+
+    /**
+     * Guards against the repair job clearing a receipt gap without repairing
+     * it. With the switch off, a refetch returns rows without receipts, the
+     * newer block row makes the gap look repaired, and the block is never
+     * fetched again, even after the switch is turned back on.
+     */
+    it('leaves a block waiting for receipts untouched while receipt fetching is off, and repairs the rest', async () => {
+        const { clickhouse } = buildClickHouse({ holes: [[500, 500, true]], partial: [700], awaitingReceipts: [800, 801] });
+        const source = buildSource([], () => false);
+        const sink = buildSink();
+        const reconciler = new ChainDataReconciler(clickhouse, source, sink, { isSyncCaughtUp: () => true });
+
+        const snapshot = await reconciler.run();
+
+        expect(source.fetchChainDataRows.mock.calls.map(call => call[0])).toEqual([700, 500]);
+        expect(sink.submit).toHaveBeenCalledTimes(2);
+        // The waiting blocks are left out of the counts, because this run
+        // cannot repair them, and named in the message so they stay visible.
+        expect(snapshot).toMatchObject({ status: 'repaired', missingBlocks: 1, partialBlocks: 1, newestMissing: 700, repaired: 2, remaining: 0 });
+        expect(snapshot.message).toContain('2 stored blocks are waiting for receipts');
+    });
+
+    it('reports a clean run with a note when only blocks waiting for receipts remain and the switch is off', async () => {
+        const { clickhouse } = buildClickHouse({ awaitingReceipts: [800] });
+        const source = buildSource([], () => false);
+        const reconciler = new ChainDataReconciler(clickhouse, source, buildSink(), { isSyncCaughtUp: () => true });
+
+        await reconciler.run();
+        const snapshot = await reconciler.run();
+
+        expect(source.fetchChainDataRows).not.toHaveBeenCalled();
+        // Not a gap the job is failing to close, so the streak that raises an
+        // error log after two runs stays at zero.
+        expect(snapshot).toMatchObject({ status: 'clean', partialBlocks: 0, remaining: 0, consecutiveRunsWithGaps: 0 });
+        expect(snapshot.message).toContain('1 stored block is waiting for receipts');
+    });
+
+    it('refetches the waiting blocks once receipt fetching is switched on, with none of their attempts used', async () => {
+        const { clickhouse } = buildClickHouse({ awaitingReceipts: [800] });
+        let receiptsOn = false;
+        const source = buildSource([], () => receiptsOn);
+        const reconciler = new ChainDataReconciler(clickhouse, source, buildSink(), { isSyncCaughtUp: () => true, maxAttemptsPerBlock: 1 });
+
+        // More runs with the switch off than the block has attempts.
+        await reconciler.run();
+        await reconciler.run();
+        receiptsOn = true;
+        const snapshot = await reconciler.run();
+
+        expect(source.fetchChainDataRows.mock.calls).toEqual([[800, true]]);
+        expect(snapshot).toMatchObject({ status: 'repaired', partialBlocks: 1, repaired: 1, remaining: 0 });
+    });
+
+    it('does not ask whether receipts are on when no block is waiting for them', async () => {
+        const { clickhouse } = buildClickHouse({ holes: [[500, 500, true]], partial: [700] });
+        const source = buildSource();
+        const reconciler = new ChainDataReconciler(clickhouse, source, buildSink(), { isSyncCaughtUp: () => true });
+
+        await reconciler.run();
+
+        // The answer is a database read, and most runs have nothing waiting.
+        expect(source.areReceiptsEnabled).not.toHaveBeenCalled();
     });
 
     it('records a failed check on the snapshot and rejects so the scheduler sees it', async () => {

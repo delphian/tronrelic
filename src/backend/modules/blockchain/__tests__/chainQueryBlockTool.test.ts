@@ -4,9 +4,11 @@
  * They pin what the tool promises the model: a stored block comes back with
  * its header, totals, and a page of transactions; receipt figures are null
  * rather than zero when the block has no receipts; a height with no stored
- * block says whether it is too old, too new, or a hole; every per-transaction
- * read is bounded to the one block without `FINAL`; and a bad argument or a
- * cursor from another block is refused before any query runs.
+ * block says whether it is too old, too new, or a hole; an ingest gap record
+ * makes the block's figures lower bounds only while it is newer than the
+ * block's last write; every per-transaction read is bounded to the one block
+ * without `FINAL`; and a bad argument or a cursor from another block is
+ * refused before any query runs.
  */
 import { describe, it, expect } from 'vitest';
 import { toHexAddress } from '../../../lib/tron-address.js';
@@ -19,16 +21,23 @@ const BLOCK = 29000;
 /** The stored time of {@link BLOCK}, inside the fake toolkit's retention. */
 const BLOCK_TIME = '2026-09-24 11:00:00.000';
 
+/** When the test block's newest row was written, a minute after the block's own time. */
+const BLOCK_WRITTEN_AT = '2026-09-24 11:01:00.000';
+
 /** The fake toolkit's coverage answer covers blocks 1000 to 29799, so this height is inside it. */
 const HOLE = 20000;
 
 /**
  * The answers a stored block's reads get, keyed by which read each query is.
  *
- * @param options - Whether the block has receipts, and which stored transactions the page read returns.
+ * @param options - Whether the block has receipts, which stored transactions the page read returns, and any ingest gap records for the height, newest first.
  * @returns A query handler for {@link buildToolkit}.
  */
-function storedBlock(options: { receiptsFetched: boolean; pageRows?: Array<Record<string, unknown>> }): QueryHandler {
+function storedBlock(options: {
+    receiptsFetched: boolean;
+    pageRows?: Array<Record<string, unknown>>;
+    gaps?: Array<{ reason: string; recorded_at: string }>;
+}): QueryHandler {
     return (sql) => {
         let rows: unknown[] = [];
         if (sql.includes('tron.block FINAL') && sql.includes('block_id')) {
@@ -41,8 +50,11 @@ function storedBlock(options: { receiptsFetched: boolean; pageRows?: Array<Recor
                 witness_id: '7',
                 version: '32',
                 transaction_count: '2',
-                receipts_fetched: options.receiptsFetched ? 1 : 0
+                receipts_fetched: options.receiptsFetched ? 1 : 0,
+                ingested_at: BLOCK_WRITTEN_AT
             }];
+        } else if (sql.includes('_ingest_gap')) {
+            rows = options.gaps ?? [];
         } else if (sql.includes('GROUP BY contract_type')) {
             rows = [
                 { contract_type: 'TriggerSmartContract', contract_ret: 'SUCCESS', total: '1' },
@@ -199,8 +211,63 @@ describe('blockchain-get-block', () => {
             success: true,
             found: false,
             storedRange: { firstBlock: 1000, lastBlock: 29799, position: 'hole' },
-            ingestGaps: [{ reason: 'ClickHouse insert failed after 3 attempts', recordedAt: '2026-09-24T10:00:00.000Z' }]
+            // No block is stored, so nothing has replaced what the record reports.
+            ingestGaps: [{ reason: 'ClickHouse insert failed after 3 attempts', recordedAt: '2026-09-24T10:00:00.000Z', blockWrittenSince: false }]
         }));
+    });
+
+    it('calls a stored block\'s figures lower bounds while a gap record is newer than its last write', async () => {
+        // The state between sync storing a block without its receipts and the
+        // repair job fetching it again. The record is the only sign the block
+        // is short, so the model has to be told not to trust its zeros.
+        const reason = 'receipts missing: TronGrid returned 0 of 2, so the block was stored without them';
+        const { toolkit, reads } = buildToolkit(storedBlock({
+            receiptsFetched: false,
+            gaps: [{ reason, recorded_at: '2026-09-24 11:01:00.001' }]
+        }));
+
+        const result = await buildGetBlockTool(toolkit).handler({ blockNumber: BLOCK }, undefined, CONTEXT) as Record<string, unknown>;
+
+        expect(result.ingestGaps).toEqual([{ reason, recordedAt: '2026-09-24T11:01:00.001Z', blockWrittenSince: false }]);
+        const notes = result.notes as string[];
+        expect(notes.some(note => note.includes('the block may be short') && note.includes('lower bounds'))).toBe(true);
+        expect(notes.some(note => note.includes('They are history'))).toBe(false);
+        // The comparison needs the time the block's newest row was written.
+        expect(reads.find(entry => entry.sql.includes('tron.block FINAL'))?.sql).toContain('_ingested_at AS ingested_at');
+    });
+
+    it('reports a gap record older than the block\'s last write as history, not as missing rows', async () => {
+        // A gap record is kept for 90 days, long after the repair job has
+        // fetched the block again. Calling a repaired block's figures lower
+        // bounds would discount a complete block.
+        const { toolkit } = buildToolkit(storedBlock({
+            receiptsFetched: true,
+            gaps: [{ reason: 'insert into tron.transaction failed', recorded_at: '2026-09-24 11:00:30.000' }]
+        }));
+
+        const result = await buildGetBlockTool(toolkit).handler({ blockNumber: BLOCK }, undefined, CONTEXT) as Record<string, unknown>;
+
+        expect(result.ingestGaps).toEqual([{
+            reason: 'insert into tron.transaction failed',
+            recordedAt: '2026-09-24T11:00:30.000Z',
+            blockWrittenSince: true
+        }]);
+        const notes = result.notes as string[];
+        expect(notes.some(note => note.includes('They are history'))).toBe(true);
+        expect(notes.some(note => note.includes('the block may be short'))).toBe(false);
+    });
+
+    it('treats a gap record written in the same millisecond as the block\'s last write as not replaced', async () => {
+        // The two times cannot be ordered, so the cautious reading is that the
+        // record still describes the block.
+        const { toolkit } = buildToolkit(storedBlock({
+            receiptsFetched: true,
+            gaps: [{ reason: 'insert into tron.log failed', recorded_at: BLOCK_WRITTEN_AT }]
+        }));
+
+        const result = await buildGetBlockTool(toolkit).handler({ blockNumber: BLOCK }, undefined, CONTEXT) as Record<string, unknown>;
+
+        expect((result.ingestGaps as Array<Record<string, unknown>>)[0].blockWrittenSince).toBe(false);
     });
 
     it('tells a height older than retention from one not written yet', async () => {

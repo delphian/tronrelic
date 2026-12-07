@@ -50,6 +50,23 @@ export interface IChainDataRows {
      * leaving a hole nobody can tell from a quiet block.
      */
     failure?: string;
+    /**
+     * Why the block has to be fetched again although its rows were built, when
+     * it does.
+     *
+     * Set when receipts were switched on and TronGrid returned fewer of them
+     * than the block has transactions. The rows are still written, because the
+     * block and its transactions are correct as they stand. The writer then
+     * records this reason in `tron._ingest_gap`, which is what makes the repair
+     * job refetch the block. Without it the block is neither missing nor
+     * recorded as short, so nothing ever fills in its receipt rows.
+     *
+     * Build the text with `buildReceiptGapReason`. The repair job recognises
+     * a block waiting for receipts by how the reason starts, and a reason
+     * without that start is treated as a failed write, which the job repairs
+     * even while receipts are switched off.
+     */
+    refetchReason?: string;
 }
 
 /** What the mapper needs to describe one block. */

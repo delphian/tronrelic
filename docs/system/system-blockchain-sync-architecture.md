@@ -256,7 +256,7 @@ That is true of `/wallet/gettransactioninfobyid`, which answers for one transact
 
 The switch is `fetchBlockReceipts` in the `provider:trongrid` config blob, edited from the **Block receipts** control on the TronGrid card at `/system/system?tab=config`. `processBlock` reads it per block, so a change takes effect on the next block with no restart. If the config store cannot be reached the answer is `false`, which is the behaviour every deployment had before the switch existed.
 
-Nothing is backfilled. Blocks indexed while the switch was off keep their zeros, and only blocks synced after it is turned on carry real figures. A receipt list shorter than the block's transaction count is logged as a warning and the missing transactions simply go unenriched, because a partial upstream answer is not a reason to fail an otherwise complete block.
+Nothing is backfilled. Blocks indexed while the switch was off keep their zeros, and only blocks synced after it is turned on carry real figures. A receipt list shorter than the block's transaction count is first retried, because it is what a TronGrid node sends, as a successful reply, for a block it does not hold yet: the client asks again up to three times at roughly 1, 2, and 4 seconds. A list still short after that is logged as a warning and the block is committed with `receiptsFetched: false`, because a partial upstream answer is not a reason to fail an otherwise complete block. Its MongoDB documents keep that state. Its ClickHouse copy is fetched again by the chain data repair job, which [system-chain-data-clickhouse.md](./system-chain-data-clickhouse.md#repair) describes along with the gap record that selects the block.
 
 ### Consumers Must Check `receiptsFetched`
 

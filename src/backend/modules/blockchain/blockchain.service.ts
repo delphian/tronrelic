@@ -31,6 +31,7 @@ import { PipelineTelemetry, resolveReceiptOutcome } from './pipeline-telemetry.j
 import { ChainDataWriter } from './chain-data/ChainDataWriter.js';
 import { TokenMetadataRefresher } from './chain-data/TokenMetadataRefresher.js';
 import { buildChainDataRows, type IChainDataRows } from './chain-data/buildChainDataRows.js';
+import { buildReceiptGapReason } from './chain-data/buildReceiptGapReason.js';
 import { ChainDataReconciler } from './chain-data/ChainDataReconciler.js';
 import { normalizeBlockTimestamp } from './normalizeBlockTimestamp.js';
 import { WebSocketService } from '../../services/websocket.service.js';
@@ -2351,7 +2352,8 @@ export class BlockchainService implements IBlockchainService {
             // shape of the documents it writes. Off by default, so a deployment
             // that never touches the switch behaves exactly as it always has.
             stageStart = Date.now();
-            const { enabled: receiptsEnabled, receipts, complete: receiptsFetched } = await this.loadBlockReceipts(blockNumber, transactions.length);
+            const receiptLoad = await this.loadBlockReceipts(blockNumber, transactions.length);
+            const { enabled: receiptsEnabled, receipts, complete: receiptsFetched } = receiptLoad;
             timings.fetchReceipts = Date.now() - stageStart;
 
             const buildContext: TransactionBuildContext = {
@@ -2417,11 +2419,13 @@ export class BlockchainService implements IBlockchainService {
             // Stage 6b: The block's rows for the ClickHouse chain data, built from
             // the untouched TronGrid block and receipts rather than from the
             // enriched transactions, because the chain data is java-tron's shape
-            // and must not depend on what sync chose to keep.
+            // and must not depend on what sync chose to keep. Receipts that
+            // came back short travel with the rows as a refetch reason, so the
+            // writer records a gap and the repair job fills them in later.
             let chainData: IChainDataRows | undefined;
             if (this.chainData) {
                 stageStart = Date.now();
-                chainData = this.buildChainData(blockNumber, block, [...receipts.values()], blockTime, receiptsFetched);
+                chainData = this.buildChainData(blockNumber, block, blockTime, receiptLoad);
                 timings.buildChainData = Date.now() - stageStart;
             }
             timings.prepare = Date.now() - startTotal;
@@ -2738,7 +2742,7 @@ export class BlockchainService implements IBlockchainService {
     }
 
     /**
-     * Ask the providers module whether sync should fetch per-block receipts.
+     * Ask the providers module whether per-block receipts are fetched.
      *
      * The flag lives in the `provider:trongrid` config blob so an operator can
      * turn receipt enrichment on and off from `/system/system?tab=config` without
@@ -2746,6 +2750,10 @@ export class BlockchainService implements IBlockchainService {
      * operator flips should take effect on the next block, and one key-value read
      * against Mongo is negligible beside the TronGrid HTTP call this same block
      * already makes.
+     *
+     * Public because the chain data repair job asks too, through
+     * `IChainDataBlockSource`: a stored block that only needs its receipts
+     * must wait while they cannot be fetched.
      *
      * Resolution is lazy and failure-tolerant on purpose. `BlockchainService` is
      * constructed during bootstrap before `ProvidersModule.init()` has wired the
@@ -2756,7 +2764,7 @@ export class BlockchainService implements IBlockchainService {
      * @returns True only when an operator has explicitly enabled receipt
      *          fetching. Any failure to resolve the setting answers false.
      */
-    private async shouldFetchBlockReceipts(): Promise<boolean> {
+    public async areReceiptsEnabled(): Promise<boolean> {
         let enabled = false;
 
         try {
@@ -2794,7 +2802,7 @@ export class BlockchainService implements IBlockchainService {
      *          and whether every transaction got one.
      */
     private async loadBlockReceipts(blockNumber: number, transactionCount: number): Promise<IBlockReceiptLoad> {
-        const enabled = await this.shouldFetchBlockReceipts();
+        const enabled = await this.areReceiptsEnabled();
         const receipts = enabled
             ? await this.fetchBlockReceipts(blockNumber, transactionCount)
             : new Map<string, TronGridTransactionInfo>();
@@ -2819,17 +2827,24 @@ export class BlockchainService implements IBlockchainService {
      * block sync shares.
      *
      * @param blockNumber - The block to fetch.
+     * @param receiptsRequired - True when the repair job refetches a stored
+     *                           block because it has no receipts. The rows are
+     *                           then returned only with every receipt, even
+     *                           when the switch has been turned off since the
+     *                           job chose the block.
      * @returns The block's rows, or a failure marker when they could not be
      *          built, which the writer records as a gap.
      * @throws When TronGrid does not return the block, its header has no usable
-     *         timestamp, or receipts are switched on and came back short, so the
-     *         caller can count the block as not repaired. A short receipt answer
-     *         must fail the repair rather than write the block without its
-     *         receipt rows, because that rewrite would stamp a newer
-     *         `_ingested_at` than the gap recorded for it and the repair job
-     *         would stop selecting the block.
+     *         timestamp, or the receipts are incomplete while the switch is on
+     *         or the caller requires them, so the caller can count the block
+     *         as not repaired. Incomplete receipts must fail the repair rather
+     *         than write the block without its receipt rows. A block rewritten
+     *         that way is still not repaired, and its newer block row would
+     *         make the repair job stop selecting it. Only a thrown error
+     *         counts against the job's limits on a block TronGrid keeps
+     *         answering short.
      */
-    public async fetchChainDataRows(blockNumber: number): Promise<IChainDataRows> {
+    public async fetchChainDataRows(blockNumber: number, receiptsRequired: boolean): Promise<IChainDataRows> {
         const block = await this.tronClient.getBlockByNumber(blockNumber);
         const rawTimestamp = block?.block_header?.raw_data?.timestamp;
         if (rawTimestamp === undefined || rawTimestamp === null) {
@@ -2842,20 +2857,27 @@ export class BlockchainService implements IBlockchainService {
         }
 
         const transactions = block.transactions ?? [];
-        const { enabled, receipts, complete } = await this.loadBlockReceipts(blockNumber, transactions.length);
-        if (enabled && !complete) {
-            // The receipt call answers `[]` instead of throwing when it fails, so
-            // a short answer looks like a successful one here. Writing the block
-            // anyway would store it without its `transaction_info`, `log`, and
-            // `internal_transaction` rows and stamp an `_ingested_at` newer than
-            // the gap waiting for it, which makes the partial-block query stop
-            // selecting it, so the missing rows would never be repaired. Failing
-            // the refetch leaves the hole or the gap as it was for the next run.
+        const receiptLoad = await this.loadBlockReceipts(blockNumber, transactions.length);
+        if (!receiptLoad.complete && (receiptLoad.enabled || receiptsRequired)) {
+            // The receipt call returns a short answer instead of throwing, so a
+            // failed fetch looks like a successful one here. The repair fails
+            // on it rather than writing the block without its
+            // `transaction_info`, `log`, and `internal_transaction` rows. A
+            // block rewritten that way is still not repaired, and the thrown
+            // error is what counts the attempt against the repair job's
+            // per-block and consecutive-failure limits. The hole or the gap
+            // stays as it was for the next run. The same holds when the
+            // switch reads off for a block that is waiting for its receipts:
+            // the job checks the switch before choosing blocks, so this is a
+            // switch turned off, or a setting that could not be read, part
+            // of the way through a run.
             throw new Error(
-                `Receipts for block ${blockNumber} came back incomplete (${receipts.size} of ${transactions.length}); the repair is left pending`
+                receiptLoad.enabled
+                    ? `Receipts for block ${blockNumber} came back incomplete (${receiptLoad.receipts.size} of ${transactions.length}); the repair is left pending`
+                    : `Block ${blockNumber} is waiting for its receipts and receipt fetching is switched off; the repair is left pending`
             );
         }
-        return this.buildChainData(blockNumber, block, [...receipts.values()], blockTime, complete);
+        return this.buildChainData(blockNumber, block, blockTime, receiptLoad);
     }
 
     /**
@@ -2873,21 +2895,33 @@ export class BlockchainService implements IBlockchainService {
      *                      committed even when the response's own header is
      *                      missing or wrong.
      * @param block - The block exactly as TronGrid returned it.
-     * @param receipts - The block's receipts; empty when none were fetched.
      * @param blockTime - The block's normalized time.
-     * @param receiptsFetched - Whether every transaction got a receipt.
-     * @returns The rows, or a failure marker naming why they could not be built.
+     * @param receiptLoad - What fetching the block's receipts came to: the
+     *                      receipts, whether they are complete, and whether
+     *                      the switch was on. Passed whole because the three
+     *                      together decide both the rows and whether the block
+     *                      needs fetching again.
+     * @returns The rows, carrying a refetch reason when receipts were switched
+     *          on and came back short, or a failure marker naming why the rows
+     *          could not be built.
      */
     private buildChainData(
         blockNumber: number,
         block: TronGridBlock,
-        receipts: TronGridTransactionInfo[],
         blockTime: Date,
-        receiptsFetched: boolean
+        receiptLoad: IBlockReceiptLoad
     ): IChainDataRows {
         let rows: IChainDataRows;
         try {
-            rows = buildChainDataRows({ blockNumber, block, receipts, blockTime, receiptsFetched });
+            const built = buildChainDataRows({
+                blockNumber,
+                block,
+                receipts: [...receiptLoad.receipts.values()],
+                blockTime,
+                receiptsFetched: receiptLoad.complete
+            });
+            const refetchReason = this.resolveRefetchReason(receiptLoad, block.transactions?.length ?? 0);
+            rows = refetchReason === undefined ? built : { ...built, refetchReason };
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             logger.error({ error, blockNumber }, 'Failed to build chain data rows for a block');
@@ -2902,6 +2936,38 @@ export class BlockchainService implements IBlockchainService {
     }
 
     /**
+     * Decide whether a block's chain data has to be fetched again, and say why.
+     *
+     * A block whose receipts came back short while the switch was on is still
+     * committed, because receipts are enrichment. Its ClickHouse copy then has
+     * no receipt rows, and nothing would ever fetch them: the block is not
+     * missing, and the writer recorded no failure for it. The reason returned
+     * here is what the writer stores in `tron._ingest_gap`, which is the record
+     * the repair job selects blocks by. It is built with
+     * `buildReceiptGapReason`, because the job tells a block waiting for
+     * receipts from a failed write by how the reason starts, and leaves the
+     * first kind alone while the switch is off.
+     *
+     * A block stored while the switch was off gets no reason. Nothing is
+     * backfilled when receipts are turned on, and a reason here would hand
+     * every such block to the repair job.
+     *
+     * @param receiptLoad - What fetching the block's receipts came to.
+     * @param transactionCount - How many receipts a complete answer holds, so
+     *                           the reason states how far short this one fell.
+     * @returns The reason to record, or undefined when the block needs no refetch.
+     */
+    private resolveRefetchReason(receiptLoad: IBlockReceiptLoad, transactionCount: number): string | undefined {
+        let reason: string | undefined;
+        if (receiptLoad.enabled && !receiptLoad.complete) {
+            reason = buildReceiptGapReason(
+                `TronGrid returned ${receiptLoad.receipts.size} of ${transactionCount}, so the block was stored without them`
+            );
+        }
+        return reason;
+    }
+
+    /**
      * Fetch the block's transaction receipts and index them by transaction id.
      *
      * Receipts are the only source of the energy, bandwidth, and internal
@@ -2911,12 +2977,19 @@ export class BlockchainService implements IBlockchainService {
      * node ever omitted an entry a positional join would silently attach every
      * later receipt to the wrong transaction.
      *
+     * The transaction count goes to the client with the request, because it is
+     * what lets the client tell a complete answer from the empty one a node
+     * sends for a block it does not hold yet, and retry that instead of
+     * accepting it. The client also logs an answer that is still short after
+     * its retries, so nothing is logged again here.
+     *
      * @param blockNumber - The block being processed.
      * @param transactionCount - How many transactions the block holds. A block
      *                           with none is skipped entirely so an empty block
      *                           never spends a request.
-     * @returns Receipts keyed by transaction id, or an empty map when the block is
-     *          empty or the fetch failed.
+     * @returns Receipts keyed by transaction id. Fewer than `transactionCount`
+     *          when TronGrid never served them all, and an empty map when the
+     *          block is empty or the fetch failed.
      */
     private async fetchBlockReceipts(
         blockNumber: number,
@@ -2924,26 +2997,13 @@ export class BlockchainService implements IBlockchainService {
     ): Promise<Map<string, TronGridTransactionInfo>> {
         const receipts = new Map<string, TronGridTransactionInfo>();
 
-        if (transactionCount === 0) {
-            return receipts;
-        }
-
-        const infos = await this.tronClient.getTransactionInfoByBlockNum(blockNumber);
-        for (const info of infos) {
-            if (info?.id) {
-                receipts.set(info.id, info);
+        if (transactionCount > 0) {
+            const infos = await this.tronClient.getTransactionInfoByBlockNum(blockNumber, transactionCount);
+            for (const info of infos) {
+                if (info?.id) {
+                    receipts.set(info.id, info);
+                }
             }
-        }
-
-        if (infos.length > 0 && receipts.size < transactionCount) {
-            // Worth a line because it is the shape of a silent gap: the block is
-            // still written correctly, but some transactions carry no energy or
-            // bandwidth while their neighbours do, which reads as bad data rather
-            // than as a partial upstream answer.
-            logger.warn(
-                { blockNumber, transactionCount, receiptCount: receipts.size },
-                'Fewer transaction receipts than transactions in block'
-            );
         }
 
         return receipts;
