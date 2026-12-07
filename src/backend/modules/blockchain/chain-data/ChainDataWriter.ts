@@ -22,10 +22,11 @@
  * table is a `ReplacingMergeTree` keyed on the row's natural identity, so a
  * repeated row collapses into one when parts merge. A failed attempt that will
  * be retried is only a warning. A final loss is logged at `fatal`, exactly
- * once per loss, because nothing fetches a lost block again: a call that fails
- * every attempt, a block the full queue refused, a block whose rows could not
- * be built, a batch written before the tables existed, and a batch the writer
- * failed on unexpectedly.
+ * once per loss, because the block is then missing from these tables: a call
+ * that fails every attempt, a block the full queue refused, a block whose rows
+ * could not be built, a batch written before the tables existed, and a batch
+ * the writer failed on unexpectedly. The chain data repair job
+ * (`ChainDataReconciler.ts`) fetches such a block again, within its own limits.
  *
  * Gaps are the part worth understanding. Chain data is only as useful as the
  * certainty that it is complete, and a block that failed to write looks exactly
@@ -39,9 +40,9 @@
  * has to know about it. A block is handed over into an in-memory queue, so a
  * process killed before its rows reach ClickHouse — a crash, or a shutdown
  * whose drain timed out — leaves the block committed in MongoDB, missing from
- * these tables, and absent from `_ingest_gap`. Nothing fetches it again,
- * because the missing-block scan only looks for a block document and MongoDB
- * already has one. The writer does not close that itself: the chain data
+ * these tables, and absent from `_ingest_gap`. Block sync does not fetch it
+ * again, because its missing-block scan only looks for a block document and
+ * MongoDB already has one. The writer does not close that itself: the chain data
  * repair job (`ChainDataReconciler.ts`) finds such blocks in ClickHouse every
  * few minutes and refetches them, so they are missing for minutes rather than
  * for good.
@@ -518,7 +519,7 @@ export class ChainDataWriter implements IChainDataSink {
      *                          one `fatal` naming the blocks it gave up on, as
      *                          with schema creation. So the failure is a
      *                          warning, and `fatal` stays reserved for a block
-     *                          that is gone for good.
+     *                          the writer has given up on.
      * @returns Whether some attempt succeeded, with the last error when none did.
      */
     private async withRetry(

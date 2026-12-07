@@ -378,7 +378,8 @@ export class BlockCommitter implements IBlockCommitSink {
      * matches every other surface. The sink returns at once and does its own
      * writing, so ClickHouse being slow or down cannot hold up the next block.
      * A hand-off that throws loses the block from ClickHouse with no gap
-     * recorded, and nothing fetches it again, so it is logged at `fatal`.
+     * recorded, so it is logged at `fatal`. The block stays missing there until
+     * the chain data repair job finds the hole and fetches it again.
      *
      * @param prepared - The committed block, read only for its chain data rows.
      */

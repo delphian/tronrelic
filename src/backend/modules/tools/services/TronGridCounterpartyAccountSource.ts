@@ -7,7 +7,8 @@
  * - The owner permission's weights and threshold arrive as JSON numbers. They
  *   are int64 on chain but stay far below 2^53 in practice, and the classifier
  *   compares them as BigInt from their decimal text.
- * - The call shares block sync's throttled request queue, so the check makes it once.
+ * - The call shares block sync's throttled request queue, so the check makes
+ *   it once, and `CounterpartyCheckService` reuses the record for five minutes.
  */
 
 import type { TronGridAccountResponse } from '../../blockchain/tron-grid.client.js';

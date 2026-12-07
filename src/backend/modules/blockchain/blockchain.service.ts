@@ -370,10 +370,11 @@ export class BlockchainService implements IBlockchainService {
      * Stop the block pipeline and wait for the blocks already committed to
      * finish writing.
      *
-     * A block committed to MongoDB is never fetched again, so a shutdown that
-     * exits while its chain data is still queued or in flight leaves it missing
-     * from ClickHouse with no `_ingest_gap` row. The steps run in a fixed order,
-     * and each one depends on the one before it:
+     * Block sync does not fetch a block again once it is committed to MongoDB,
+     * so a shutdown that exits while its chain data is still queued or in flight
+     * leaves it missing from ClickHouse with no `_ingest_gap` row, until the
+     * chain data repair job finds the hole and refetches it. The steps run in a
+     * fixed order, and each one depends on the one before it:
      *
      * 1. The emitter is stopped. It discards the blocks it holds, which are
      *    unwritten and will be fetched again, and refuses any block that
