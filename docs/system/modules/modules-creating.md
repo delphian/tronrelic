@@ -35,13 +35,25 @@ Define a typed dependencies interface specifying exactly what your module needs,
 ```typescript
 import type { Express } from 'express';
 import type { IDatabaseService, ICacheService, IModule, IModuleMetadata } from '@/types';
+import { logger } from '../../lib/logger.js';
+import { MyService } from './services/my.service.js';
+import { MyController } from './api/my.controller.js';
+import { createMyRouter } from './api/my.routes.js';
 
+/**
+ * What the bootstrap passes to `init()`. Every member is an interface, so a
+ * test can pass mocks instead.
+ */
 export interface IMyFeatureDependencies {
     database: IDatabaseService;
     cacheService: ICacheService;
     app: Express;
 }
 
+/**
+ * Serves the my-feature API. Nothing is mounted until `run()`, so no route
+ * answers before every module has finished `init()`.
+ */
 export class MyFeatureModule implements IModule<IMyFeatureDependencies> {
     readonly metadata: IModuleMetadata = {
         id: 'my-feature',
@@ -50,25 +62,32 @@ export class MyFeatureModule implements IModule<IMyFeatureDependencies> {
         description: 'Brief description of module purpose'
     };
 
-    private database!: IDatabaseService;
     private app!: Express;
-    private myService!: MyService;
+    private controller!: MyController;
+    private readonly logger = logger.child({ module: 'my-feature' });
 
+    /**
+     * Phase one: keeps the dependencies and builds the service and controller.
+     *
+     * @param deps - The collaborators the bootstrap built for this module
+     */
     async init(deps: IMyFeatureDependencies): Promise<void> {
-        this.database = deps.database;
         this.app = deps.app;
-        this.myService = new MyService(deps.database, deps.cacheService);
+        const service = new MyService(deps.database, deps.cacheService, this.logger);
+        this.controller = new MyController(service);
     }
 
+    /**
+     * Phase two: mounts the module's own router. The module attaches itself to
+     * the app, so the bootstrap never has to know its routes.
+     */
     async run(): Promise<void> {
-        const router = Router();
-        router.get('/', new MyController(this.myService).getItems.bind(this));
-        this.app.use('/api/my-feature', router);
+        this.app.use('/api/my-feature', createMyRouter(this.controller));
     }
 }
 ```
 
-Key rules: `init()` creates services but does NOT mount routes. `run()` mounts routes and completes integration. Errors thrown from either hook cause application shutdown.
+Key rules: `init()` creates services but does NOT mount routes. `run()` mounts routes and completes integration. Errors thrown from either method stop the application from starting, which is the intended behaviour. Check that each required dependency was provided, throw an error that names what is missing, and never catch an initialization error and carry on. Create the logger with `logger.child({ module: '<id>' })`, because that is the name the module's Logs tab filters on.
 
 ### 2. Create Public API Exports
 
@@ -88,56 +107,34 @@ Create services that handle business logic, controllers that handle HTTP request
 - **Controller:** `src/backend/modules/pages/api/pages.controller.ts`
 - **Schema:** `src/backend/modules/pages/database/IPageDocument.ts`
 
-If your service implements an `IXxxService` interface, it must be a singleton (see [modules.md#service-types-and-singleton-usage](./modules.md#service-types-and-singleton-usage)).
+If your service implements an `IXxxService` interface, it must be a singleton. For the `setDependencies(...)` and `getInstance()` pattern that singletons follow, see [modules-architecture.md](./modules-architecture.md#service-types-and-singleton-usage).
 
 If the module owns content the platform stores and publishes, it must be managed content: implement `IManagedContentType` and route every operation through `IContentService`. The pages module's `services/page-content-type.ts` is the reference. See [modules.md](./modules.md#owning-content).
 
 ### 4. Register in Bootstrap
 
-Add the module to `src/backend/index.ts`. Construct and `init()` it alongside the other module inits in `bootstrapInit()` (after `MenuModule.init()`, in the same block as Logs/Pages/Theme/Scheduler/Identity/Traffic/Tools); call its `run()` from `bootstrapRun()` before `loadPlugins(...)`:
+Add the module to `src/backend/index.ts` in four places: the `modules` member of the `BootstrapContext` interface, the construct and `init()` calls in `bootstrapInit()`, the `modules` object that function returns, and the `run()` calls in `bootstrapRun()`. Initialize it after `MenuModule.init()` and after every module whose service it receives. Run it before `modules.scheduler.run()`, so any job it registers exists before the scheduler starts.
 
 ```typescript
 import { MyFeatureModule } from './modules/my-feature/index.js';
 
-// In bootstrapInit:
+// In bootstrapInit(), then add `myFeature: myFeatureModule` to the returned modules:
 const myFeatureModule = new MyFeatureModule();
 await myFeatureModule.init({ database: coreDatabase, cacheService, app });
 
-// In bootstrapRun:
+// In bootstrapRun(), before modules.scheduler.run():
 await modules.myFeature.run();
 ```
 
-See [modules-architecture.md](./modules-architecture.md#bootstrap-sequence) for the complete order.
+For the rules that decide where in each function a module belongs, see [modules-architecture.md](./modules-architecture.md#bootstrap-sequence).
 
 ### 5. Write Tests
 
-Every module needs tests covering metadata validation, phase separation (routes NOT mounted during `init()`), lifecycle validation (`run()` before `init()` throws), and dependency injection. Use the pages module test suite as a template: `src/backend/modules/pages/__tests__/pages.module.test.ts`. See [system-testing.md](../system-testing.md) for the Mongoose mocking system and test patterns.
+Every module needs tests covering six things: the metadata, `init()` mounting no routes, `run()` mounting them, `run()` before `init()` throwing, the module using the dependencies it was passed, and an error from either phase reaching the caller. Use the pages module test suite as a template: `src/backend/modules/pages/__tests__/pages.module.test.ts`. For `createMockDatabaseService()` and the other shared mocks, see [system-testing.md](../system-testing.md).
 
 ### 6. Document the Module
 
-Create `README.md` in the module directory following the pattern in `modules/pages/README.md`: who the document is for, why the module exists, architecture overview, core components, public API exports, and related documentation links. Follow [documentation.md](../../documentation.md) for writing standards.
-
-## Best Practices
-
-### Dependency Injection
-
-Accept dependencies through `init()` parameters and depend on interfaces (`IDatabaseService`), never concrete classes. Never import and instantiate dependencies directly — this prevents mock injection for testing. Store dependencies as private properties for use in `run()`.
-
-### Service Composition
-
-Create services in `init()` and activate them in `run()`. Pass all dependencies to service constructors. Keep services focused on single responsibilities. Depend on interfaces for anything another component provides. The pages module demonstrates this with `PageService` receiving `IContentService` through `init()` rather than constructing the core content service itself.
-
-### Error Handling
-
-Throw descriptive errors with actionable messages. Log errors with module metadata context before throwing. Let errors propagate to bootstrap (causes shutdown). Validate all dependencies are provided and non-null. Never catch and swallow initialization errors or try to continue with missing dependencies — fail-fast is correct.
-
-### Testing Requirements
-
-Every module must have: metadata validation test, `init()` phase test verifying no premature activation, `run()` phase test verifying proper integration, lifecycle validation test (`run()` before `init()` throws), dependency injection verification tests, and error propagation tests for both phases.
-
-### Documentation Standards
-
-JSDoc on classes, methods, and interfaces; module-level `README.md`; inline comments explaining "why," not "what." Full writing standards in [documentation.md](../../documentation.md).
+Create `README.md` in the module directory. Lead with the surfaces a reader looks up, such as the module id, the service names it publishes, its admin page, and its routes, and then give the contract as tables. The [Identity README](../../../src/backend/modules/identity/README.md) is a good model. For the full rules on module READMEs, see [documentation.md](../../documentation.md#exception-module-and-plugin-readmes). Put a JSDoc block on every class, method, and interface, and write it to explain why the code exists.
 
 ## Pre-Implementation Decision Points
 

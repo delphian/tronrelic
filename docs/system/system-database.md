@@ -88,7 +88,7 @@ Full module pattern: [modules.md](./modules/modules.md).
 
 ### Services
 
-Services implementing `IXxxService` interfaces are singletons configured once at bootstrap. The constructor stores `IDatabaseService`, registers any Mongoose models, and grabs typed collection handles. Singleton lifecycle and `setDependencies` / `getInstance` pattern: [modules.md → service types](./modules/modules.md#service-types-and-singleton-usage).
+Services implementing `IXxxService` interfaces are singletons configured once at bootstrap. The constructor stores `IDatabaseService`, registers any Mongoose models, and grabs typed collection handles. Singleton lifecycle and `setDependencies` / `getInstance` pattern: [modules-architecture.md → service types](./modules/modules-architecture.md#service-types-and-singleton-usage).
 
 ### Plugins
 
@@ -122,13 +122,13 @@ Full plugin database patterns: [plugins-system-architecture.md](../plugins/plugi
 
 | Consumer | Logical name | Physical collection |
 |---|---|---|
-| Module (user) | `gsc_queries` | `module_user_gsc_queries` |
-| Module (user, legacy) | `users` | `users` (predates the convention) |
+| Module (notifications) | `preferences` | `module_notifications_preferences` |
+| Module (pages, legacy) | `pages` | `pages` (predates the convention) |
 | Plugin (whale-alerts) | `subscriptions` | `plugin_whale-alerts_subscriptions` |
 | Plugin (whale-alerts) | `_kv` | `plugin_whale-alerts__kv` |
 | Plugin (telegram-bot) | `subscriptions` | `plugin_telegram-bot_subscriptions` |
 
-Legacy unprefixed collections (`users`, `pages`, `menu_nodes`, `themes`) predate the convention and will be migrated over time.
+Legacy unprefixed collections (`pages`, `page_settings`, `menu_nodes`) predate the convention and will be migrated over time.
 
 **How isolation actually works:** plugin databases prepend `plugin_<id>_` to *every* logical name passed to `getCollection`. A plugin calling `database.getCollection('system_config')` does **not** throw — it silently rewrites to `plugin_<id>_system_config`, a new namespaced collection. The plugin literally cannot reach the system's `system_config`, but isolation is enforced by transparent rewriting, not by error. The defensive throw inside `DatabaseService.getCollection` only fires if a physical name somehow bypasses prefixing, which the public API never does. Two plugins using the same logical name (`subscriptions`) get separate physical collections.
 

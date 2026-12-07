@@ -10,6 +10,7 @@ export {
     verifySignature,
     checkApprovals,
     checkCounterparty,
+    checkFeesPaid,
     createAddressOriginsStream,
     convertTimestamp
 } from './client';

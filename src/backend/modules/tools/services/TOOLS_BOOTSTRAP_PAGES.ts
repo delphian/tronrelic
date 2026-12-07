@@ -23,6 +23,7 @@ import { SIGNATURE_VERIFIER_PAGE_PROPOSAL } from './SIGNATURE_VERIFIER_PAGE_PROP
 import { APPROVAL_CHECKER_PAGE_PROPOSAL } from './APPROVAL_CHECKER_PAGE_PROPOSAL.js';
 import { ADDRESS_ORIGINS_PAGE_PROPOSAL } from './ADDRESS_ORIGINS_PAGE_PROPOSAL.js';
 import { COUNTERPARTY_CHECK_PAGE_PROPOSAL } from './COUNTERPARTY_CHECK_PAGE_PROPOSAL.js';
+import { FEES_PAID_PAGE_PROPOSAL } from './FEES_PAID_PAGE_PROPOSAL.js';
 
 /**
  * The tool pages in display order, as each tool describes its own page. The
@@ -88,6 +89,12 @@ const TOOL_PAGE_ENTRIES: ReadonlyArray<IPageBootstrapItem> = [
         label: 'Counterparty Check page',
         description: 'The page at the counterparty check\'s address, with the check embedded as a required widget. No built-in page serves this address, so it answers 404 until this page is approved.',
         proposal: COUNTERPARTY_CHECK_PAGE_PROPOSAL
+    },
+    {
+        id: 'fees-paid',
+        label: 'Fees Paid page',
+        description: 'The page at the fees paid check\'s address, with the check embedded as a required widget. No built-in page serves this address, so it answers 404 until this page is approved.',
+        proposal: FEES_PAID_PAGE_PROPOSAL
     }
 ];
 

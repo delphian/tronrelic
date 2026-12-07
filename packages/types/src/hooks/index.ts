@@ -48,3 +48,7 @@ export type { IContentPublishedContext } from './IContentPublishedContext.js';
 export type { IContentWriteContext } from './IContentWriteContext.js';
 
 export type { ISitemapEntry, ISitemapHookContext, SitemapChangeFrequency } from './ISitemapEntry.js';
+
+export type { IEnergyRentalQuote } from './IEnergyRentalQuote.js';
+
+export type { IEnergyRentalQuoteContext } from './IEnergyRentalQuoteContext.js';

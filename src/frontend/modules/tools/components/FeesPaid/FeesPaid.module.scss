@@ -1,0 +1,266 @@
+@use '../../../../app/breakpoints' as *;
+
+.container {
+    container-type: inline-size;
+    container-name: fees-paid;
+}
+
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-sm-md);
+}
+
+.address_input {
+    font-family: var(--font-mono);
+}
+
+/* The span a check covers on the left, the button on the right. */
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-sm);
+}
+
+.coverage {
+    flex: 1 1 16rem;
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-body-sm);
+}
+
+/* Says what the check is doing while it runs, since a busy wallet takes
+   several seconds and a spinner alone does not say that is expected. */
+.progress {
+    margin: var(--gap-md) 0 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-body-sm);
+}
+
+.error {
+    margin: var(--gap-md) 0 0;
+    color: var(--color-danger-text);
+    font-size: var(--font-size-body-sm);
+}
+
+/* The live region is in the page before any answer, so it takes space only
+   once it holds one. */
+.result:not(:empty) {
+    margin-top: var(--gap-md);
+}
+
+.panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-md);
+}
+
+/* The headline: one line that answers the question, tinted by the answer. */
+.headline {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-sm-md);
+    padding: var(--padding-sm-md);
+    border: var(--border-width-thin) solid var(--color-border);
+    border-radius: var(--radius-sm);
+}
+
+.headline--burned {
+    background: var(--color-warning-alpha-15);
+    border-color: var(--color-warning-alpha-40);
+
+    .headline_icon { color: var(--color-warning); }
+}
+
+.headline--covered {
+    background: var(--color-success-alpha-18);
+    border-color: var(--color-success-alpha-45);
+
+    .headline_icon { color: var(--color-success); }
+}
+
+.headline--quiet {
+    background: var(--color-surface-muted);
+
+    .headline_icon { color: var(--color-text-muted); }
+}
+
+.headline_icon {
+    display: flex;
+    flex-shrink: 0;
+}
+
+.headline_text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-xs);
+    min-width: 0;
+}
+
+.headline_heading {
+    margin: 0;
+    font-size: var(--font-size-heading-sm);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
+    color: var(--color-text);
+}
+
+.headline_body {
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+}
+
+.notice {
+    margin: 0;
+    padding: var(--padding-sm);
+    border: var(--border-width-thin) dashed var(--color-border);
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+}
+
+.rental,
+.figures {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-sm);
+    min-width: 0;
+}
+
+.section_title {
+    margin: 0;
+    font-size: var(--font-size-body);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text);
+}
+
+/* Two bars on one scale. Each row is its label and amount on one line with
+   the bar under them, so the row needs no fixed label column and fits a phone. */
+.bars {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-sm);
+    margin: 0;
+}
+
+.bar_row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--gap-2xs) var(--gap-sm);
+}
+
+.bar_label {
+    min-width: 0;
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+}
+
+.bar_value {
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    font-weight: var(--font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text);
+    white-space: nowrap;
+}
+
+.bar_track {
+    grid-column: 1 / -1;
+    margin: 0;
+    height: var(--gap-sm);
+    border-radius: var(--radius-full);
+    background: var(--color-surface-muted);
+    overflow: hidden;
+}
+
+.bar_fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-full);
+}
+
+.bar_fill--burned {
+    background: var(--color-warning);
+}
+
+.bar_fill--rented {
+    background: var(--color-success);
+}
+
+.rental_summary {
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text);
+}
+
+.rental_links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-xs) var(--gap-md);
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+}
+
+.small_print {
+    margin: 0;
+    font-size: var(--font-size-caption);
+    color: var(--color-text-muted);
+}
+
+.method {
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+}
+
+.method_summary {
+    width: fit-content;
+    cursor: pointer;
+    color: var(--color-text);
+    border-radius: var(--radius-xs);
+}
+
+.method_summary:focus-visible {
+    outline: var(--border-width-medium) solid var(--color-primary);
+    outline-offset: var(--gap-2xs);
+}
+
+.method_body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-sm);
+    margin-top: var(--gap-sm);
+
+    p { margin: 0; }
+}
+
+/* On a phone the button takes the full width under the coverage line, the
+   address drops a type size so all 34 characters fit in the field, and the
+   headline gives its text the width the icon's column was using. */
+@container fees-paid (max-width: #{$breakpoint-mobile-md}) {
+    .controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .coverage {
+        flex-basis: auto;
+    }
+
+    .address_input {
+        font-size: var(--font-size-body-sm);
+    }
+
+    .headline {
+        gap: var(--gap-sm);
+        padding: var(--padding-sm);
+    }
+
+    .headline_heading {
+        font-size: var(--font-size-body-lg);
+    }
+}

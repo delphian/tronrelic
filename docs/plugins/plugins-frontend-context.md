@@ -79,7 +79,7 @@ draws the rows those routes return. `trp-whale-alerts` is the reference.
 
 `ContentTranslations` and `TranslationStatusBadges` are for a plugin whose
 managed content type sets `translation` (see
-[system-content.md](../system/system-content.md#translations)). Core runs the
+[system-content-translations.md](../system/system-content-translations.md)). Core runs the
 translation workflow, so the plugin mounts this editor rather than building
 one, and shows the badge row beside each item in its list. Fetch the statuses
 for the whole list in one request to

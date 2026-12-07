@@ -24,31 +24,21 @@ The generic `TDependencies` parameter lets each module declare exactly what it n
 
 ## Bootstrap Sequence
 
-The application bootstrap (`src/backend/index.ts`) splits into `bootstrapInit()` and `bootstrapRun()`. Every module finishes `init()` before any module starts `run()`, and plugins load after both phases.
+`bootstrap()` in `src/backend/index.ts` calls `bootstrapInit()`, then `bootstrapRun()`, then `loadPlugins(...)`, and only then starts the HTTP server. Every module finishes `init()` before any module starts `run()`, and plugins load after both phases. That file is the source of truth for the order. This section gives the rules behind it rather than the full list, because a copied list goes out of date each time a module is added.
 
-**`bootstrapInit()`** — in this order:
+**`bootstrapInit()`** builds infrastructure first: MongoDB, Redis, the logger, the Express app and HTTP server, and the WebSocket service when `ENABLE_WEBSOCKETS` is set. `DatabaseModule` initializes first because everything else depends on it, followed by `ClickHouseModule`, which is optional and skipped when `CLICKHOUSE_HOST` is unset. The service registry, the hook registry, and the core content service (`'content'`) are constructed next, before any feature module, so a module can receive them in `init()` and use them in `run()`. `MenuModule` initializes before the feature modules because they need `menuService`. After it, `sharedDeps` is assembled (`database`, `cacheService`, `menuService`, `serviceRegistry`, `hookRegistry`, `app`), and most feature modules receive it.
 
-1. `connectDatabase()` (Mongo)
-2. Redis connect
-3. Pino logger
-4. Express app + HTTP server
-5. `WebSocketService.initialize(server)` (gated by `ENABLE_WEBSOCKETS`)
-6. **`DatabaseModule.init()`** — first because everything else depends on it
-7. **`ClickHouseModule.init()`** — optional; skipped without `CLICKHOUSE_HOST`
-8. Mount `/api` router
-9. `initializeCoreServices(coreDatabase)` — system config, migrations, blockchain observer service
-10. `new ServiceRegistry(logger)` — registry constructed *before* MenuModule so MenuService can publish itself for late-binding consumers during `run()`
-11. `serviceRegistry.register('chain-parameters', ChainParametersService.getInstance())`
-12. **`MenuModule.init()`**
-13. `new CacheService(redis, coreDatabase)` and assemble `sharedDeps`
-14. `ContentService` constructed and published as `'content'` — before module init, so the pages module receives it as `contentService` and registers `core:page` in `run()`
-15. **Remaining module inits in this order:** Logs, Markdown (before Pages, which receives its renderer as `markdownRenderer`), Pages, Widgets, Scheduler, Identity, Traffic, Tools, then ClickHouseAccounts after Syndication (Traffic receives `scheduler` and `clickhouse` on top of `sharedDeps`; ClickHouseAccounts receives `clickhouse` twice, as the shared connection and as its `IClickHouseAccountConnector`, plus `scheduler`)
+The feature modules then initialize in dependency order: a module that takes another module's service as a dependency initializes after that module. Markdown initializes before Pages, which receives its renderer, and the Scheduler initializes before every module that receives `scheduler` to register a job.
 
-**`bootstrapRun()`** — in this order:
+**`bootstrapRun()`** calls each module's `run()`. Three rules decide the order:
 
-Database, ClickHouse, Menu, Logs, Markdown, Pages, Widgets, Traffic, Identity, Tools, ClickHouseAccounts, **Scheduler last** (so it doesn't tick before its peers are integrated). Traffic runs before Identity so its `/api/admin/users/{traffic,analytics}` routers mount ahead of Identity's `/api/admin/users` accounts `/:id` catch-all.
+| Rule | Reason |
+|---|---|
+| `SchedulerModule` runs last | Other modules register their jobs in `run()`, and the scheduler must not start ticking before those jobs exist |
+| A router with a catch-all path runs after the routers that share its prefix | Express matches routes in the order they were mounted. Traffic runs before Identity so `/api/admin/users/traffic` and `/api/admin/users/analytics` mount ahead of Identity's `/api/admin/users/:id` |
+| A module that publishes a service runs before a module whose `run()` uses it | Notifications runs before Curation and AI Tools, which both reach the `'notifications'` service during `run()` |
 
-After `bootstrapRun()`, `loadPlugins(coreDatabase, scheduler, serviceRegistry)` runs and the HTTP server starts listening. The two-phase split lets modules safely use MenuService, WebSocketService, ChainParametersService, and the service registry during `run()`. The order above is the source of truth — see the `bootstrapInit` and `bootstrapRun` calls in `src/backend/index.ts`.
+The comment above each call in `src/backend/index.ts` states the constraint for that module, so read the comments around the position where you add a new one. The two-phase split is what lets a module safely use `MenuService`, `WebSocketService`, `ChainParametersService`, and the service registry during `run()`.
 
 ## Dependency Injection Pattern
 

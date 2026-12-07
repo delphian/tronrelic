@@ -1,6 +1,6 @@
 # Tools Module
 
-The tools module provides user-facing TRON blockchain utilities: address format conversion, energy estimation, bidirectional stake calculation, staking rewards by Super Representative, signature verification, token approval checking, a counterparty check that grades an address before a visitor sends money to it or receives money from it, and timestamp/block conversion. Each tool has its own page accessible from the "Tools" navigation menu.
+The tools module provides user-facing TRON blockchain utilities: address format conversion, energy estimation, bidirectional stake calculation, staking rewards by Super Representative, a check of the fees a wallet paid on its contract calls, signature verification, token approval checking, a counterparty check that grades an address before a visitor sends money to it or receives money from it, and timestamp/block conversion. Each tool has its own page accessible from the "Tools" navigation menu.
 
 ## Why This Matters
 
@@ -10,7 +10,7 @@ TRON developers and users frequently need to convert address formats, estimate e
 
 The module follows TronRelic's two-phase lifecycle with dependency injection. The calculator service reads from the shared `transactions` collection for energy statistics and calls ChainParametersService for live network parameters. The address converter and signature verifier are stateless. The one thing the module stores and schedules is the [staking rewards snapshot](#staking-rewards-calculator): one collection, `module_tools_staking_rewards`, and one job, `tools:staking-rewards-refresh`.
 
-Besides the shared dependencies, which include `hookRegistry` (`IHookRegistry`), used to declare the module's pages to the [sitemap](#sitemap-entries), `init()` receives `pageBootstrap` (`IPageBootstrapService`), the pages module's bootstrap service, which the [Bootstrap tab](#admin-page-and-bootstrap-pages) lists and creates the module's CMS pages through, `widgetsService` (`IWidgetsService`), used to register the [tool widgets](#tool-pages-served-by-the-cms) those pages embed, and an optional `scheduler` (`ISchedulerService | null`), which runs the staking rewards refresh. With no scheduler, including `ENABLE_SCHEDULER=false`, the snapshot is never refreshed. Two more dependencies serve the [counterparty check](#counterparty-check): `counterpartyChainReader` (`ICounterpartyChainReader`), the blockchain module's chain reads bound to the `counterparty-check` ClickHouse account, and `counterpartySecuritySource` (`ICounterpartySecuritySource`), TronScan's account flags through the providers module.
+Besides the shared dependencies, which include `hookRegistry` (`IHookRegistry`), used to declare the module's pages to the [sitemap](#sitemap-entries), `init()` receives `pageBootstrap` (`IPageBootstrapService`), the pages module's bootstrap service, which the [Bootstrap tab](#admin-page-and-bootstrap-pages) lists and creates the module's CMS pages through, `widgetsService` (`IWidgetsService`), used to register the [tool widgets](#tool-pages-served-by-the-cms) those pages embed, and an optional `scheduler` (`ISchedulerService | null`), which runs the staking rewards refresh. With no scheduler, including `ENABLE_SCHEDULER=false`, the snapshot is never refreshed. Two more dependencies serve the [counterparty check](#counterparty-check): `counterpartyChainReader` (`ICounterpartyChainReader`), the blockchain module's chain reads bound to the `counterparty-check` ClickHouse account, and `counterpartySecuritySource` (`ICounterpartySecuritySource`), TronScan's account flags through the providers module. Two serve the [fees paid check](#fees-paid-check): `feesPaidChainReader` (`IFeesPaidChainReader`), the blockchain module's chain reads bound to the `fees-paid` ClickHouse account, and `anonymousQuotaKey`, a function that turns a signed-out caller's request address into the id their ClickHouse reads are charged to.
 
 **Backend** (`src/backend/modules/tools/`): ToolsModule implements IModule, creates services in `init()`, mounts routes and registers menu items in `run()`. Public routes are mounted at `/api/tools/*` and admin routes at `/api/admin/tools/*` via IoC.
 
@@ -40,6 +40,7 @@ Each URL is the default address of the tool's [CMS page](#tool-pages-served-by-t
 | Energy Estimator | `/tools/energy-estimator` | `POST /api/tools/energy/estimate` | Daily energy needs, the stake that covers them, and the burn cost of not staking |
 | Stake Calculator | `/tools/stake-calculator` | `POST /api/tools/stake/from-trx` and `/from-energy` | Bidirectional TRX/energy calculation |
 | Staking Rewards | `/tools/staking-rewards` | `GET /api/tools/staking-rewards` | Yearly voting reward through each top-127 Super Representative, after commission |
+| Fees Paid | `/tools/fees-paid` | `POST /api/tools/fees-paid/check` | TRX a wallet burned for energy and bandwidth on its recent contract calls, and what renting that energy would have cost |
 | Signature Verifier | `/tools/signature-verifier` | `POST /api/tools/signature/verify` | Wallet signature verification |
 | Approval Checker | `/tools/approval-checker` | `POST /api/tools/approval/check` | Scan TRC20 token approvals (requires login) |
 | Address Origins | `/tools/address-origins` | `GET /api/tools/origins/stream` (SSE) | Trace a wallet's activation chain to its originator; multi-wallet + full ladder require login |
@@ -48,7 +49,7 @@ Each URL is the default address of the tool's [CMS page](#tool-pages-served-by-t
 
 ### Energy Estimator Costs Are Burn Costs
 
-The estimator prices its cost figures with the chain's `energyFee`, which is what the network burns in TRX for each unit of energy an account lacks (100 SUN today). That is not a rental price: energy rental markets usually charge a fraction of it, so calling the figure "rent" overstated renting several times over. The response therefore names the figures `burnPriceSun`, `burnCostPerDayTRX`, `burnCostPerMonthTRX`, and `burnMatchesStakeDays` (the days of burning that add up to the TRX staking would lock), and the page labels them as burn costs. Core holds no energy market data, so a rental price cannot be computed here without a contract that a market plugin publishes.
+The estimator prices its cost figures with the chain's `energyFee`, which is what the network burns in TRX for each unit of energy an account lacks (100 SUN today). That is not a rental price: energy rental markets usually charge a fraction of it, so calling the figure "rent" overstated renting several times over. The response therefore names the figures `burnPriceSun`, `burnCostPerDayTRX`, `burnCostPerMonthTRX`, and `burnMatchesStakeDays` (the days of burning that add up to the TRX staking would lock), and the page labels them as burn costs. Core holds no energy market data, so the estimator shows no rental price. The [fees paid check](#fees-paid-check) does show one, which it gets from whichever component answers the `http.energyRentalQuotes` hook.
 
 ### Tool Pages Served by the CMS
 
@@ -68,12 +69,13 @@ Each tool takes three parts: a widget type the page embeds, a frontend renderer 
 | Approval Checker | `tools:approval-checker` (`APPROVAL_CHECKER_WIDGET_TYPE_ID`) | `ApprovalCheckerWidget`, `ApprovalCheckerForm` | `services/APPROVAL_CHECKER_PAGE_PROPOSAL.ts` | `APPROVAL_CHECKER_PATH` |
 | Address Origins | `tools:address-origins` (`ADDRESS_ORIGINS_WIDGET_TYPE_ID`) | `AddressOriginsWidget`, `AddressOriginsTool` | `services/ADDRESS_ORIGINS_PAGE_PROPOSAL.ts` | `ADDRESS_ORIGINS_PATH` |
 | Counterparty Check | `tools:counterparty-check` (`COUNTERPARTY_CHECK_WIDGET_TYPE_ID`) | `CounterpartyCheckWidget`, `CounterpartyCheckForm` | `services/COUNTERPARTY_CHECK_PAGE_PROPOSAL.ts` | `COUNTERPARTY_CHECK_PATH` |
+| Fees Paid | `tools:fees-paid` (`FEES_PAID_WIDGET_TYPE_ID`) | `FeesPaidWidget`, `FeesPaidForm` | `services/FEES_PAID_PAGE_PROPOSAL.ts` | `FEES_PAID_PATH` |
 
-**Widget types.** Every widget type is registered in `run()` through `IWidgetsService.registerType` with `tools` as the owner, is embeddable, and takes no settings. The nine tools that need no server data are listed in `services/TOOL_FORM_WIDGET_TYPES.ts`, built by `createToolFormWidgetType`, and their fetcher returns `{}`; add a form tool to that list to register it. The staking rewards widget is built separately because its fetcher reads the stored snapshot; see [Staking Rewards Calculator](#staking-rewards-calculator).
+**Widget types.** Every widget type is registered in `run()` through `IWidgetsService.registerType` with `tools` as the owner, is embeddable, and takes no settings. The nine tools that need no server data are listed in `services/TOOL_FORM_WIDGET_TYPES.ts`, built by `createToolFormWidgetType`, and their fetcher returns `{}`; add a form tool to that list to register it. Two widgets are built separately because their fetchers read server data: staking rewards reads the stored snapshot (see [Staking Rewards Calculator](#staking-rewards-calculator)), and fees paid reads the span of stored chain history (see [Fees Paid Check](#fees-paid-check)).
 
-**Proposed pages.** Each proposal has a title, description, keywords, and a body of a heading and intro line followed by the widget in a ` ```widget ` block that `buildRequiredWidgetEmbed` writes with `"required": true`. `source: 'tools-module'` is the actor a curator sees. Every proposal after the stake and staking rewards calculators carries the title, description, keywords, heading, and intro line its built-in page used, so approving it changes no visible text.
+**Proposed pages.** Each proposal has a title, description, keywords, and a body of a heading and intro line followed by the widget in a ` ```widget ` block that `buildRequiredWidgetEmbed` writes with `"required": true`. `source: 'tools-module'` is the actor a curator sees. Every proposal from the energy estimator to the counterparty check carries the title, description, keywords, heading, and intro line its built-in page used, so approving it changes no visible text. The fees paid page never had a built-in page, and its proposal also carries supporting text below the widget.
 
-**Links that carry values.** Five widgets read the page link's query string with `useSearchParams` inside a Suspense boundary whose fallback is the same form with empty fields, so the form is in the server HTML either way.
+**Links that carry values.** Six widgets read the page link's query string with `useSearchParams` inside a Suspense boundary whose fallback is the same form with empty fields, so the form is in the server HTML either way.
 
 | Widget | Reads | Then |
 |---|---|---|
@@ -82,8 +84,9 @@ Each tool takes three parts: a widget type the page embeds, a frontend renderer 
 | Address Origins | `?address=` | Fills the first wallet row when the value is a valid TRON address |
 | Counterparty Check | `?address=`, `?direction=` (`send` or `receive`) | Fills the field and the direction when the address is a valid TRON address; never runs a check on load, because the visitor has to choose the direction |
 | Signature Verifier | `?wallet=` (or `?address=`), `?message=`, `?signature=` | Fills the fields, and verifies once on load when all three are present |
+| Fees Paid | `?address=` | Fills the field and runs the check once on load when the value is a valid TRON address, so a shared link opens on its answer |
 
-The address chip menu (`components/ui/AddressChip/forwardableTools.ts`) links to the converter, the approval checker, Address Origins, the counterparty check, and the signature verifier at their default addresses with `?address=`. A contract's chip offers only the converter and the counterparty check. Until a page is approved its menu entry leads to a 404, and after an admin renames a page the catch-all route's redirect to the new slug drops the query string.
+The address chip menu (`components/ui/AddressChip/forwardableTools.ts`) links to the converter, the approval checker, Address Origins, the counterparty check, the fees paid check, and the signature verifier at their default addresses with `?address=`. A contract's chip offers only the converter and the counterparty check. Until a page is approved its menu entry leads to a 404, and after an admin renames a page the catch-all route's redirect to the new slug drops the query string.
 
 **Sessions.** The approval checker endpoint requires login, so its form shows a sign-in note to a signed-out visitor, and Address Origins limits a signed-out visitor to one wallet and one hop. Both decide this in the browser from the server-seeded session, so the server sends the widget nothing specific to the visitor. The counterparty check is the opposite: its endpoint decides the tier from the session and marks each withheld signal `not-checked` with the reason `sign-in`. The widget lists each withheld signal with a line saying it needs an account, and draws one sign-in button above the list. When the visitor signs in, the form runs the same check again without another click.
 
@@ -112,6 +115,46 @@ The address chip menu (`components/ui/AddressChip/forwardableTools.ts`) links to
 | Proposed page | `services/STAKING_REWARDS_PAGE_PROPOSAL.ts` | Title, description, keywords, a heading and intro, then the widget marked `"required": true`. Offered on the Bootstrap tab |
 
 The calculator works out per-year, per-month, and per-day TRX in the browser (`lib/estimateStakingReward.ts`) as simple interest, because rewards are claimed by hand at most once a day and only compound if re-staked. The block reward assumes each producer makes an equal share of blocks, so a producer that misses blocks pays slightly less than shown. Before the first refresh finishes, the widget says the figures are being calculated.
+
+## Fees Paid Check
+
+`/tools/fees-paid` shows what one wallet burned in fees on the smart contract calls it signed, which includes every USDT transfer it sent, over the chain history ClickHouse holds. A visitor types any address. Nothing is signed and no wallet is connected, and a signed-out visitor gets the same answer as a signed-in one.
+
+**What a check reads.** Two ClickHouse reads through the blockchain module's `FeesPaidChainReader`, one TronGrid account lookup, the latest TRX close from the `'price-history'` service, and, when the wallet burned TRX for energy, the `http.energyRentalQuotes` hook. Only the chain reads can fail a check. The other three are extras: the service logs a warning and answers without whichever one could not be read.
+
+| `status` (`FeesPaidStatus`) | When |
+|---|---|
+| `burned` | The wallet burned TRX for energy on at least one call |
+| `covered` | It sent calls and burned no TRX for energy |
+| `quiet` | The account exists and signed no contract call in the span |
+| `inactive` | The account record says it was never activated, and it signed no call. `burn` and `account` are null |
+
+A failed account lookup never produces `inactive`, because a TronGrid outage must not tell a visitor their wallet does not exist.
+
+**The span is read, not configured.** `FeesPaidService.window()` returns the first and last stored block that has transactions and a receipt for each of them, which follows the chain data's retention setting. An empty block does not count, because block sync marks it as having its receipts whether or not receipts are being collected, so a deployment that collects none has no span and every check answers `unavailable`. The widget's fetcher puts that span in the server HTML, and the form and the result both state it. Do not write a number of days into the page text or the UI; `__tests__/TOOLS_BOOTSTRAP_PAGES.test.ts` checks the proposed page for one.
+
+**Sampled answers.** A check sums the wallet's newest 5,000 calls (`FEES_PAID_CALL_LIMIT`). When the wallet sent more, `truncated` is true and `coveredFrom` is the time of the oldest call summed, so `coveredDays`, the rental comparison, and `projectedMonthlyFeeTrx` all use that shorter span. `coveredDays` is rounded to whole days and is never below 1, while the projection divides by the exact time the span covers, and is null when that is less than a day. When ClickHouse refuses the full read as too large, the service retries once with 500 calls (`FEES_PAID_REDUCED_CALL_LIMIT`). No other failure is retried, because a second read cannot fix a used-up quota.
+
+**Rental comparison.** Core holds no market data. For a `burned` wallet the service asks the `http.energyRentalQuotes` hook what renting the burned energy over the covered days would have cost, and `pickCheapestRentalQuote` keeps the cheapest quote that covers the energy. Quotes come from plugins, so the function copies only the fields of `IEnergyRentalQuote` and drops any link that is not a path on this site. The result panel links to the provider's page and to the comparison page on this site, and never to a provider's own site. With no component answering the hook, `rental` is null and the panel shows the burn alone. A rental that would have cost more is returned with a negative `savingsTrx`, and the panel says so instead of showing a saving.
+
+**Who pays for the reads.** The reads run as the `fees-paid` [ClickHouse account](../clickhouse-accounts/README.md), whose limits an admin tunes on `/system/system` → ClickHouse. A signed-in caller's user id is the quota key. A signed-out caller's key is `anon:` followed by a salted hash of their network range, built by the `anonymousQuotaKey` function bootstrap passes in, so no IP address reaches ClickHouse's query log. The service reuses the span for ten minutes and each wallet's answer for five (up to 500 wallets, oldest dropped first). A failed check is never cached, so one caller's used-up quota is not served to the next caller.
+
+| Part | Where | What it does |
+|---|---|---|
+| Service | `services/FeesPaidService.ts` | Runs the reads, picks the status, works out the covered days, the rental saving, and the monthly projection, and holds both caches |
+| Account figures | `services/buildFeesPaidAccount.ts` | Balance, TRX staked for energy, stake delegated in, and the energy a day that stake gives, from the TronGrid account record. `{}` means never activated |
+| TRX price | `services/readLatestTrxUsdPrice.ts` | Resolves `'price-history'` per call and returns the newest daily close from the last three days, or null |
+| Quote choice | `services/pickCheapestRentalQuote.ts` | The checks on plugin quotes described above |
+| Chain reads | `blockchain/chain-query/FeesPaidChainReader.ts` | Owned by the blockchain module; see its [README](../blockchain/README.md) |
+| Controller | `api/FeesPaidController.ts` | Validates the address, picks the quota key, and maps each failure reason to a status code |
+| Widget type | `services/createFeesPaidWidgetType.ts`, id `tools:fees-paid` | Embeddable, no settings. Its fetcher returns `{ window }` (`IFeesPaidWidgetData`), null when the span could not be read |
+| Types | `IFeesPaidResult`, `IFeesPaidWindow`, `IFeesPaidChainReader`, `FeesPaidStatus`, and the rest under `packages/types/src/tools/`; `IEnergyRentalQuote` under `packages/types/src/hooks/` | Shared by the backend, the blockchain module's reader, the widget, and any plugin answering the hook |
+
+| Endpoint | Body | Returns |
+|---|---|---|
+| `POST /api/tools/fees-paid/check` | `{ address }`; base58 or hex | `{ success: true, result: IFeesPaidResult }`, with `Cache-Control: no-store`. 400 for an address that fails its checksum. When the chain cannot be read, `{ success: false, error, reason }` with 429 for `quota` and 503 for `busy`, `too-large`, `unavailable`, and `failed` |
+
+Frontend: `src/frontend/modules/tools/components/FeesPaid/`. `FeesPaidWidget` reads `?address=` and passes the span to `FeesPaidForm`, which draws `FeesPaidResultPanel` under the field.
 
 ## Counterparty Check
 
@@ -178,6 +221,8 @@ Endpoints are rate-limited at 30 requests per 60-second window per IP address, u
 
 The counterparty check is public and has its own limiter at 10 requests per 60 seconds, because a signed-in check runs about seven ClickHouse reads and a TronScan call, and even a signed-out one makes a TronGrid call on the queue block sync shares.
 
+The fees paid check is public and limited to 6 requests per 60 seconds. It is the one tool that lets a signed-out caller start ClickHouse reads, up to three for a check that misses the cache. The limiter keeps one address from holding the `fees-paid` ClickHouse account busy, and that account's hourly quota and concurrency limit bound what gets past it.
+
 The origins stream has its own limiter too, at 6 requests per 60 seconds. It is the one endpoint whose cost is not bounded by its own request: a signed-in caller can ask for ten wallets climbed twenty hops, and each uncached hop is two or three throttled TronGrid calls on the queue live block sync shares. At the general 30-per-minute limit one caller could commission tens of thousands of provider calls and leave the block feed running behind.
 
 ### Async Error Handling
@@ -240,6 +285,7 @@ The controller validates all inputs with Zod schemas before reaching service cod
 | `signature` | string | min 1 character |
 | `address` (approval) | string | 34-42 characters |
 | `address` (counterparty) | string | 34-44 characters after trimming, then a checksum check |
+| `address` (fees paid) | string | 34-44 characters after trimming, then a checksum check |
 | `direction` | enum | `send` or `receive` |
 | `timestamp` | integer | 0-32,503,680,000 (optional) |
 | `blockNumber` | integer | 1-999,999,999,999 (optional) |
@@ -257,7 +303,7 @@ The module creates a "Tools" container node in the `main` namespace with child e
 
 | Section | `order` band | Core tools | Plugin cards |
 |---|---|---|---|
-| Energy and staking | 10–19 | Energy Estimator, Stake Calculator, Staking Rewards | Energy Pools, Resource Tracker |
+| Energy and staking | 10–19 | Energy Estimator, Stake Calculator, Staking Rewards, Fees Paid | Energy Pools, Resource Tracker |
 | Safety checks | 20–29 | Counterparty Check, Approval Checker, Address Origins | — |
 | Wallet utilities | 30–39 | Address Generator, Address Converter, Signature Verifier, Timestamp Converter | — |
 | Live network activity | 40–49 | — | Whales, TRC10 Tokens, Relic Tracker, Dust Tracker |
@@ -273,9 +319,9 @@ Every entry in `TOOL_PAGES` is marked `cmsPage` today, so the handler declares `
 
 ## Module Lifecycle
 
-**init() phase:** Stores injected dependencies, registers TransactionModel with the database service, resolves `IChainParametersService` from the service registry, builds a TronWeb instance from `TronGridClient`, creates the address, calculator, signature, approval, timestamp, address-origins, and staking rewards services, creates ToolsController, builds the counterparty check service over the injected chain reader and TronScan source and creates its controller, and binds `TOOLS_BOOTSTRAP_PAGES` with the injected `pageBootstrap` and creates `ToolsAdminController` over the resulting catalog. Does NOT mount routes or register menu items.
+**init() phase:** Stores injected dependencies, registers TransactionModel with the database service, resolves `IChainParametersService` from the service registry, builds a TronWeb instance from `TronGridClient`, creates the address, calculator, signature, approval, timestamp, address-origins, and staking rewards services, creates ToolsController, builds the counterparty check service over the injected chain reader and TronScan source and creates its controller, builds the fees paid service over its injected chain reader and creates its controller, and binds `TOOLS_BOOTSTRAP_PAGES` with the injected `pageBootstrap` and creates `ToolsAdminController` over the resulting catalog. Does NOT mount routes or register menu items.
 
-**run() phase:** Registers the Tools menu category and child items in the `main` namespace, the `/system/tools` entry under the System container, and the `tools-admin` tab row; registers the `http.sitemapEntries` handler that declares `/tools`; mounts the tools router at `/api/tools` with rate limiting and async error handling and the admin router at `/api/admin/tools`; registers every entry of `TOOL_FORM_WIDGET_TYPES` (`tools:stake-calculator`, `tools:energy-estimator`, `tools:timestamp-converter`, `tools:address-converter`, `tools:address-generator`, `tools:signature-verifier`, `tools:approval-checker`, `tools:address-origins`, `tools:counterparty-check`) and the `tools:staking-rewards` widget type on the injected `widgetsService`; and, when a scheduler is present, registers `tools:staking-rewards-refresh` with the module logger and starts a first refresh if nothing is stored.
+**run() phase:** Registers the Tools menu category and child items in the `main` namespace, the `/system/tools` entry under the System container, and the `tools-admin` tab row; registers the `http.sitemapEntries` handler that declares `/tools`; mounts the tools router at `/api/tools` with rate limiting and async error handling and the admin router at `/api/admin/tools`; registers every entry of `TOOL_FORM_WIDGET_TYPES` (`tools:stake-calculator`, `tools:energy-estimator`, `tools:timestamp-converter`, `tools:address-converter`, `tools:address-generator`, `tools:signature-verifier`, `tools:approval-checker`, `tools:address-origins`, `tools:counterparty-check`) and the `tools:staking-rewards` and `tools:fees-paid` widget types on the injected `widgetsService`; and, when a scheduler is present, registers `tools:staking-rewards-refresh` with the module logger and starts a first refresh if nothing is stored.
 
 ## Further Reading
 

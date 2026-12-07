@@ -44,7 +44,7 @@ import { MenuModule, MAIN_SYSTEM_CONTAINER_ID } from './modules/menu/index.js';
 import { LogsModule } from './modules/logs/index.js';
 import { DatabaseModule } from './modules/database/index.js';
 import { ClickHouseModule } from './modules/clickhouse/index.js';
-import { ClickHouseAccountsModule, ADDRESS_EXPLORER_ACCOUNT_ID, COUNTERPARTY_CHECK_ACCOUNT_ID } from './modules/clickhouse-accounts/index.js';
+import { ClickHouseAccountsModule, ADDRESS_EXPLORER_ACCOUNT_ID, COUNTERPARTY_CHECK_ACCOUNT_ID, FEES_PAID_ACCOUNT_ID } from './modules/clickhouse-accounts/index.js';
 import { AddressExplorerModule } from './modules/address-explorer/index.js';
 import { MarkdownModule } from './modules/markdown/index.js';
 import { PagesModule, PageService } from './modules/pages/index.js';
@@ -76,6 +76,8 @@ import { registerTransactionAiTools } from './modules/blockchain/transaction-ai-
 import { registerChainQueryAiTools } from './modules/blockchain/chain-query/registerChainQueryAiTools.js';
 import { createAddressActivityReader } from './modules/blockchain/chain-query/AddressActivityReader.js';
 import { createCounterpartyChainReader } from './modules/blockchain/chain-query/CounterpartyChainReader.js';
+import { createFeesPaidChainReader } from './modules/blockchain/chain-query/FeesPaidChainReader.js';
+import { AnonymousCallerKeyer } from './modules/mcp/services/AnonymousCallerKeyer.js';
 import { TronScanCounterpartySecuritySource } from './modules/tools/services/TronScanCounterpartySecuritySource.js';
 import { TronGridClient } from './modules/blockchain/tron-grid.client.js';
 import { BlockEmitter } from './modules/blockchain/block-emitter.js';
@@ -651,14 +653,20 @@ async function bootstrapInit(): Promise<BootstrapContext> {
     // ENABLE_SCHEDULER=false switches it off). The counterparty check's chain
     // reads run as their own ClickHouse account, like the address explorer's,
     // and its TronScan flags come from the providers module, which finished
-    // init() above.
+    // init() above. The fees paid check is public, so it reads as a third
+    // account of its own, and a signed-out caller's ClickHouse quota key is a
+    // hash of their network range. The hash uses the salt the traffic module
+    // and the MCP endpoint use, so no IP address reaches ClickHouse's query log.
+    const feesPaidCallerKeyer = new AnonymousCallerKeyer(env.TRAFFIC_IP_HASH_SALT || env.SESSION_SECRET || '');
     await toolsModule.init({
         ...sharedDeps,
         pageBootstrap: pagesModule.getPageBootstrapService(),
         widgetsService: widgetsModule.getWidgetsService(),
         scheduler: schedulerService,
         counterpartyChainReader: createCounterpartyChainReader(serviceRegistry, COUNTERPARTY_CHECK_ACCOUNT_ID),
-        counterpartySecuritySource: new TronScanCounterpartySecuritySource(TronScanClient.getInstance(), ProviderConfigService.getInstance())
+        counterpartySecuritySource: new TronScanCounterpartySecuritySource(TronScanClient.getInstance(), ProviderConfigService.getInstance()),
+        feesPaidChainReader: createFeesPaidChainReader(serviceRegistry, FEES_PAID_ACCOUNT_ID),
+        anonymousQuotaKey: ip => `anon:${feesPaidCallerKeyer.keyFor(ip)}`
     });
     // Notifications module: builds the category/channel registries, preference,
     // policy, and audit stores. Inits before ai-tools so its run() (which
