@@ -3,9 +3,10 @@
  * translatable content type shares, reached as `IContentService.translations()`.
  *
  * Why it exists: core runs the translation workflow — the stale check, the AI
- * Suggest request, the editor, and the list of translated addresses — once for
- * every type whose registration sets `translation`, so no content type needs
- * its own copy.
+ * Suggest request, the editor, the localization page's list of every
+ * translatable item, and the list of translated addresses — once for every
+ * type whose registration sets `translation`, so no content type needs its
+ * own copy.
  *
  * Storage is split the same way it is for the items themselves. Core keeps the
  * state of each translation — published, the fingerprint of the English text
@@ -30,6 +31,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type {
     ContentCurationState,
+    ContentTranslationFilter,
     HookDescriptor,
     IContent,
     IContentActor,
@@ -38,7 +40,11 @@ import type {
     IContentService,
     IContentTranslation,
     IContentTranslationContext,
+    IContentTranslationItem,
+    IContentTranslationItemPage,
+    IContentTranslationItemQuery,
     IContentTranslationOverview,
+    IContentTranslationProgress,
     IContentTranslationProposal,
     IContentTranslationProposalInput,
     IContentTranslationProposalOutcome,
@@ -57,13 +63,19 @@ import type {
     IServedContentTranslation,
     ISystemLogService,
     ITranslatableContentType,
+    ITranslatableContentTypeSummary,
     ITranslatableField,
     ITranslationProposals,
     ITranslationValueRecord,
     ITranslationValueStore,
     TranslationValues
 } from '@/types';
-import { DEFAULT_LANGUAGE, LANGUAGE_CODE_PATTERN, MAX_TRANSLATION_STATUS_IDS } from '@/types';
+import {
+    DEFAULT_LANGUAGE,
+    LANGUAGE_CODE_PATTERN,
+    MAX_CONTENT_TRANSLATION_PAGE_SIZE,
+    MAX_TRANSLATION_STATUS_IDS
+} from '@/types';
 import { HOOKS } from '../hooks/registry.js';
 import { buildContentChangeSet } from './buildContentChangeSet.js';
 import { ContentError } from './content-error.js';
@@ -92,6 +104,158 @@ const SUPERSEDED_DECIDER = 'system:translation-superseded';
  * A path holding one of them would cover addresses the item is not served at.
  */
 const ROUTE_PATTERN_CHARACTERS = /[:*\s]/;
+
+/**
+ * Most live items of one type that a Content tab listing or a language summary
+ * reads. `list` orders items by creation, so every listing reads the type's
+ * items to sort them by last change, and a status filter or a summary also
+ * reads the English text of each translated one for the stale check. The cap
+ * keeps one admin request bounded. It sits far above the size of any
+ * translatable type today, whose items number in the hundreds at most. A type
+ * holding more is judged by its most recently created items, and a warning is
+ * logged so the shortfall is visible.
+ */
+export const MAX_CONTENT_TRANSLATION_SCAN = 2000;
+
+/**
+ * Rows asked of `IContentService.list` per call while scanning a type. It is
+ * the most `list` returns in one call; the scan keeps reading until it has
+ * every row it wants, so a smaller cap in `list` only costs extra calls.
+ */
+const SCAN_BATCH_SIZE = 500;
+
+/** Items per Content tab page when the caller names no `limit`. */
+const DEFAULT_CONTENT_TRANSLATION_PAGE_SIZE = 50;
+
+/** Every status filter the Content tab offers, for checking a caller's value. */
+const CONTENT_TRANSLATION_FILTERS: ReadonlyArray<ContentTranslationFilter> = ['all', 'missing', 'stale', 'draft', 'published', 'proposal'];
+
+/**
+ * The state of an item's translation into one language. Every item is in
+ * exactly one, which is what lets a language's counts add up to its items.
+ */
+type TranslationState = Exclude<ContentTranslationFilter, 'all' | 'proposal'>;
+
+/** The field of a language's progress each translation state is counted in. */
+const PROGRESS_FIELD: Record<TranslationState, 'published' | 'stale' | 'drafts' | 'missing'> = {
+    published: 'published',
+    stale: 'stale',
+    draft: 'drafts',
+    missing: 'missing'
+};
+
+/**
+ * Accept only an exact, root-relative path from a type's `listPublicPaths`,
+ * because a path holding a route pattern character would cover addresses the
+ * item is not served at.
+ */
+function isExactPublicPath(path: string): boolean {
+    return path.startsWith('/') && !ROUTE_PATTERN_CHARACTERS.test(path);
+}
+
+/**
+ * Order core rows most recently changed first, as the Content tab lists them.
+ * Rows changed in the same millisecond fall back to their id, so paging with
+ * an offset neither repeats nor skips a row between requests.
+ *
+ * @param a - One core row.
+ * @param b - The other core row.
+ * @returns A negative number when `a` comes first, positive when `b` does.
+ */
+function byMostRecentlyChanged(a: IContent, b: IContent): number {
+    const difference = new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    let order = difference;
+    if (difference === 0) {
+        order = a.id < b.id ? 1 : (a.id > b.id ? -1 : 0);
+    }
+
+    return order;
+}
+
+/**
+ * Place an item's translation into one language in exactly one state, from
+ * the same status the admin lists show as badges, so the Content tab's filter,
+ * the Languages tab's counts, and the badges always agree. Visitors are served
+ * nothing in a language whose translation is soft-deleted or only proposed, so
+ * both count as missing. A stale translation is stale whether or not it is
+ * published, because it needs another pass either way.
+ *
+ * @param status - The item's status in the language, or undefined when it has
+ *   neither a translation nor a proposal in it.
+ * @returns The translation's state.
+ */
+function classifyTranslation(status: IContentTranslationStatus | undefined): TranslationState {
+    let state: TranslationState = 'missing';
+    if (status?.saved && !status.deleted) {
+        if (status.stale) {
+            state = 'stale';
+        } else {
+            state = status.published ? 'published' : 'draft';
+        }
+    }
+
+    return state;
+}
+
+/**
+ * Decide whether an item belongs in a status-filtered Content tab listing.
+ * A proposal sits beside a translation in any state, so the `proposal` filter
+ * is judged on its own rather than as a fifth state.
+ *
+ * @param statuses - Every status the item has, one per language.
+ * @param language - The language the filter is judged against.
+ * @param filter - The status the operator asked for.
+ * @returns True when the item's translation into the language matches.
+ */
+function matchesTranslationFilter(
+    statuses: ReadonlyArray<IContentTranslationStatus> | undefined,
+    language: string,
+    filter: Exclude<ContentTranslationFilter, 'all'>
+): boolean {
+    const status = statuses?.find((candidate) => candidate.language === language);
+
+    return filter === 'proposal' ? status?.proposalPending === true : classifyTranslation(status) === filter;
+}
+
+/**
+ * Check a caller's status filter, since the route passes the query string on
+ * unchecked and an unknown value would otherwise match nothing in silence.
+ *
+ * @param status - The caller's filter; absent means every item.
+ * @returns The filter to apply.
+ * @throws Error when the value is not one the Content tab offers.
+ */
+function parseStatusFilter(status: unknown): ContentTranslationFilter {
+    const filter = status === undefined ? 'all' : status;
+    if (!CONTENT_TRANSLATION_FILTERS.includes(filter as ContentTranslationFilter)) {
+        throw new ContentTranslationInputError(`"${String(status)}" is not a translation status; use one of ${CONTENT_TRANSLATION_FILTERS.join(', ')}`);
+    }
+
+    return filter as ContentTranslationFilter;
+}
+
+/**
+ * Read a page size or offset, keeping it inside its range. A value that is
+ * not a number is refused rather than replaced by the default, so a mistyped
+ * query is reported instead of quietly showing a different page.
+ *
+ * @param value - The caller's value; absent takes the fallback.
+ * @param name - The field's name, for the refusal message.
+ * @param fallback - The value used when the caller gives none.
+ * @param min - The smallest value accepted.
+ * @param max - The largest value accepted; anything above is lowered to it.
+ * @returns A whole number between `min` and `max`.
+ * @throws Error when the value is not a finite number. `Number.isFinite`
+ *   does not convert its argument, so a string from an untyped caller is
+ *   refused too.
+ */
+function readPageNumber(value: number | undefined, name: string, fallback: number, min: number, max: number): number {
+    if (value !== undefined && !Number.isFinite(value)) {
+        throw new ContentTranslationInputError(`${name} must be a number`);
+    }
+
+    return value === undefined ? fallback : Math.min(max, Math.max(min, Math.floor(value)));
+}
 
 /**
  * Read one translated value as display text, joining a list with commas, so
@@ -139,6 +303,19 @@ function customAfterApproval(
 interface ITranslatableEntry {
     type: IManagedContentType<IContent, unknown, unknown>;
     translation: ITranslatableContentType<IContent>;
+}
+
+/**
+ * A type's scanned rows together with the fact that the scan was capped,
+ * so a listing and a language summary can both disclose a partial read
+ * rather than presenting part of a type as all of it.
+ */
+interface IScannedItems {
+    /** The live core rows that were read, most recently changed first. */
+    rows: IContent[];
+
+    /** True when the type holds more live items than one scan reads. */
+    truncated: boolean;
 }
 
 /**
@@ -215,8 +392,11 @@ export interface IContentTranslationServiceDependencies {
     database: IDatabaseService;
     /** Runs the `content.before*` veto hooks. */
     hookRegistry: IHookRegistry;
-    /** Reads items at the version an admin or a visitor sees. */
-    reader: Pick<IContentService, 'readAdmin' | 'readPublic'>;
+    /**
+     * Reads items at the version an admin or a visitor sees, and lists and
+     * counts a type's live items for the localization page's Content tab.
+     */
+    reader: Pick<IContentService, 'readAdmin' | 'readPublic' | 'list' | 'count'>;
     /** Looks up a registered managed type by id. */
     getType: (typeId: string) => IManagedContentType<IContent, unknown, unknown> | undefined;
     /** Lists every registered managed type. */
@@ -310,8 +490,8 @@ export class ContentTranslationService implements IContentTranslationService {
     /**
      * Summarize the translations of a batch of items for an admin list. The
      * state rows come from core's own collection in one query; the English
-     * text is read only for items that have translations, so the stale flag
-     * can be worked out, and the translated text is never read.
+     * text is read only for items with a translation that tracks it, so the
+     * stale flag can be worked out, and the translated text is never read.
      *
      * @param typeId - The managed content type.
      * @param ids - Core content ids of the listed items; at most
@@ -324,52 +504,118 @@ export class ContentTranslationService implements IContentTranslationService {
     ): Promise<Record<string, IContentTranslationStatus[]>> {
         const entry = this.requireTranslatable(typeId);
         const wanted = Array.from(new Set(ids.map((id) => String(id)))).slice(0, MAX_TRANSLATION_STATUS_IDS);
-        const states = wanted.length > 0
-            ? await this.collection().find({ contentId: { $in: wanted } }).sort({ language: 1 }).toArray()
-            : [];
-        const proposals = wanted.length > 0
-            ? await this.proposalCollection().find({ contentId: { $in: wanted } }, { projection: { contentId: 1, language: 1 } }).toArray()
-            : [];
-        const proposed = new Set(proposals.map((proposal) => `${proposal.contentId}\u0000${proposal.language}`));
-        const translatedIds = Array.from(new Set(states.map((state) => state.contentId)));
-        const englishHashes = await this.englishHashes(entry, translatedIds);
 
-        const summary: Record<string, IContentTranslationStatus[]> = {};
-        const saved = new Set<string>();
-        for (const state of states) {
-            const key = `${state.contentId}\u0000${state.language}`;
-            saved.add(key);
-            const statuses = summary[state.contentId] ?? [];
-            statuses.push({
-                language: state.language,
-                published: state.published,
-                stale: isStale(state, englishHashes.get(state.contentId)),
-                custom: state.custom === true,
-                deleted: Boolean(state.deletedAt),
-                saved: true,
-                proposalPending: proposed.has(key)
+        return Object.fromEntries(await this.collectStatuses(entry, wanted));
+    }
+
+    /**
+     * List every registered translatable type with its live item count, for
+     * the localization page's type picker. The registry is read on every
+     * call, so a plugin's type appears once the plugin registers it and drops
+     * out when the plugin is disabled, with nothing to configure here.
+     *
+     * @returns Each translatable type, ordered by label.
+     */
+    async listTranslatableTypes(): Promise<ITranslatableContentTypeSummary[]> {
+        const summaries: ITranslatableContentTypeSummary[] = [];
+        for (const entry of this.listTranslatableEntries()) {
+            summaries.push({
+                typeId: entry.type.typeId,
+                label: entry.type.label,
+                itemCount: await this.deps.reader.count({ typeId: entry.type.typeId })
             });
-            summary[state.contentId] = statuses;
         }
-        // A proposal into a language with no saved translation still belongs
-        // in the list, so an operator sees there is something to review.
-        for (const proposal of proposals) {
-            if (!saved.has(`${proposal.contentId}\u0000${proposal.language}`)) {
-                const statuses = summary[proposal.contentId] ?? [];
-                statuses.push({
-                    language: proposal.language,
-                    published: false,
-                    stale: false,
-                    custom: false,
-                    deleted: false,
-                    saved: false,
-                    proposalPending: true
-                });
-                summary[proposal.contentId] = statuses.sort((a, b) => a.language.localeCompare(b.language));
+
+        return summaries.sort((a, b) => a.label.localeCompare(b.label) || a.typeId.localeCompare(b.typeId));
+    }
+
+    /**
+     * List one page of a type's live items for the localization page's
+     * Content tab, most recently changed first. With a status filter, every
+     * item of the type is placed in a state for the language first, so the
+     * page and the total cover the whole type rather than one page of it.
+     * Without one, only the page's own items have their statuses read. The
+     * title comes from the type's `describe`, and the public path from its
+     * `listPublicPaths` at the served version, or the latest edit when no
+     * version is served yet.
+     *
+     * @param query - The type, the optional language and status filter, and the page.
+     * @returns The page of items, the total the filter matched, and whether
+     *   the scan cap left older items out.
+     * @throws ContentError `unknown-type` when the type is not registered or
+     *   not translatable.
+     * @throws Error when the status is unknown, a status other than `all`
+     *   comes without a language, the language is malformed or the default
+     *   language, or `limit` or `offset` is not a number.
+     */
+    async listTranslationItems(query: IContentTranslationItemQuery): Promise<IContentTranslationItemPage> {
+        const entry = this.requireTranslatable(query.typeId);
+        const status = parseStatusFilter(query.status);
+        const language = status === 'all' ? undefined : this.requireFilterLanguage(query.language, status);
+        const limit = readPageNumber(query.limit, 'limit', DEFAULT_CONTENT_TRANSLATION_PAGE_SIZE, 1, MAX_CONTENT_TRANSLATION_PAGE_SIZE);
+        const offset = readPageNumber(query.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
+        const { rows, truncated } = await this.scanLiveItems(entry);
+
+        let matching = rows;
+        let statuses = new Map<string, IContentTranslationStatus[]>();
+        if (language !== undefined && status !== 'all') {
+            statuses = await this.collectStatuses(entry, rows.map((row) => row.id));
+            matching = rows.filter((row) => matchesTranslationFilter(statuses.get(row.id), language, status));
+        }
+        const page = matching.slice(offset, offset + limit);
+        if (language === undefined) {
+            statuses = await this.collectStatuses(entry, page.map((row) => row.id));
+        }
+        const english = await this.loadEnglishItems(entry, page.map((row) => row.id));
+
+        return {
+            typeId: entry.type.typeId,
+            items: await Promise.all(page.map((row) => this.describeItem(entry, row, english.get(row.id), statuses.get(row.id) ?? []))),
+            total: matching.length,
+            limit,
+            offset,
+            truncated
+        };
+    }
+
+    /**
+     * Count, for each language, how many live items of every translatable
+     * type are published, stale, drafts, missing, and waiting on a proposal.
+     * Each item is placed by the same rule the Content tab filters by, so a
+     * count here matches the length of the filtered list it leads to.
+     *
+     * @param languages - The language codes to count; repeats are counted once.
+     * @returns One entry per distinct language, in the order first given.
+     * @throws Error when a code is malformed or the default language.
+     */
+    async summarizeLanguages(languages: ReadonlyArray<string>): Promise<IContentTranslationProgress[]> {
+        const progress: IContentTranslationProgress[] = [];
+        for (const language of languages) {
+            this.requireLanguage(language);
+            if (!progress.some((entry) => entry.language === language)) {
+                progress.push({ language, items: 0, published: 0, stale: 0, drafts: 0, missing: 0, proposals: 0, truncated: false });
+            }
+        }
+        const entries = progress.length > 0 ? this.listTranslatableEntries() : [];
+        for (const entry of entries) {
+            const { rows, truncated } = await this.scanLiveItems(entry);
+            const statuses = await this.collectStatuses(entry, rows.map((row) => row.id));
+            for (const row of rows) {
+                for (const counts of progress) {
+                    const status = statuses.get(row.id)?.find((candidate) => candidate.language === counts.language);
+                    counts.items += 1;
+                    counts[PROGRESS_FIELD[classifyTranslation(status)]] += 1;
+                    counts.proposals += status?.proposalPending ? 1 : 0;
+                }
+            }
+            if (truncated) {
+                for (const counts of progress) {
+                    counts.truncated = true;
+                }
             }
         }
 
-        return summary;
+        return progress;
     }
 
     /**
@@ -912,10 +1158,7 @@ export class ContentTranslationService implements IContentTranslationService {
      */
     async listLocalizedRoutes(): Promise<IPublicLocalizedRoute[]> {
         const routes = new Map<string, Set<string>>();
-        for (const type of this.deps.listTypes()) {
-            if (!type.translation) {
-                continue;
-            }
+        for (const { type, translation } of this.listTranslatableEntries()) {
             const states = await this.collection()
                 .find(
                     { typeId: type.typeId, published: true, deletedAt: { $exists: false } },
@@ -933,8 +1176,7 @@ export class ContentTranslationService implements IContentTranslationService {
                 : [];
             for (const item of items) {
                 const languages = languagesById.get(item.id) ?? new Set<string>();
-                const paths = type.translation.listPublicPaths(item)
-                    .filter((path) => path.startsWith('/') && !ROUTE_PATTERN_CHARACTERS.test(path));
+                const paths = translation.listPublicPaths(item).filter(isExactPublicPath);
                 for (const path of paths) {
                     const merged = routes.get(path) ?? new Set<string>();
                     languages.forEach((language) => merged.add(language));
@@ -1290,6 +1532,24 @@ export class ContentTranslationService implements IContentTranslationService {
     }
 
     /**
+     * List the registered types that take part in translation, read from the
+     * registry on every call so a plugin's type is included only while it is
+     * registered.
+     *
+     * @returns Each translatable type with its translation side, in registration order.
+     */
+    private listTranslatableEntries(): ITranslatableEntry[] {
+        const entries: ITranslatableEntry[] = [];
+        for (const type of this.deps.listTypes()) {
+            if (type.translation) {
+                entries.push({ type, translation: type.translation });
+            }
+        }
+
+        return entries;
+    }
+
+    /**
      * Refuse a translation write from anyone but a curator. Translations are
      * not reviewed, so letting anyone else write one would put unchecked text
      * in front of visitors.
@@ -1323,6 +1583,25 @@ export class ContentTranslationService implements IContentTranslationService {
         }
 
         return;
+    }
+
+    /**
+     * Check the language a status filter is judged against. Every state but
+     * `all` describes a translation into one language, so the filter means
+     * nothing without one.
+     *
+     * @param language - The caller's language code.
+     * @param status - The filter, named in the refusal.
+     * @returns The checked language code.
+     * @throws Error when the language is absent, malformed, or the default language.
+     */
+    private requireFilterLanguage(language: string | undefined, status: ContentTranslationFilter): string {
+        if (language === undefined || language === '') {
+            throw new ContentTranslationInputError(`The "${status}" status filter needs a language to judge items against`);
+        }
+        this.requireLanguage(language);
+
+        return language;
     }
 
     /**
@@ -1395,9 +1674,32 @@ export class ContentTranslationService implements IContentTranslationService {
     }
 
     /**
-     * Fingerprint the English text of a batch of items in two reads, the same
-     * version rule `loadEnglish` applies one item at a time: the version
-     * visitors are served, else the latest edit.
+     * Load a batch of items at the English version translators work from, in
+     * two reads, by the same rule `loadEnglish` applies one item at a time:
+     * the version visitors are served, else the latest edit.
+     *
+     * @param entry - The managed type.
+     * @param ids - Core content ids of the items.
+     * @returns Each found item, keyed by content id.
+     */
+    private async loadEnglishItems(entry: ITranslatableEntry, ids: ReadonlyArray<string>): Promise<Map<string, IContent>> {
+        const items = new Map<string, IContent>();
+        if (ids.length > 0) {
+            const served = await this.deps.reader.readPublic(entry.type.typeId, ids);
+            const servedIds = new Set(served.map((item) => item.id));
+            const unserved = ids.filter((id) => !servedIds.has(id));
+            const latest = unserved.length > 0 ? await this.deps.reader.readAdmin(entry.type.typeId, unserved) : [];
+            for (const item of [...served, ...latest]) {
+                items.set(item.id, item);
+            }
+        }
+
+        return items;
+    }
+
+    /**
+     * Fingerprint the English text of a batch of items, so the stale flag of
+     * many translations is worked out from one batched read.
      *
      * @param entry - The managed type.
      * @param ids - Core content ids of the items.
@@ -1405,17 +1707,173 @@ export class ContentTranslationService implements IContentTranslationService {
      */
     private async englishHashes(entry: ITranslatableEntry, ids: ReadonlyArray<string>): Promise<Map<string, string>> {
         const hashes = new Map<string, string>();
-        if (ids.length > 0) {
-            const served = await this.deps.reader.readPublic(entry.type.typeId, ids);
-            const servedIds = new Set(served.map((item) => item.id));
-            const unserved = ids.filter((id) => !servedIds.has(id));
-            const latest = unserved.length > 0 ? await this.deps.reader.readAdmin(entry.type.typeId, unserved) : [];
-            for (const item of [...served, ...latest]) {
-                hashes.set(item.id, this.hashValues(entry.translation.translatableFields, entry.translation.extractTranslatable(item)));
-            }
+        for (const [id, item] of await this.loadEnglishItems(entry, ids)) {
+            hashes.set(id, this.hashValues(entry.translation.translatableFields, entry.translation.extractTranslatable(item)));
         }
 
         return hashes;
+    }
+
+    /**
+     * Build the status of every translation and open proposal of a batch of
+     * items, the one rule behind the admin lists' badges, the Content tab's
+     * filter, and the Languages tab's counts. The states and proposals come
+     * from core's collections in one query each. English text is read only
+     * for items with a translation that is not custom, since a custom
+     * translation is never stale whatever the English says.
+     *
+     * @param entry - The translatable type the items belong to.
+     * @param ids - Core content ids of the items.
+     * @returns Each item's statuses, ordered by language, keyed by content id.
+     *   Items with neither a translation nor a proposal are left out.
+     */
+    private async collectStatuses(
+        entry: ITranslatableEntry,
+        ids: ReadonlyArray<string>
+    ): Promise<Map<string, IContentTranslationStatus[]>> {
+        const wanted = [...ids];
+        const states = wanted.length > 0
+            ? await this.collection().find({ contentId: { $in: wanted } }).toArray()
+            : [];
+        const proposals = wanted.length > 0
+            ? await this.proposalCollection().find({ contentId: { $in: wanted } }, { projection: { contentId: 1, language: 1 } }).toArray()
+            : [];
+        const proposed = new Set(proposals.map((proposal) => `${proposal.contentId}\u0000${proposal.language}`));
+        const tracking = Array.from(new Set(states.filter((state) => state.custom !== true).map((state) => state.contentId)));
+        const englishHashes = await this.englishHashes(entry, tracking);
+
+        const summary = new Map<string, IContentTranslationStatus[]>();
+        const saved = new Set<string>();
+        for (const state of states) {
+            const key = `${state.contentId}\u0000${state.language}`;
+            saved.add(key);
+            const statuses = summary.get(state.contentId) ?? [];
+            statuses.push({
+                language: state.language,
+                published: state.published,
+                stale: isStale(state, englishHashes.get(state.contentId)),
+                custom: state.custom === true,
+                deleted: Boolean(state.deletedAt),
+                saved: true,
+                proposalPending: proposed.has(key)
+            });
+            summary.set(state.contentId, statuses);
+        }
+        // A proposal into a language with no saved translation still belongs
+        // in the list, so an operator sees there is something to review.
+        for (const proposal of proposals) {
+            if (!saved.has(`${proposal.contentId}\u0000${proposal.language}`)) {
+                const statuses = summary.get(proposal.contentId) ?? [];
+                statuses.push({
+                    language: proposal.language,
+                    published: false,
+                    stale: false,
+                    custom: false,
+                    deleted: false,
+                    saved: false,
+                    proposalPending: true
+                });
+                summary.set(proposal.contentId, statuses);
+            }
+        }
+        for (const statuses of summary.values()) {
+            statuses.sort((a, b) => a.language.localeCompare(b.language));
+        }
+
+        return summary;
+    }
+
+    /**
+     * Read the core rows of a type's live items, most recently changed first,
+     * and report whether the cap left any of them out. `list` orders by
+     * creation, so the rows are read in batches and sorted here by
+     * `updatedAt`. Only core rows are read, never the type's own storage. At
+     * most `MAX_CONTENT_TRANSLATION_SCAN` rows are read; a type holding more
+     * is represented by its most recently created items, and a warning is
+     * logged. The caller carries `truncated` out to the admin page, because a
+     * logged warning does not tell the administrator reading the list and the
+     * counts that either one is short.
+     *
+     * @param entry - The translatable type to scan.
+     * @returns The type's live core rows, most recently changed first, with
+     *   `truncated` set when the type holds more items than one scan reads.
+     */
+    private async scanLiveItems(entry: ITranslatableEntry): Promise<IScannedItems> {
+        const typeId = entry.type.typeId;
+        const total = await this.deps.reader.count({ typeId });
+        const wanted = Math.min(total, MAX_CONTENT_TRANSLATION_SCAN);
+        const rows = new Map<string, IContent>();
+        let skip = 0;
+        let more = wanted > 0;
+        while (more) {
+            const batch = await this.deps.reader.list({ typeId, limit: Math.min(SCAN_BATCH_SIZE, wanted - skip), skip });
+            for (const row of batch) {
+                rows.set(row.id, row);
+            }
+            skip += batch.length;
+            more = batch.length > 0 && skip < wanted;
+        }
+        const truncated = total > MAX_CONTENT_TRANSLATION_SCAN;
+        if (truncated) {
+            this.deps.logger.warn(
+                { typeId, total, scanned: rows.size, cap: MAX_CONTENT_TRANSLATION_SCAN },
+                'Translatable type holds more items than one translation listing reads; the oldest are left out of the Content tab and the language counts'
+            );
+        }
+
+        return { rows: [...rows.values()].sort(byMostRecentlyChanged), truncated };
+    }
+
+    /**
+     * Build one row of the Content tab: enough to recognise the item, open
+     * its address, and see its languages, without reading translated text.
+     *
+     * @param entry - The translatable type the item belongs to.
+     * @param row - The item's core row, which supplies its last change.
+     * @param english - The item at the version translators work from, for its
+     *   public path; undefined when the type returned no record for it.
+     * @param statuses - The item's translation statuses, ordered by language.
+     * @returns The listed item.
+     */
+    private async describeItem(
+        entry: ITranslatableEntry,
+        row: IContent,
+        english: IContent | undefined,
+        statuses: IContentTranslationStatus[]
+    ): Promise<IContentTranslationItem> {
+        const [publicPath] = english ? entry.translation.listPublicPaths(english).filter(isExactPublicPath) : [];
+
+        return {
+            contentId: row.id,
+            title: await this.describeTitle(entry, row.id),
+            publicPath: publicPath ?? null,
+            updatedAt: new Date(row.updatedAt).toISOString(),
+            statuses
+        };
+    }
+
+    /**
+     * Read an item's title from its type's `describe`, the way the curation
+     * queue names it. A type's `describe` can read storage and is plugin
+     * code, so a failure is logged and the content id shown instead, rather
+     * than one item breaking the whole list.
+     *
+     * @param entry - The translatable type the item belongs to.
+     * @param id - Core content id of the item; managed types take `{ id }` as the ref.
+     * @returns The title, or the content id when the type gives none.
+     */
+    private async describeTitle(entry: ITranslatableEntry, id: string): Promise<string> {
+        let title = id;
+        try {
+            const descriptor = await entry.type.describe({ id });
+            if (typeof descriptor?.title === 'string' && descriptor.title.trim() !== '') {
+                title = descriptor.title;
+            }
+        } catch (error) {
+            this.deps.logger.warn({ error, typeId: entry.type.typeId, id }, 'Content type failed to describe an item for the translation list; showing its id');
+        }
+
+        return title;
     }
 
     /**

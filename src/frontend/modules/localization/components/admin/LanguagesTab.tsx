@@ -14,9 +14,12 @@
  * The tab is one panel. The add form opens from the panel header and sits
  * above the table, and the consequences of switching a language on or off are
  * stated in the toast that confirms the switch, where the administrator reads
- * them at the moment they apply. Each count column shows three numbers in the
+ * them at the moment they apply. Each count column shows its numbers in the
  * status colours, with the words written once in its header, so the table
- * fits a tablet and stacks only on a phone.
+ * fits a tablet and stacks only on a phone. Two columns count interface text;
+ * the Content column counts managed content of every type, read from core's
+ * content service, and says "unavailable" rather than blocking the tab when
+ * that read fails.
  *
  * Like the other `/system` managers it fetches its own data on mount: the
  * SSR + Live Updates rule covers public pages, and admin surfaces are exempt
@@ -25,9 +28,9 @@
  * @module modules/localization/components/admin/LanguagesTab
  */
 
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { MessageSquareText, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { ILanguageSummary, ITranslationProgress, LanguageDirection } from '@/types';
+import type { IContentTranslationProgress, ILanguageSummary, ITranslationProgress, LanguageDirection } from '@/types';
 import { Panel } from '../../../../components/ui/Panel';
 import { Button } from '../../../../components/ui/Button';
 import { IconButton } from '../../../../components/ui/IconButton';
@@ -40,6 +43,7 @@ import { ConfirmDialog } from '../../../../components/ui/ConfirmDialog';
 import { useToast } from '../../../../components/ui/ToastProvider';
 import { useModal } from '../../../../components/ui/ModalProvider';
 import { CountryFlag } from '../../../../components/ui/CountryFlag';
+import { getTranslationProgress } from '../../../content';
 import { createLanguage, deleteLanguage, listLanguages, updateLanguage } from '../../api/client';
 import { InlineAddForm } from './InlineAddForm';
 import { LanguageDetailsDialog } from './LanguageDetailsDialog';
@@ -60,14 +64,47 @@ const ADD_FORM_ID = 'localization-add-language';
 const COUNT = new Intl.NumberFormat('en');
 
 /**
- * The three counts in the order the legend names them, each with the class
- * that colours it. One list, so the legend and every cell cannot disagree
- * about which number is which.
+ * The content counts drawn in the Content column, which leave out the
+ * language code, the item total, and the flag saying the counts are partial.
  */
-const PROGRESS_PARTS: ReadonlyArray<{ status: keyof ITranslationProgress; className: string }> = [
-    { status: 'translated', className: styles.progress_translated },
-    { status: 'stale', className: styles.progress_stale },
-    { status: 'missing', className: styles.progress_missing }
+type ContentCount = Exclude<keyof IContentTranslationProgress, 'language' | 'items' | 'truncated'>;
+
+/** One number in a set of counts: the field it reads, the word naming it, and the class that colours it. */
+interface IProgressPart<TKey extends string> {
+    /** The count's field on the progress record. */
+    key: TKey;
+
+    /** The word the legend shows and a screen reader hears after the number. */
+    word: string;
+
+    /** The class that gives the count its status colour. */
+    className: string;
+}
+
+/**
+ * The three interface text counts in the order the legend names them, each
+ * with the class that colours it. One list, so the legend and every cell
+ * cannot disagree about which number is which.
+ */
+const KEY_PARTS: ReadonlyArray<IProgressPart<keyof ITranslationProgress>> = [
+    { key: 'translated', word: 'translated', className: styles.progress_translated },
+    { key: 'stale', word: 'stale', className: styles.progress_stale },
+    { key: 'missing', word: 'missing', className: styles.progress_missing }
+];
+
+/**
+ * The five content counts, in the order the editor's states run: served,
+ * behind the English, saved but not served, never saved, and waiting for
+ * review. Published, stale, drafts, and missing divide the items between
+ * them; proposals are counted on their own because a proposal can sit beside
+ * any of those states.
+ */
+const CONTENT_PARTS: ReadonlyArray<IProgressPart<ContentCount>> = [
+    { key: 'published', word: 'published', className: styles.progress_translated },
+    { key: 'stale', word: 'stale', className: styles.progress_stale },
+    { key: 'drafts', word: 'drafts', className: styles.progress_drafts },
+    { key: 'missing', word: 'missing', className: styles.progress_missing },
+    { key: 'proposals', word: 'proposals', className: styles.progress_proposals }
 ];
 
 /** What the On published routes counts cover, for that column's tooltip. */
@@ -76,20 +113,24 @@ const PUBLISHED_ROUTES_TITLE = 'Keys rendered on routes published in the languag
 /** What the All keys counts cover, for that column's tooltip. */
 const ALL_KEYS_TITLE = 'Every key the site has reported, including text seen only on pages not yet published in the language';
 
+/** What the Content counts cover, for that column's tooltip. */
+const CONTENT_TITLE = 'Translatable content items of every type, such as pages and posts. Translate them from the Content tab. A type holding more items than one read covers is counted by its newest items only, and the panel header then says the content counts are partial';
+
 /**
- * Name the three counts in their colours. The column headers carry it, and so
+ * Name a set of counts in their colours. The column headers carry it, and so
  * does a line above the table once the rows stack and the headers are hidden,
  * so the words appear once rather than in every cell.
  *
- * @returns The coloured "translated / stale / missing" key.
+ * @param props.parts - The counts to name, in the order the cells show them.
+ * @returns The coloured key, such as "translated / stale / missing".
  */
-function ProgressLegend() {
+function ProgressLegend<TKey extends string>({ parts }: { parts: ReadonlyArray<IProgressPart<TKey>> }) {
     return (
         <span className={styles.progress}>
-            {PROGRESS_PARTS.map((part, index) => (
-                <Fragment key={part.status}>
+            {parts.map((part, index) => (
+                <Fragment key={part.key}>
                     {index > 0 && <span className={styles.progress_separator} aria-hidden="true">/</span>}
-                    <span className={part.className}>{part.status}</span>
+                    <span className={part.className}>{part.word}</span>
                 </Fragment>
             ))}
         </span>
@@ -97,28 +138,34 @@ function ProgressLegend() {
 }
 
 /**
- * Show one set of translation counts as three numbers in the status colours.
- * The table shows two sets per language, one for the routes published in it
- * and one for every key, so one component draws both to keep them alike. Each
- * number carries its word as visually hidden text, so a screen reader hears
- * "1,206 translated" rather than a bare figure.
+ * Show one set of counts as numbers in the status colours. The table shows
+ * three sets per language, two for interface text and one for content, so one
+ * component draws all of them to keep them alike. Each number carries its
+ * word as visually hidden text, so a screen reader hears "1,206 translated"
+ * rather than a bare figure.
  *
- * @param props.progress - The translated, stale, and missing counts to show.
+ * @param props.parts - Which counts to show, in order, with their colours.
+ * @param props.counts - The record holding a number for each part. It may
+ *        carry other fields, such as a language code, so the key type is
+ *        inferred from `parts` alone and `counts` is only checked against it.
  * @returns The counts; a zero is drawn quietly rather than left out, so each
  *          number stays in the place the legend gives it.
  */
-function ProgressFigures({ progress }: { progress: ITranslationProgress }) {
+function ProgressFigures<TKey extends string>({ parts, counts }: {
+    parts: ReadonlyArray<IProgressPart<TKey>>;
+    counts: NoInfer<Record<TKey, number>>;
+}) {
     return (
         <span className={styles.progress}>
-            {PROGRESS_PARTS.map((part, index) => {
-                const value = progress[part.status];
-                const text = `${COUNT.format(value)} ${part.status}`;
+            {parts.map((part, index) => {
+                const value = counts[part.key];
+                const text = `${COUNT.format(value)} ${part.word}`;
                 return (
-                    <Fragment key={part.status}>
+                    <Fragment key={part.key}>
                         {index > 0 && <span className={styles.progress_separator} aria-hidden="true">/</span>}
                         <span className={value === 0 ? styles.progress_zero : part.className} title={text}>
                             {COUNT.format(value)}
-                            <span className={styles.visually_hidden}> {part.status}</span>
+                            <span className={styles.visually_hidden}> {part.word}</span>
                         </span>
                     </Fragment>
                 );
@@ -131,11 +178,20 @@ function ProgressFigures({ progress }: { progress: ITranslationProgress }) {
  * Sum up the language list for the panel's meta line.
  *
  * @param languages - The configured languages.
- * @returns A short line such as "8 languages · 5 enabled".
+ * @param contentItems - How many translatable content items exist, once the
+ *        content counts have loaded, so the reader knows what the Content
+ *        column's numbers add up to.
+ * @param contentPartial - Whether core read only part of some type's items,
+ *        so the line does not present partial content counts as complete.
+ * @returns A short line such as "8 languages · 5 enabled · 42 content items".
  */
-function describeLanguages(languages: ILanguageSummary[]): string {
+function describeLanguages(languages: ILanguageSummary[], contentItems: number | undefined, contentPartial: boolean): string {
     const enabled = languages.filter(language => language.enabled).length;
-    return `${languages.length} ${languages.length === 1 ? 'language' : 'languages'} · ${enabled} enabled`;
+    const items = contentItems === undefined
+        ? ''
+        : ` · ${COUNT.format(contentItems)} content ${contentItems === 1 ? 'item' : 'items'}`;
+    const partial = contentPartial ? ' · content counts partial' : '';
+    return `${languages.length} ${languages.length === 1 ? 'language' : 'languages'} · ${enabled} enabled${items}${partial}`;
 }
 
 /**
@@ -150,6 +206,19 @@ export function LanguagesTab() {
     const [form, setForm] = useState(EMPTY_FORM);
     const [adding, setAdding] = useState(false);
     const [creating, setCreating] = useState(false);
+    // Content counts keyed by language code. Undefined until the first read
+    // answers, so a cell never claims zero before it knows.
+    const [contentProgress, setContentProgress] = useState<Record<string, IContentTranslationProgress> | undefined>(undefined);
+    // The reason the last content read failed, or null. The rest of the tab
+    // works without the counts, so a failure only marks their cells.
+    const [contentProgressError, setContentProgressError] = useState<string | null>(null);
+    // Numbers each content read so only the newest one's answer is applied.
+    // Adding a language starts a second read that includes it, and were an
+    // earlier read to answer last, its map would leave the new language's
+    // Content cell blank until the next reload. The same guard keeps a stale
+    // failure from marking fresh counts unavailable, and a stale success from
+    // clearing a current failure.
+    const latestContentRequest = useRef(0);
     const { push } = useToast();
     const { open, close } = useModal();
 
@@ -165,17 +234,43 @@ export function LanguagesTab() {
     }, [push]);
 
     /**
-     * Reload the language table from the backend.
+     * Read the content counts for the listed languages from core's content
+     * service. It runs apart from the language list, so a failure here leaves
+     * the table and every action on it working; the Content cells say the
+     * counts are unavailable instead.
+     *
+     * @param codes - The language codes the table lists.
+     */
+    const loadContentProgress = useCallback(async (codes: string[]) => {
+        const request = ++latestContentRequest.current;
+        try {
+            const progress = await getTranslationProgress(codes);
+            if (request === latestContentRequest.current) {
+                setContentProgress(Object.fromEntries(progress.map(entry => [entry.language, entry])));
+                setContentProgressError(null);
+            }
+        } catch (error) {
+            if (request === latestContentRequest.current) {
+                setContentProgressError(error instanceof Error ? error.message : String(error));
+            }
+        }
+    }, []);
+
+    /**
+     * Reload the language table from the backend, then the content counts for
+     * the languages it lists.
      */
     const load = useCallback(async () => {
         try {
-            setLanguages(await listLanguages());
+            const nextLanguages = await listLanguages();
+            setLanguages(nextLanguages);
+            void loadContentProgress(nextLanguages.map(language => language.code));
         } catch (error) {
             notify('danger', 'Could not load languages', error);
         } finally {
             setLoading(false);
         }
-    }, [notify]);
+    }, [loadContentProgress, notify]);
 
     useEffect(() => {
         void load();
@@ -339,11 +434,40 @@ export function LanguagesTab() {
     // stays open and the header button that toggles it is not offered.
     const empty = !loading && languages.length === 0;
     const formOpen = adding || empty;
+    // Every language counts the same items, so any entry gives the total.
+    const contentItems = contentProgress && contentProgressError === null
+        ? Object.values(contentProgress)[0]?.items
+        : undefined;
+    // A capped type marks every language's counts, so any entry says whether
+    // the counts are partial.
+    const contentPartial = contentProgress !== undefined && contentProgressError === null
+        && Object.values(contentProgress).some(entry => entry.truncated);
+
+    /**
+     * Draw one language's content counts, or say why they are missing. A
+     * failed read shows a muted "unavailable" whose tooltip carries the
+     * server's reason. A language with no counts yet, such as one just added
+     * while its counts are still being read, leaves the cell empty rather
+     * than claiming a failure.
+     *
+     * @param code - The language whose counts to draw.
+     * @returns The counts, the unavailable note, or nothing.
+     */
+    const renderContentProgress = (code: string) => {
+        const progress = contentProgress?.[code];
+        let cell: ReactNode = null;
+        if (contentProgressError !== null) {
+            cell = <span className={styles.cell_meta} title={contentProgressError}>unavailable</span>;
+        } else if (progress) {
+            cell = <ProgressFigures parts={CONTENT_PARTS} counts={progress} />;
+        }
+        return cell;
+    };
 
     return (
         <Panel
             title="Languages"
-            meta={!loading && !empty ? describeLanguages(languages) : undefined}
+            meta={!loading && !empty ? describeLanguages(languages, contentItems, contentPartial) : undefined}
             actions={!empty && (
                 <Button
                     size="sm"
@@ -417,10 +541,11 @@ export function LanguagesTab() {
                 <div className={styles.placeholder}>No languages yet. Add the first one above.</div>
             ) : (
                 <>
-                    <p className={styles.progress_key}>Counts: <ProgressLegend /></p>
+                    <p className={styles.progress_key}>Keys: <ProgressLegend parts={KEY_PARTS} /></p>
+                    <p className={styles.progress_key}>Content: <ProgressLegend parts={CONTENT_PARTS} /></p>
                     {/* The counts are numbers rather than worded badges, so
-                        the six columns fit a tablet and the rows stack only on
-                        a phone. The Enabled switch and the actions carry no
+                        the seven columns fit a tablet and the rows stack only
+                        on a phone. The Enabled switch and the actions carry no
                         `label`, so once stacked the switch shares the name's
                         line and the buttons end the entry's last line. */}
                     <Table variant="compact" flush stackAt="mobile">
@@ -430,11 +555,15 @@ export function LanguagesTab() {
                                 <Th width="shrink">Enabled</Th>
                                 <Th title={PUBLISHED_ROUTES_TITLE}>
                                     On published routes
-                                    <span className={styles.th_legend}><ProgressLegend /></span>
+                                    <span className={styles.th_legend}><ProgressLegend parts={KEY_PARTS} /></span>
                                 </Th>
                                 <Th title={ALL_KEYS_TITLE}>
                                     All keys
-                                    <span className={styles.th_legend}><ProgressLegend /></span>
+                                    <span className={styles.th_legend}><ProgressLegend parts={KEY_PARTS} /></span>
+                                </Th>
+                                <Th title={CONTENT_TITLE}>
+                                    Content
+                                    <span className={styles.th_legend}><ProgressLegend parts={CONTENT_PARTS} /></span>
                                 </Th>
                                 <Th width="shrink">Direction</Th>
                                 <Th width="shrink"><span className={styles.visually_hidden}>Actions</span></Th>
@@ -462,10 +591,13 @@ export function LanguagesTab() {
                                         />
                                     </Td>
                                     <Td label="Published routes">
-                                        <ProgressFigures progress={language.publishedRoutes} />
+                                        <ProgressFigures parts={KEY_PARTS} counts={language.publishedRoutes} />
                                     </Td>
                                     <Td label="All keys">
-                                        <ProgressFigures progress={language} />
+                                        <ProgressFigures parts={KEY_PARTS} counts={language} />
+                                    </Td>
+                                    <Td label="Content">
+                                        {renderContentProgress(language.code)}
                                     </Td>
                                     <Td label="Direction">
                                         <Select

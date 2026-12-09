@@ -78,6 +78,12 @@ export type { IContentTranslationSuggestion } from './IContentTranslationSuggest
 export type { IContentTranslationSettings } from './IContentTranslationSettings.js';
 export type { IContentTranslationService } from './IContentTranslationService.js';
 export type { IContentTranslationStatus } from './IContentTranslationStatus.js';
+export type { ITranslatableContentTypeSummary } from './ITranslatableContentTypeSummary.js';
+export type { ContentTranslationFilter } from './ContentTranslationFilter.js';
+export type { IContentTranslationItemQuery } from './IContentTranslationItemQuery.js';
+export type { IContentTranslationItem } from './IContentTranslationItem.js';
+export type { IContentTranslationItemPage } from './IContentTranslationItemPage.js';
+export type { IContentTranslationProgress } from './IContentTranslationProgress.js';
 export type { ITranslationProposals } from './ITranslationProposals.js';
 export { createValueStoreProposals } from './createValueStoreProposals.js';
 export type { IContentTranslationProposal } from './IContentTranslationProposal.js';
@@ -85,3 +91,4 @@ export type { IContentTranslationProposalInput } from './IContentTranslationProp
 export type { IContentTranslationProposalOutcome } from './IContentTranslationProposalOutcome.js';
 export type { IContentTranslationContext } from './IContentTranslationContext.js';
 export { MAX_TRANSLATION_STATUS_IDS } from './MAX_TRANSLATION_STATUS_IDS.js';
+export { MAX_CONTENT_TRANSLATION_PAGE_SIZE } from './MAX_CONTENT_TRANSLATION_PAGE_SIZE.js';

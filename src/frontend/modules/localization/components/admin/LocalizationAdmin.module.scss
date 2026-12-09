@@ -87,6 +87,38 @@
     min-width: 0;
 }
 
+/* Labelled filters above the Content tab's list, on one wrapping row. The
+ * fields carry labels but no hints, so bottom alignment keeps the controls
+ * level. */
+.labelled_filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-sm);
+    align-items: flex-end;
+}
+
+/* Content tab item: the title and its address on one wrapping line, with the
+ * translation badges under them. */
+.item_cell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-2xs);
+    min-width: 0;
+}
+
+/* The item's public address, opening the live page in a new tab. */
+.item_path {
+    font-size: var(--font-size-caption);
+    font-family: var(--font-mono);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+    transition: color var(--transition-base);
+
+    &:hover {
+        color: var(--color-primary);
+    }
+}
+
 /* Translation table column shares. Without them the key column collapses,
  * because identifiers may break between any two letters. */
 .col_key {
@@ -180,6 +212,18 @@
 
 .progress_missing {
     color: var(--color-text-muted);
+}
+
+/* Content counts add two states interface text does not have. A draft is
+ * saved but not served, so it takes the plain text colour; a proposal waits
+ * for review, so it takes the primary colour, matching the blue badge the
+ * content translation badges give a proposal. */
+.progress_drafts {
+    color: var(--color-text);
+}
+
+.progress_proposals {
+    color: var(--color-primary);
 }
 
 /* A zero carries no signal, so it steps back whatever its status. */

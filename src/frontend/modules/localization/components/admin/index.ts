@@ -6,6 +6,7 @@
 export { LanguagesTab } from './LanguagesTab';
 export { RoutesTab } from './RoutesTab';
 export { TranslationsTab } from './TranslationsTab';
+export { ContentTab } from './ContentTab';
 export { SettingsTab } from './SettingsTab';
 export { SwitchesTab } from './SwitchesTab';
 export { SuggestionSummary } from './SuggestionSummary';

@@ -129,6 +129,25 @@ Three ingestion sources assert reserved-prefix tags with a citation (`ref`/`url`
 
 **Configuration is module key-value config, not `.env`** — stored via `IDatabaseService` `get()`/`set()` under an `address-tags.` key prefix (the KV analog of the `module_{id}_*` collection convention), so an operator can paste a key or flip a switch and the next run picks it up without a redeploy. Keys: `address-tags.chainalysis.apiKey` (write-only over HTTP; readable to an admin through the `/system/database` collection browser, an accepted consequence of storing it in MongoDB — note that the module's own Database tab is scoped to `module_address-tags_` and so does not show the shared `_kv` collection these keys live in), `address-tags.chainalysis.enabled`, `address-tags.sources.<id>.enabled`, `address-tags.sources.<id>.cursor`, `address-tags.sources.<id>.state`, `address-tags.sources.<id>.verify`.
 
+## Candidate Sources
+
+These lists publish TRON addresses and are not ingested yet. The counts are the unique TRON addresses found in each list on 2026-12-07. Lists grow and shrink, so count again before building a source.
+
+| List | Publisher | TRON addresses | Where the address sits | Access |
+|---|---|---|---|---|
+| Israel Sanctioned Crypto Wallets | NBCTF (National Bureau for Counter Terror Financing, part of Israel's Ministry of Defense) | 590 of 1,437 entries | One wallet per entry | JSON from the site's content API, `https://nbctf.mod.gov.il/umbraco/delivery/api/v2/content?filter=contentType:cryptocurrencyWallet`. The human-readable list is at `https://nbctf.mod.gov.il/en/sanctions/` |
+| UK Sanctions List | FCDO (the UK Foreign Office), whose list replaced the OFSI Consolidated List | 49 | Free text in a designation's `OtherInformation` element, such as `USDT: T…` | `https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml`, about 22 MB |
+| EU Financial Sanctions Files (FSF) | European Commission | 3 | Free text in a `remark` element, such as `TRX: T…` or `Known blockchain wallet addresses: T…` | `https://webgate.ec.europa.eu/fsd/fsf/public/files/xmlFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw`, about 26 MB and slow to download |
+| OpenSanctions | OpenSanctions, an aggregator of official lists | All of the above, among 14,132 crypto addresses on every chain | A dedicated field on each `CryptoWallet` entity | Bulk CSV and JSON at `data.opensanctions.org`. The NBCTF copy is the `il_mod_crypto` dataset |
+
+**NBCTF.** An entry is an administrative seizure order, most often issued under Israel's 2016 counter-terrorism law, and not a sanctions designation. Give it its own tag, such as `nbctf:seized`, and warning text that says the wallet was seized, rather than reusing `ofac:sdn`. The site uses scraping protection, and OpenSanctions updates its copy by hand for that reason. Whether the content API answers a request from a server has not been tested. The 590 count was taken from OpenSanctions' copy.
+
+**UK and EU.** Neither list has a field for a wallet address, so a source has to pull addresses out of prose. Match the base58 pattern and then confirm the checksum, because a free-text match can pick up a string that only looks like an address. Expect one entry to list addresses on several chains in a single string. One extractor can serve both lists. The EU list's three addresses do not justify a source of their own, so add it only alongside the UK source.
+
+**OpenSanctions.** The free data is published under CC BY-NC 4.0 (Creative Commons Attribution-NonCommercial), and any use inside a for-profit business needs a paid licence. OpenSanctions' commercial FAQ says that loading the bulk data into a database that serves customers needs its reseller licence, which is priced on request. That is what a snapshot source here would do, since this module stores tags in its own collection and serves them to anonymous visitors. The Screening API, sold as prepaid credits, lets a customer store and display individual results in its own product but forbids making substantial parts of the collection public (sections 7.2 and 7.3 of its API terms). It therefore fits a per-address lookup source like `chainalysis`, not a feed.
+
+Adding any of these follows the rule in [Warning Tags](#warning-tags): a reserved prefix, a severity entry, and the tag constant in the coverage test.
+
 ## Tag Summary Panel
 
 The Tags tab leads with a summary of the vocabulary: distinct tags, tagged addresses, and total assignments, then every tag with the number of addresses carrying it as a sorted bar list. The table underneath answers "what is this address labelled as"; nothing answered the reverse — which labels the deployment actually uses and how heavily — so a tag that was a misspelling of an existing one, or a category nobody had used since it was created, stayed invisible until someone scrolled past it.

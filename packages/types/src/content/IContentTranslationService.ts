@@ -25,7 +25,10 @@ import type { IContent } from './IContent.js';
 import type { IContentActor } from './IContentActor.js';
 import type { IContentTranslation } from './IContentTranslation.js';
 import type { IContentTranslationContext } from './IContentTranslationContext.js';
+import type { IContentTranslationItemPage } from './IContentTranslationItemPage.js';
+import type { IContentTranslationItemQuery } from './IContentTranslationItemQuery.js';
 import type { IContentTranslationOverview } from './IContentTranslationOverview.js';
+import type { IContentTranslationProgress } from './IContentTranslationProgress.js';
 import type { IContentTranslationProposalInput } from './IContentTranslationProposalInput.js';
 import type { IContentTranslationProposalOutcome } from './IContentTranslationProposalOutcome.js';
 import type { IContentTranslationSettings } from './IContentTranslationSettings.js';
@@ -33,6 +36,7 @@ import type { IContentTranslationStatus } from './IContentTranslationStatus.js';
 import type { IContentTranslationSuggestion } from './IContentTranslationSuggestion.js';
 import type { IContentTranslationWrite } from './IContentTranslationWrite.js';
 import type { IServedContentTranslation } from './IServedContentTranslation.js';
+import type { ITranslatableContentTypeSummary } from './ITranslatableContentTypeSummary.js';
 import type { ITranslationValueStore } from './ITranslationValueStore.js';
 import type { IDatabaseService } from '../database/IDatabaseService.js';
 import type { IPublicLocalizedRoute } from '../localization/IPublicLocalizedRoute.js';
@@ -68,6 +72,45 @@ export interface IContentTranslationService {
      *   not translatable.
      */
     summarizeTranslations(typeId: string, ids: ReadonlyArray<string>): Promise<Record<string, IContentTranslationStatus[]>>;
+
+    /**
+     * List every registered translatable type, core's and every plugin's, so
+     * the localization page can offer translation of all content from one
+     * place without knowing which types exist.
+     *
+     * @returns Each translatable type with its label and live item count,
+     *   ordered by label.
+     */
+    listTranslatableTypes(): Promise<ITranslatableContentTypeSummary[]>;
+
+    /**
+     * List one page of a translatable type's items with the state of each
+     * translation, optionally narrowed to the items in one state for one
+     * language. No translated text is loaded.
+     *
+     * @param query - The type, the optional language and status filter, and
+     *   the page. `limit` is capped at `MAX_CONTENT_TRANSLATION_PAGE_SIZE`.
+     * @returns The page of items, most recently changed first, and the total
+     *   the filter matched.
+     * @throws ContentError `unknown-type` when the type is not registered or
+     *   not translatable; a plain `Error` when the status is not a
+     *   `ContentTranslationFilter`, a status filter other than `all` is given
+     *   without a language, the language code is malformed or the default
+     *   language, or `limit` or `offset` is not a number.
+     */
+    listTranslationItems(query: IContentTranslationItemQuery): Promise<IContentTranslationItemPage>;
+
+    /**
+     * Count, for each language, how many translatable items across every type
+     * are published, stale, drafts, missing, and waiting on a proposal.
+     *
+     * @param languages - The language codes to count, normally every language
+     *   the localization module knows.
+     * @returns One entry per requested language, in the order given; a code
+     *   given twice is counted once.
+     * @throws Error when a language code is malformed or the default language.
+     */
+    summarizeLanguages(languages: ReadonlyArray<string>): Promise<IContentTranslationProgress[]>;
 
     /**
      * Create or replace an item's translation into one language. Saving also

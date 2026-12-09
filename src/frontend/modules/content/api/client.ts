@@ -10,11 +10,15 @@
 
 import type {
     IContentTranslation,
+    IContentTranslationItemPage,
+    IContentTranslationItemQuery,
     IContentTranslationOverview,
+    IContentTranslationProgress,
     IContentTranslationSettings,
     IContentTranslationStatus,
     IContentTranslationSuggestion,
-    IContentTranslationWrite
+    IContentTranslationWrite,
+    ITranslatableContentTypeSummary
 } from '@/types';
 
 /** Base path for every content admin endpoint. */
@@ -84,6 +88,78 @@ export async function getTranslationStatuses(
     }
 
     return statuses;
+}
+
+/**
+ * List every translatable content type, core's and plugins' alike, so the
+ * localization page can offer translation of each one without knowing in
+ * advance which types exist.
+ *
+ * @returns Each type's id, label, and item count.
+ */
+export async function getTranslatableTypes(): Promise<ITranslatableContentTypeSummary[]> {
+    const body = await send<{ types: ITranslatableContentTypeSummary[] }>(
+        'GET',
+        '/translatable-types',
+        'load translatable content types'
+    );
+
+    return body.types;
+}
+
+/**
+ * Count how far each language has got across every translatable content
+ * item, so the localization page's Languages tab can show content beside the
+ * interface text counts.
+ *
+ * @param languages - Language codes to count. An empty list sends no request.
+ * @returns One entry per language the server counted.
+ */
+export async function getTranslationProgress(languages: ReadonlyArray<string>): Promise<IContentTranslationProgress[]> {
+    let progress: IContentTranslationProgress[] = [];
+    if (languages.length > 0) {
+        const query = new URLSearchParams({ languages: languages.join(',') });
+        const body = await send<{ progress: IContentTranslationProgress[] }>(
+            'GET',
+            `/translation-progress?${query.toString()}`,
+            'load content translation progress'
+        );
+        progress = body.progress;
+    }
+
+    return progress;
+}
+
+/**
+ * Load one page of a translatable type's items, optionally narrowed to the
+ * items in one translation state for one language, so an operator can work
+ * through what a language still lacks.
+ *
+ * @param query - The type, the optional language and status filter, and the
+ *   page window. Fields left out are not sent, so the server's defaults apply.
+ * @returns The items on the page and the total the filter matched.
+ */
+export async function getTranslationItems(query: IContentTranslationItemQuery): Promise<IContentTranslationItemPage> {
+    const params = new URLSearchParams();
+    if (query.language) {
+        params.set('language', query.language);
+    }
+    if (query.status) {
+        params.set('status', query.status);
+    }
+    if (query.limit !== undefined) {
+        params.set('limit', String(query.limit));
+    }
+    if (query.offset !== undefined) {
+        params.set('offset', String(query.offset));
+    }
+    const search = params.toString();
+
+    return send<IContentTranslationItemPage>(
+        'GET',
+        `/${encodeURIComponent(query.typeId)}/translation-items${search ? `?${search}` : ''}`,
+        'load translatable items'
+    );
 }
 
 /**

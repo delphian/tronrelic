@@ -266,6 +266,7 @@ export {
     CONTENT_SINK_KINDS,
     readContentField,
     MAX_TRANSLATION_STATUS_IDS,
+    MAX_CONTENT_TRANSLATION_PAGE_SIZE,
     createValueStoreProposals
 } from './content/index.js';
 export type {
@@ -320,6 +321,12 @@ export type {
     IContentTranslationSettings,
     IContentTranslationService,
     IContentTranslationStatus,
+    ITranslatableContentTypeSummary,
+    ContentTranslationFilter,
+    IContentTranslationItemQuery,
+    IContentTranslationItem,
+    IContentTranslationItemPage,
+    IContentTranslationProgress,
     ITranslationProposals,
     IContentTranslationProposal,
     IContentTranslationProposalInput,
