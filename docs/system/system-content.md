@@ -105,9 +105,9 @@ The curation queue records a decision before it asks core to apply it. If applyi
 
 ## Translations
 
-Any managed type can be translated, and core runs the workflow for all of them: who may write a translation, when one is stale, how a proposed one is reviewed, the editor, the AI Suggest request, and the list of translated addresses. A type opts in by setting `translation` on its `IManagedContentType` to an `ITranslatableContentType`. An item is served in a language only while it has a published, live translation into it, and there is no fallback to English under a translated address.
+Any managed type can be translated, and core runs the workflow for all of them: who may write a translation, when one is stale, how a proposed one is reviewed, the editor, the AI Suggest request, the localization page's list and counts of every translatable item, and the list of translated addresses. A type opts in by setting `translation` on its `IManagedContentType` to an `ITranslatableContentType`. An item is served in a language only while it has a published, live translation into it, and there is no fallback to English under a translated address.
 
-For what a translatable type supplies, how translated text is stored, custom translations, and the admin routes and editor, see [system-content-translations.md](./system-content-translations.md).
+For what a translatable type supplies, how translated text is stored, custom translations, how every translatable item is listed and counted, and the admin routes and editor, see [system-content-translations.md](./system-content-translations.md).
 
 ### Proposed translations
 
@@ -145,7 +145,7 @@ An error the author throws (a validation failure such as a slug conflict) passes
 | Hooks | `content.beforeCreate` / `beforeUpdate` / `beforeDelete` / `beforeRestore` (series); translation writes set `language` |
 | Translations | `IContentService.translations()` → `IContentTranslationService`. Its collections, routes, curation type, AI tools, and types are in the [translations quick reference](./system-content-translations.md#quick-reference) |
 | Types | `@delphian/tronrelic-types` → `IContent`, `IManagedContentType`, `IContentService`, `IContentActor`, `IContentPayloadRecord`, `ContentCurationState`, `ContentVersion`, `ContentErrorCode`, `IContentChangeSet`, `ContentFieldChange` |
-| Managed types today | `core:page` (Pages module), translatable; `blog:post` (`trp-blog` plugin), translatable and publishes to sinks; `relics:relic` (`trp-relics` plugin), publishes to sinks; `forum:post` (`trp-forum` plugin), no reviewed fields, so posts go live at once |
+| Managed types today | `core:page` (Pages module), translatable; `blog:post` (`trp-blog` plugin), translatable and publishes to sinks; `resource-markets:landing-copy` and `resource-markets:market-copy` (`trp-resource-markets` plugin), translatable; `relics:relic` (`trp-relics` plugin), publishes to sinks; `forum:post` (`trp-forum` plugin), no reviewed fields, so posts go live at once |
 
 ## Adopting an Existing Type
 

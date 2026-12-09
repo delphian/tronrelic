@@ -128,6 +128,8 @@ export class ContentService implements IContentService {
         this.translationService = new ContentTranslationService({
             database,
             hookRegistry,
+            // Reads items, and lists and counts them for the localization
+            // page's Content and Languages tabs.
             reader: this,
             /**
              * Find a registered type, so translations follow registrations

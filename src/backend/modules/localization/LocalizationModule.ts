@@ -66,19 +66,26 @@ const SUBMENU_NAMESPACE = 'localization';
 /**
  * The page's tab row, declared as menu nodes so it inherits per-user gating,
  * ordering, and live refresh. Languages comes first because nothing else can
- * be configured until a language exists. Switches shows how often visitors use
- * the language switcher. Settings holds the AI translation assist's prompt and
- * model. Database and Logs are the tabs every module owning storage and an
- * admin page carries, built from the core browsers scoped to this module.
+ * be configured until a language exists. Translations holds interface text and
+ * Content follows it with managed content of every type, translated through
+ * core's editor. Switches shows how often visitors use the language switcher.
+ * Settings holds the AI translation assist's prompt and model. Database and
+ * Logs are the tabs every module owning storage and an admin page carries,
+ * built from the core browsers scoped to this module.
+ *
+ * The nodes are memory-only and created again on every boot, so changing an
+ * order here needs no migration. An admin's saved override for a node, keyed
+ * by its URL, still wins over the order set here.
  */
 const SUBMENU_TABS: ReadonlyArray<{ label: string; tab: string; icon: string; order: number }> = [
     { label: 'Languages', tab: 'languages', icon: 'Languages', order: 0 },
     { label: 'Routes', tab: 'routes', icon: 'Route', order: 1 },
     { label: 'Translations', tab: 'translations', icon: 'FileText', order: 2 },
-    { label: 'Switches', tab: 'switches', icon: 'MousePointerClick', order: 3 },
-    { label: 'Settings', tab: 'settings', icon: 'Settings', order: 4 },
-    { label: 'Database', tab: 'database', icon: 'Database', order: 5 },
-    { label: 'Logs', tab: 'logs', icon: 'ScrollText', order: 6 }
+    { label: 'Content', tab: 'content', icon: 'Library', order: 3 },
+    { label: 'Switches', tab: 'switches', icon: 'MousePointerClick', order: 4 },
+    { label: 'Settings', tab: 'settings', icon: 'Settings', order: 5 },
+    { label: 'Database', tab: 'database', icon: 'Database', order: 6 },
+    { label: 'Logs', tab: 'logs', icon: 'ScrollText', order: 7 }
 ];
 
 /** Dependencies the localization module needs at bootstrap. */

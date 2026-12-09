@@ -4,26 +4,29 @@
  * @fileoverview Tests for the core content translation service against a
  * minimal translatable type, so the rules are checked without any one content
  * owner's behaviour: registration checks on the field list, the veto hooks
- * seeing the language, and the address list refusing paths that would act as
- * route patterns. The pages module's own tests cover the same service through
- * a real content type.
+ * seeing the language, the address list refusing paths that would act as
+ * route patterns, and the localization page's Content and Languages tabs
+ * placing every item in exactly one state. The pages module's own tests cover
+ * the same service through a real content type.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type {
     ContentPayload,
+    ContentTranslationFilter,
     IContent,
     IContentActor,
+    IContentDescriptor,
     IContentReadRequest,
     IContentWriteContext,
     ICurationType,
     IManagedContentType,
     ITranslatableField
 } from '@/types';
-import { HookAbortError, createValueStoreProposals } from '@/types';
+import { HookAbortError, MAX_CONTENT_TRANSLATION_PAGE_SIZE, createValueStoreProposals } from '@/types';
 import { ContentService } from '../content-service.js';
 import { ContentTranslationStore } from '../content-translation-store.js';
-import { ContentTranslationProviderError } from '../content-translation-errors.js';
+import { ContentTranslationInputError, ContentTranslationProviderError } from '../content-translation-errors.js';
 import { ContentTranslationSuggestionService } from '../content-translation-suggestion.js';
 import { HookRegistry } from '../../hooks/hook-registry.js';
 import { HOOKS } from '../../hooks/registry.js';
@@ -481,5 +484,272 @@ describe('ContentTranslationService proposals', () => {
         await expect(
             service.translations().proposeTranslation('test:note', id, 'zh', { values: { text: '你好' }, sourceHash }, agent)
         ).rejects.toMatchObject({ code: 'forbidden' });
+    });
+});
+
+describe('ContentTranslationService Content and Languages tabs', () => {
+    /** The non-curator an AI tool proposes as. */
+    const agent: IContentActor = { id: 'user-member', kind: 'user', isCurator: false };
+
+    let database: ReturnType<typeof createMockDatabaseService>;
+    let service: ContentService;
+
+    beforeEach(() => {
+        ContentService.resetForTests();
+        database = createMockDatabaseService();
+        const registry = createMockServiceRegistry();
+        registry.register('curation', fakeCuration());
+        registry.register('localization', { getLanguage: async (code: string) => ({ code, enabled: true }) });
+        ContentService.setDependencies(database, new HookRegistry(silentLogger), registry, silentLogger);
+        service = ContentService.getInstance();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    /**
+     * Create a note as a curator, so it is served at once.
+     *
+     * @param text - The note's English text.
+     * @param paths - The addresses the note is served at.
+     * @param typeId - The note type to create it in.
+     * @returns The new note's content id.
+     */
+    async function note(text: string, paths: string[] = ['/n'], typeId = 'test:note'): Promise<string> {
+        return (await service.create<INote>(typeId, { text, paths }, curator)).id;
+    }
+
+    /**
+     * Save a curator's translation of a note, which is live at once.
+     *
+     * @param id - The note's content id.
+     * @param language - The language to translate into.
+     * @param text - The translated text.
+     * @param options - Whether the translation is published (default true) and custom (default false).
+     */
+    async function translate(
+        id: string,
+        language: string,
+        text: string,
+        options: { published?: boolean; custom?: boolean } = {}
+    ): Promise<void> {
+        await service.translations().saveTranslation(
+            'test:note',
+            id,
+            language,
+            { values: { text }, published: options.published ?? true, custom: options.custom === true },
+            curator
+        );
+    }
+
+    /**
+     * Propose a translation as a non-curator, against the English the note is
+     * served with now, so it waits in the curation queue.
+     *
+     * @param id - The note's content id.
+     * @param language - The language of the proposal.
+     * @param text - The proposed text.
+     */
+    async function propose(id: string, language: string, text: string): Promise<void> {
+        const context = await service.translations().getTranslationContext('test:note', id, language);
+        await service.translations().proposeTranslation('test:note', id, language, { values: { text }, sourceHash: context!.sourceHash }, agent);
+    }
+
+    /**
+     * Register the note type and create one note in each state a Chinese
+     * translation can be in, plus a soft-deleted note with a published
+     * translation that nothing may count.
+     *
+     * @returns Each note's content id, named by its Chinese state.
+     */
+    async function seedStates() {
+        service.registerType(noteType(database), 'test');
+        const published = await note('Published');
+        await translate(published, 'zh', '已发布');
+        await propose(published, 'zh', '已发布的新版本');
+        const stale = await note('Stale');
+        await translate(stale, 'zh', '过时');
+        await service.update('test:note', stale, { text: 'Stale, edited' }, curator);
+        const draft = await note('Draft');
+        await translate(draft, 'zh', '草稿', { published: false });
+        const deletedTranslation = await note('Deleted translation');
+        await translate(deletedTranslation, 'zh', '已删除');
+        await service.translations().deleteTranslation('test:note', deletedTranslation, 'zh', curator);
+        const untranslated = await note('Untranslated');
+        const proposalOnly = await note('Proposal only');
+        await propose(proposalOnly, 'zh', '提议');
+        const custom = await note('Custom');
+        await translate(custom, 'zh', '自定义', { custom: true });
+        await service.update('test:note', custom, { text: 'Custom, edited' }, curator);
+        const deletedItem = await note('Deleted item');
+        await translate(deletedItem, 'zh', '已删除的条目');
+        await service.delete('test:note', deletedItem, curator);
+
+        return { published, stale, draft, deletedTranslation, untranslated, proposalOnly, custom, deletedItem };
+    }
+
+    /**
+     * List the notes a Chinese status filter matches, sorted, so a test
+     * compares which notes match rather than their order.
+     *
+     * @param status - The filter to apply.
+     * @returns The matching content ids, sorted.
+     */
+    async function listedIds(status: ContentTranslationFilter): Promise<string[]> {
+        const page = await service.translations().listTranslationItems({ typeId: 'test:note', language: 'zh', status });
+
+        return page.items.map((item) => item.contentId).sort();
+    }
+
+    it('lists only translatable types, by label, counting live items only', async () => {
+        service.registerType({ ...noteType(database), typeId: 'test:zeta', label: 'Zeta' }, 'test');
+        service.registerType(noteType(database), 'test');
+        const plain = { ...noteType(database), typeId: 'test:plain', label: 'Alpha plain' };
+        delete plain.translation;
+        service.registerType(plain, 'test');
+        await note('Kept');
+        await service.delete('test:note', await note('Removed'), curator);
+
+        expect(await service.translations().listTranslatableTypes()).toEqual([
+            { typeId: 'test:note', label: 'Note', itemCount: 1 },
+            { typeId: 'test:zeta', label: 'Zeta', itemCount: 0 }
+        ]);
+    });
+
+    it('counts every live item once per language, dividing it between four states, with proposals apart', async () => {
+        await seedStates();
+        service.registerType({ ...noteType(database), typeId: 'test:other', label: 'Other' }, 'test');
+        const other = await note('Other', ['/o'], 'test:other');
+        await service.translations().saveTranslation('test:other', other, 'zh', { values: { text: '其他' }, published: true }, curator);
+
+        expect(await service.translations().summarizeLanguages(['zh', 'es', 'zh'])).toEqual([
+            { language: 'zh', items: 8, published: 3, stale: 1, drafts: 1, missing: 3, proposals: 2, truncated: false },
+            { language: 'es', items: 8, published: 0, stale: 0, drafts: 0, missing: 8, proposals: 0, truncated: false }
+        ]);
+        expect(await service.translations().summarizeLanguages([])).toEqual([]);
+    });
+
+    /**
+     * The Languages tab's counts link to the Content tab's filters, so a
+     * deleted translation, a proposal with no translation, and a custom
+     * translation whose English moved must land in the same state in both.
+     */
+    it('filters items by the state of their translation into one language', async () => {
+        const ids = await seedStates();
+
+        expect(await listedIds('published')).toEqual([ids.published, ids.custom].sort());
+        expect(await listedIds('stale')).toEqual([ids.stale]);
+        expect(await listedIds('draft')).toEqual([ids.draft]);
+        expect(await listedIds('missing')).toEqual([ids.deletedTranslation, ids.untranslated, ids.proposalOnly].sort());
+        expect(await listedIds('proposal')).toEqual([ids.published, ids.proposalOnly].sort());
+        expect(await listedIds('all')).toEqual(
+            [ids.published, ids.stale, ids.draft, ids.deletedTranslation, ids.untranslated, ids.proposalOnly, ids.custom].sort()
+        );
+    });
+
+    it('lists each item with every language it has a translation or a proposal in', async () => {
+        const ids = await seedStates();
+
+        const page = await service.translations().listTranslationItems({ typeId: 'test:note', language: 'zh', status: 'missing' });
+        const byId = new Map(page.items.map((item) => [item.contentId, item]));
+
+        expect(byId.get(ids.deletedTranslation)?.statuses).toEqual([
+            { language: 'zh', published: true, stale: false, custom: false, deleted: true, saved: true, proposalPending: false }
+        ]);
+        expect(byId.get(ids.proposalOnly)?.statuses).toEqual([
+            { language: 'zh', published: false, stale: false, custom: false, deleted: false, saved: false, proposalPending: true }
+        ]);
+        expect(byId.get(ids.untranslated)?.statuses).toEqual([]);
+    });
+
+    it('pages a filtered list and reports the total across every page', async () => {
+        const ids = await seedStates();
+
+        const first = await service.translations().listTranslationItems({ typeId: 'test:note', language: 'zh', status: 'missing', limit: 2 });
+        const second = await service.translations().listTranslationItems({ typeId: 'test:note', language: 'zh', status: 'missing', limit: 2, offset: 2 });
+
+        expect(first).toMatchObject({ typeId: 'test:note', total: 3, limit: 2, offset: 0, truncated: false });
+        expect(first.items).toHaveLength(2);
+        expect(second).toMatchObject({ total: 3, limit: 2, offset: 2 });
+        expect([...first.items, ...second.items].map((item) => item.contentId).sort())
+            .toEqual([ids.deletedTranslation, ids.untranslated, ids.proposalOnly].sort());
+        expect((await service.translations().listTranslationItems({ typeId: 'test:note', limit: 1000 })).limit)
+            .toBe(MAX_CONTENT_TRANSLATION_PAGE_SIZE);
+    });
+
+    it('lists items most recently changed first, not in the order they were created', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        service.registerType(noteType(database), 'test');
+        vi.setSystemTime(new Date('2026-01-01T00:00:01Z'));
+        const first = await note('First');
+        vi.setSystemTime(new Date('2026-01-01T00:00:02Z'));
+        const second = await note('Second');
+        vi.setSystemTime(new Date('2026-01-01T00:00:03Z'));
+        const third = await note('Third');
+        vi.setSystemTime(new Date('2026-01-01T00:00:04Z'));
+        await service.update('test:note', first, { text: 'First, edited' }, curator);
+
+        const page = await service.translations().listTranslationItems({ typeId: 'test:note' });
+
+        expect(page.items.map((item) => item.contentId)).toEqual([first, third, second]);
+        expect(page.items[0].updatedAt).toBe('2026-01-01T00:00:04.000Z');
+    });
+
+    it('titles each item from its type, falls back to the content id, and links its first exact address', async () => {
+        const type = noteType(database);
+        const titles = new Map<string, string>();
+        /** Describe a note by the title set for it, throwing for one marked broken, as a type whose storage failed would. */
+        const describeNote = vi.fn(async (ref: Record<string, unknown>): Promise<IContentDescriptor> => {
+            const title = titles.get(String(ref.id));
+            if (title === 'broken') {
+                throw new Error('Storage unavailable');
+            }
+            return title ? { title } : {};
+        });
+        type.describe = describeNote;
+        service.registerType(type, 'test');
+        const titled = await note('Titled', ['/blog/*', '/titled']);
+        const untitled = await note('Untitled', []);
+        const broken = await note('Broken', ['/broken']);
+        titles.set(titled, 'A titled note');
+        titles.set(broken, 'broken');
+
+        const page = await service.translations().listTranslationItems({ typeId: 'test:note' });
+        const byId = new Map(page.items.map((item) => [item.contentId, item]));
+
+        expect(describeNote).toHaveBeenCalledWith({ id: titled });
+        expect(byId.get(titled)).toMatchObject({ title: 'A titled note', publicPath: '/titled' });
+        expect(byId.get(untitled)).toMatchObject({ title: untitled, publicPath: null });
+        expect(byId.get(broken)).toMatchObject({ title: broken, publicPath: '/broken' });
+    });
+
+    it('refuses a status filter it cannot judge, and ignores the language when listing every item', async () => {
+        service.registerType(noteType(database), 'test');
+        const translations = service.translations();
+
+        await expect(translations.listTranslationItems({ typeId: 'test:note', status: 'missing' }))
+            .rejects.toBeInstanceOf(ContentTranslationInputError);
+        await expect(translations.listTranslationItems({ typeId: 'test:note', status: 'missing', language: 'ZH!' }))
+            .rejects.toBeInstanceOf(ContentTranslationInputError);
+        await expect(translations.listTranslationItems({ typeId: 'test:note', status: 'stale', language: 'en' }))
+            .rejects.toBeInstanceOf(ContentTranslationInputError);
+        await expect(translations.listTranslationItems({ typeId: 'test:note', status: 'done' as ContentTranslationFilter, language: 'zh' }))
+            .rejects.toBeInstanceOf(ContentTranslationInputError);
+        await expect(translations.listTranslationItems({ typeId: 'test:note', limit: Number.NaN }))
+            .rejects.toBeInstanceOf(ContentTranslationInputError);
+        await expect(translations.listTranslationItems({ typeId: 'test:unknown' }))
+            .rejects.toMatchObject({ code: 'unknown-type' });
+        await expect(translations.listTranslationItems({ typeId: 'test:note', status: 'all', language: 'ZH!' }))
+            .resolves.toMatchObject({ total: 0, items: [] });
+    });
+
+    it('refuses to count a malformed language or the default language', async () => {
+        service.registerType(noteType(database), 'test');
+
+        await expect(service.translations().summarizeLanguages(['zh', 'not a code']))
+            .rejects.toBeInstanceOf(ContentTranslationInputError);
+        await expect(service.translations().summarizeLanguages(['en']))
+            .rejects.toBeInstanceOf(ContentTranslationInputError);
     });
 });
