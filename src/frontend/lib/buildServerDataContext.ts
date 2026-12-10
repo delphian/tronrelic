@@ -7,9 +7,10 @@
  * (both fetchers) and the `/system/plugins/[...slug]` admin route (the data
  * fetcher). Building the context in one place means every fetcher gets the
  * same backend URL, site URL, translator, link localizer, forwarded visitor
- * headers, and backend fetch helper, so a
- * page's metadata and body cannot disagree about the language they are
- * written in, and every backend call they make is attributed to the visitor.
+ * headers, backend fetch helper, and structured data builders, so a page's
+ * metadata and body cannot disagree about the language they are written in,
+ * every backend call they make is attributed to the visitor, and its JSON-LD
+ * names the same publisher as core's pages.
  */
 
 import 'server-only';
@@ -19,6 +20,7 @@ import { localizeHref } from '@/types';
 import { getServerSideApiUrlWithPath } from './api-url';
 import { getServerConfig } from './serverConfig';
 import { pickVisitorHeaders } from './pickVisitorHeaders';
+import { createStructuredDataBuilders } from './createStructuredDataBuilders';
 import { fetchLocalizationSeed, getServerTranslator } from '../modules/localization/server';
 
 /**
@@ -40,6 +42,9 @@ import { fetchLocalizationSeed, getServerTranslator } from '../modules/localizat
  * translated address only where that page is published in the language. The
  * seed it reads is the same one `getServerTranslator` reads, and both go
  * through the Next.js fetch cache, so the second read costs no backend call.
+ *
+ * `structuredData` is core's JSON-LD builders bound to the same `siteUrl`, so
+ * a plugin page's structured data and its canonical link name one address.
  *
  * @param pluginId - Id of the plugin that owns the page; scopes the translator's keys.
  * @param slug - Requested URL path, given to the fetcher as `path` so a wildcard page knows which resource was asked for.
@@ -82,6 +87,7 @@ export async function buildServerDataContext(pluginId: string, slug: string, lan
         translator,
         localizeHref: localizeRequestHref,
         forwardedHeaders,
-        fetchBackend
+        fetchBackend,
+        structuredData: createStructuredDataBuilders(siteUrl)
     };
 }

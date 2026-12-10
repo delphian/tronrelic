@@ -87,9 +87,11 @@ export interface IPluginPageDeclaration {
      * Returning `null` is an authoritative "resource not found": the route
      * emits noindex metadata and renders a 404. Only return `null` when the
      * backend definitively reported the resource absent (e.g. HTTP 404).
-     * Throw on transient failures instead — thrown errors are caught and the
-     * route falls back to the static fields, so a brief backend outage never
-     * serves 404s to crawlers.
+     * Throw on transient failures instead, so a brief backend outage never
+     * serves 404s to crawlers. The route catches the error and falls back to
+     * the static fields when they include both `title` and `description`;
+     * when they do not, the request fails with HTTP 500 rather than going out
+     * with the home page's metadata and no canonical link.
      *
      * Returning an object with `redirect` set sends the visitor to that path
      * instead, before `serverDataFetcher` runs; see

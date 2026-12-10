@@ -5,10 +5,12 @@
  * frontend server while it renders the page, outside any React component, so
  * they cannot reach the frontend's own helpers. This context carries the
  * backend URL, the requested path, a translator for the request's language,
- * and the visitor's headers, so a fetcher can call its plugin's backend
+ * the visitor's headers, and core's structured data builders, so a fetcher
+ * can call its plugin's backend and describe its page to search engines
  * without importing frontend internals or reading environment variables.
  */
 import type { ITranslator } from '../localization/ITranslator.js';
+import type { IStructuredDataBuilders } from '../ssr/IStructuredDataBuilders.js';
 
 /**
  * Server-side context provided to a plugin page's `serverDataFetcher` during SSR.
@@ -122,4 +124,21 @@ export interface IServerDataContext {
      * when it is absent.
      */
     fetchBackend?: (path: string, init?: RequestInit) => Promise<Response>;
+
+    /**
+     * Core's Schema.org structured data builders, already bound to `siteUrl`.
+     *
+     * A plugin depends on core only through its types, so it cannot import
+     * the frontend's builders. Build a page's JSON-LD through these rather
+     * than writing it by hand, so the page names the site's publisher by the
+     * same `@id` as every core page, and shapes its breadcrumb trail and
+     * articles the same way. Pass every address in the request's language:
+     * `localizeHref(path)` for the page itself, and `localizeHref` for each
+     * breadcrumb step.
+     *
+     * Optional so plugins compiled against older core versions (which did not
+     * supply it) still typecheck. When it is absent, leave the block out
+     * rather than writing it by hand.
+     */
+    structuredData?: IStructuredDataBuilders;
 }

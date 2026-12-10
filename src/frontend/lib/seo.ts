@@ -8,6 +8,7 @@
  */
 
 import type { Metadata } from 'next';
+import type { IArticleListItem, IArticleStructuredDataInput } from '@/types';
 import { DEFAULT_LANGUAGE, localizePath } from '@/types';
 import { buildPublisherReference } from './buildPublisherReference';
 
@@ -243,23 +244,14 @@ export function buildMetadata(options: BuildMetadataOptions): Metadata {
   };
 }
 
-interface BuildArticleStructuredDataOptions {
+/**
+ * The article fields plus the site URL they are resolved against. The fields
+ * come from the types package so the builder plugins receive on their server
+ * data context takes exactly the same input.
+ */
+interface BuildArticleStructuredDataOptions extends IArticleStructuredDataInput {
   /** Public site URL from runtime config */
   siteUrl: string;
-  /** Article title */
-  title: string;
-  /** Article description */
-  description?: string;
-  /** URL path to the article */
-  path: string;
-  /** ISO date string when article was first published */
-  datePublished: string;
-  /** ISO date string when article was last modified */
-  dateModified: string;
-  /** Open Graph image URL */
-  image?: string;
-  /** Keywords/tags for the article */
-  keywords?: string[];
 }
 
 /**
@@ -302,20 +294,13 @@ export function buildArticleStructuredData(options: BuildArticleStructuredDataOp
   };
 }
 
-export interface ArticleSummary {
-  title: string;
-  href: string;
-  updatedAt: string;
-  publishedAt?: string;
-}
-
 /**
  * Builds structured data for article lists (Schema.org ItemList).
  *
  * @param siteUrl - Public site URL from runtime config
  * @param articles - Array of article summaries
  */
-export function buildArticleListStructuredData(siteUrl: string, articles: ArticleSummary[]) {
+export function buildArticleListStructuredData(siteUrl: string, articles: IArticleListItem[]) {
   return {
     '@context': 'https://schema.org',
     '@type': 'ItemList',

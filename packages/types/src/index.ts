@@ -404,7 +404,16 @@ export type {
     IEnergyRentalQuoteContext
 } from './hooks/index.js';
 export { HookAbortError, isHookAbortError } from './hooks/index.js';
-export type { IHeadFragment, HeadFragmentTag, ISsrHeadContext, IBreadcrumbItem } from './ssr/index.js';
+export type {
+    IHeadFragment,
+    HeadFragmentTag,
+    ISsrHeadContext,
+    IBreadcrumbItem,
+    IStructuredDataBuilders,
+    IWebApplicationStructuredDataInput,
+    IArticleStructuredDataInput,
+    IArticleListItem
+} from './ssr/index.js';
 export { serializeInlineJson, SEARCH_TITLE_LIMITS } from './ssr/index.js';
 export type {
     IZoneDescriptor,

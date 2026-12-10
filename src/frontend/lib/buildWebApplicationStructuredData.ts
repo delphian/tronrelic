@@ -13,25 +13,18 @@
  *   can know.
  */
 
+import type { IWebApplicationStructuredDataInput } from '@/types';
 import { absoluteUrl } from './seo';
 import { buildPublisherReference } from './buildPublisherReference';
 
-/** What a tool page supplies to describe itself. */
-export interface IWebApplicationStructuredDataOptions {
+/**
+ * What a tool page supplies to describe itself. The fields come from the types
+ * package so the builder plugins receive on their server data context takes
+ * exactly the same input.
+ */
+export interface IWebApplicationStructuredDataOptions extends IWebApplicationStructuredDataInput {
     /** Public site URL from runtime config. */
     siteUrl: string;
-    /** The page title, used as the application's name. */
-    title: string;
-    /** The page's search summary; left out of the block when empty. */
-    description?: string;
-    /** The address this version of the page is served at, language prefix included. */
-    path: string;
-    /** ISO date of the page's last change. */
-    dateModified: string;
-    /** The page's social image, as a path or absolute URL. */
-    image?: string;
-    /** The page's keywords. */
-    keywords?: string[];
 }
 
 /**
@@ -49,7 +42,7 @@ export function buildWebApplicationStructuredData(options: IWebApplicationStruct
         'name': title,
         ...(description ? { description } : {}),
         'url': absoluteUrl(siteUrl, path),
-        'dateModified': dateModified,
+        ...(dateModified ? { dateModified } : {}),
         ...(image ? { image: absoluteUrl(siteUrl, image) } : {}),
         ...(keywords?.length ? { keywords: keywords.join(', ') } : {}),
         'publisher': buildPublisherReference(siteUrl)
