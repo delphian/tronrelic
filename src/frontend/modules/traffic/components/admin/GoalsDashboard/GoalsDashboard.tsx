@@ -19,7 +19,7 @@
  * change reloads them.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Panel } from '../../../../../components/ui/Panel';
 import { Select } from '../../../../../components/ui/Select';
 import { SegmentedControl } from '../../../../../components/ui/SegmentedControl';
@@ -37,6 +37,7 @@ import type {
 } from '../../../api';
 import { TabToolbar } from '../TabToolbar';
 import { PanelBody } from '../PanelBody';
+import { useLatestRead } from '../../../hooks/useLatestRead';
 import styles from './GoalsDashboard.module.scss';
 
 /** The two ways a goal can be attributed to its session. */
@@ -67,51 +68,6 @@ interface IGoalsDashboardProps {
     includeBots: boolean;
     /** The page's shared refresh clock; each tick reloads the figures in place. */
     refreshSignal?: number;
-}
-
-/**
- * Hold one read's result, its error, and whether it is loading, discarding a
- * response that a newer request has superseded so a slow earlier answer can
- * never overwrite a faster later one.
- *
- * @param load - Fetches the data for the current inputs, or null when there is
- *   nothing to fetch (no goal selected yet).
- * @returns The latest data, the error message, and the loading flag.
- */
-function useLatestRead<T>(load: (() => Promise<T>) | null): { data: T | null; error: string | null; loading: boolean } {
-    const [data, setData] = useState<T | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    // Starts true when there is something to load, so the first render shows
-    // "Loading" rather than flashing the empty message before the effect runs.
-    const [loading, setLoading] = useState(load !== null);
-    const requestId = useRef(0);
-
-    /**
-     * Run the loader whenever it is replaced, which happens when an input it
-     * closes over changes, and clear the data when there is nothing to load.
-     */
-    useEffect(() => {
-        const id = ++requestId.current;
-        if (load) {
-            setLoading(true);
-            setError(null);
-            load()
-                .then(result => {
-                    if (id === requestId.current) setData(result);
-                })
-                .catch((err: unknown) => {
-                    if (id === requestId.current) setError(err instanceof Error ? err.message : 'Failed to load');
-                })
-                .finally(() => {
-                    if (id === requestId.current) setLoading(false);
-                });
-        } else {
-            setData(null);
-            setLoading(false);
-        }
-    }, [load]);
-
-    return { data, error, loading };
 }
 
 /**

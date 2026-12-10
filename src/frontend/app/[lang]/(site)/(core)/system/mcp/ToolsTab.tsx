@@ -17,9 +17,13 @@
  * whose capability changed after it was granted is flagged and is not served
  * until granted again.
  *
- * Around a hundred tools are registered, so a name search and a status filter
- * sit beside the group picker and narrow the list in the browser; the whole
- * list is already on the page, so filtering it needs no request.
+ * Around a hundred tools are registered, so the table is split into one
+ * section per owning module or plugin, each opened by a heading row, and a
+ * name search, an owner filter, and a status filter sit beside the group
+ * picker. The whole list is already on the page, so filtering it needs no
+ * request. Tool names are not a reliable guide to the owner, since several
+ * owners share the `tronrelic-` prefix, which is why the sections follow the
+ * `provider` each row carries.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -32,7 +36,7 @@ import { Field } from '../../../../../../components/ui/Field';
 import { Input } from '../../../../../../components/ui/Input';
 import { Select } from '../../../../../../components/ui/Select';
 import { Switch } from '../../../../../../components/ui/Switch';
-import { Table, Thead, Tbody, Tr, Th, Td } from '../../../../../../components/ui/Table';
+import { Table, Thead, Tbody, Tr, Th, Td, TrGroupHeading } from '../../../../../../components/ui/Table';
 import { useToast } from '../../../../../../components/ui/ToastProvider';
 import { listMcpTools, setMcpToolExposure } from '../../../../../../modules/mcp';
 import { CapabilityBadges } from '../ai-tools/components/CapabilityBadges';
@@ -187,6 +191,19 @@ function restrictionNote(tool: IMcpToolExposure, group: IMcpGroup): string | nul
 }
 
 /**
+ * Word an owner section's heading note, so the admin can see where the managed
+ * group's grants are without reading every status badge.
+ *
+ * @param count - How many of the owner's tools the filters let through.
+ * @param served - How many of those are served to the managed group.
+ * @returns The note, such as "7 tools · 2 served".
+ */
+function describeOwnerSection(count: number, served: number): string {
+    const tools = `${count} tool${count === 1 ? '' : 's'}`;
+    return served > 0 ? `${tools} · ${served} served` : tools;
+}
+
+/**
  * Render the group selector, the managed group's protections, and the tool list.
  *
  * @param props - {@link IToolsTabProps}.
@@ -200,6 +217,7 @@ export function ToolsTab({ initialTools, initialGroups, initialGroupId, onToolsC
     );
     const [busy, setBusy] = useState<string | null>(null);
     const [nameFilter, setNameFilter] = useState('');
+    const [ownerFilter, setOwnerFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState<ToolStatusFilter>('all');
     const { push } = useToast();
 
@@ -210,20 +228,67 @@ export function ToolsTab({ initialTools, initialGroups, initialGroupId, onToolsC
         : 0;
 
     /**
+     * The owner filter's choices: every module or plugin that registered a
+     * tool, with how many it registered, sorted by name. Counted over the
+     * whole list rather than the filtered one, so the choices hold still while
+     * the admin types in the search.
+     */
+    const ownerOptions = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const tool of tools) {
+            counts.set(tool.provider, (counts.get(tool.provider) ?? 0) + 1);
+        }
+        return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    }, [tools]);
+
+    // An owner whose last tool was unregistered after it was chosen has no
+    // option left, so the filter falls back to every owner rather than
+    // showing an empty table under a blank select.
+    const activeOwner = ownerOptions.some(([owner]) => owner === ownerFilter) ? ownerFilter : '';
+
+    /**
      * The rows the filters let through. A name matches anywhere in the tool's
      * name or its owning module or plugin, ignoring case, so "whale" finds
      * every whale-alerts tool. Without a managed group there is no status to
-     * filter on, so only the name applies.
+     * filter on, so only the name and owner apply.
      */
     const visibleTools = useMemo(() => {
         const needle = nameFilter.trim().toLowerCase();
         return tools.filter(tool => {
             const nameMatches = needle === '' || tool.name.toLowerCase().includes(needle) || tool.provider.toLowerCase().includes(needle);
+            const ownerMatches = activeOwner === '' || tool.provider === activeOwner;
             const grant = selected ? tool.grants.find(entry => entry.groupId === selected.id) : undefined;
             const statusMatches = statusFilter === 'all' || selected === null || describeStatus(tool, selected, grant).kind === statusFilter;
-            return nameMatches && statusMatches;
+            return nameMatches && ownerMatches && statusMatches;
         });
-    }, [tools, nameFilter, statusFilter, selected]);
+    }, [tools, nameFilter, activeOwner, statusFilter, selected]);
+
+    /**
+     * The visible rows split into one section per owning module or plugin.
+     * Sections sort by owner name, matching the owner filter, and rows keep
+     * the server's order within each. Each section also counts the rows
+     * served to the managed group, for its heading note.
+     */
+    const ownerSections = useMemo(() => {
+        const byOwner = new Map<string, IMcpToolExposure[]>();
+        for (const tool of visibleTools) {
+            const existing = byOwner.get(tool.provider);
+            if (existing) {
+                existing.push(tool);
+            } else {
+                byOwner.set(tool.provider, [tool]);
+            }
+        }
+        return [...byOwner.entries()]
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(([owner, ownerTools]) => ({
+                owner,
+                tools: ownerTools,
+                served: selected === null
+                    ? 0
+                    : ownerTools.filter(tool => describeStatus(tool, selected, tool.grants.find(entry => entry.groupId === selected.id)).kind === 'served').length
+            }));
+    }, [visibleTools, selected]);
 
     /**
      * Grant or withdraw one tool for the managed group and replace its row
@@ -304,6 +369,68 @@ export function ToolsTab({ initialTools, initialGroups, initialGroupId, onToolsC
         onToolsChanged(tools);
     }, [tools, onToolsChanged]);
 
+    /**
+     * Render one tool's row for the managed group: its name and why it cannot
+     * be granted, its capability, every group it is granted to, its status,
+     * and the grant switch. A function rather than inline markup, because the
+     * rows sit two loops deep, inside each owner section.
+     *
+     * @param tool - The tool to render.
+     * @returns The table row.
+     */
+    const renderToolRow = (tool: IMcpToolExposure) => {
+        const grant = selected ? tool.grants.find(entry => entry.groupId === selected.id) : undefined;
+        const mayHold = selected !== null && groupMayHold(tool, selected);
+        // A grant the group may no longer hold shows as on, so the only action
+        // left, withdrawing it, is one click. Shown as off, the click would ask
+        // to grant again and the server would refuse.
+        const on = grant !== undefined && (!grant.stale || !mayHold);
+        const note = selected ? restrictionNote(tool, selected) : null;
+        const status = selected ? describeStatus(tool, selected, grant) : null;
+        return (
+            <Tr key={tool.name}>
+                {/* The reason a tool cannot be granted sits under its name,
+                    because the Status column is kept to one line. */}
+                <Td>
+                    <div className={styles.tool_name}>{tool.name}</div>
+                    {note && <div className={styles.tool_note}>{note}</div>}
+                </Td>
+                <Td label="Capability">
+                    {/* The shared badges explain themselves on hover and match
+                        the Activity tab's call detail. */}
+                    <CapabilityBadges capability={tool.capability} />
+                </Td>
+                <Td label="Access">
+                    <div className={styles.badge_row}>
+                        {tool.grants.length === 0 && <span className={styles.tool_meta}>No groups</span>}
+                        {tool.grants.map(entry => (
+                            <Badge
+                                key={entry.groupId}
+                                tone={!groupNames.has(entry.groupId) || entry.stale ? 'warning' : entry.served ? 'info' : 'neutral'}
+                                size="xs"
+                            >
+                                {groupNames.get(entry.groupId) ?? `${entry.groupId} (deleted group)`}
+                            </Badge>
+                        ))}
+                    </div>
+                </Td>
+                <Td label="Status">
+                    {status && <Badge tone={status.tone} size="sm">{status.label}</Badge>}
+                </Td>
+                {/* No label: the switch ends the stacked entry and names itself
+                    through its aria-label. */}
+                <Td>
+                    <Switch
+                        on={on}
+                        onChange={next => { void toggle(tool, next); }}
+                        disabled={selected === null || busy === tool.name || (!grant && !mayHold)}
+                        aria-label={`${on ? 'Withdraw' : 'Grant'} ${tool.name} ${on ? 'from' : 'to'} ${selected?.name ?? 'this group'}`}
+                    />
+                </Td>
+            </Tr>
+        );
+    };
+
     return (
         <Stack gap="md">
             <p className={styles.intro}>
@@ -320,8 +447,8 @@ export function ToolsTab({ initialTools, initialGroups, initialGroupId, onToolsC
             )}
 
             {/* The group picker chooses what the protections card and the
-                Status and Grant columns act on; the search and the status
-                filter only narrow the list below. */}
+                Status and Grant columns act on; the search, the owner filter,
+                and the status filter only narrow the list below. */}
             <div className={styles.tool_filters}>
                 {selected !== null && (
                     <Field label="Managing access for" className={styles.tool_filter_group}>
@@ -348,6 +475,17 @@ export function ToolsTab({ initialTools, initialGroups, initialGroupId, onToolsC
                         onChange={event => setNameFilter(event.target.value)}
                         placeholder="Name or module"
                     />
+                </Field>
+                <Field label="Module or plugin" className={styles.tool_filter_owner}>
+                    <Select
+                        value={activeOwner}
+                        onChange={event => setOwnerFilter(event.target.value)}
+                    >
+                        <option value="">All ({tools.length})</option>
+                        {ownerOptions.map(([owner, count]) => (
+                            <option key={owner} value={owner}>{owner} ({count})</option>
+                        ))}
+                    </Select>
                 </Field>
                 {selected !== null && (
                     <Field label={`Status for ${selected.name}`} className={styles.tool_filter_status}>
@@ -398,68 +536,26 @@ export function ToolsTab({ initialTools, initialGroups, initialGroupId, onToolsC
                             <Th width="shrink">Grant</Th>
                         </Tr>
                     </Thead>
-                    <Tbody>
-                        {visibleTools.length === 0 && (
+                    {ownerSections.length === 0 && (
+                        <Tbody>
                             <Tr>
                                 <Td colSpan={5} muted>No tools match these filters.</Td>
                             </Tr>
-                        )}
-                        {visibleTools.map(tool => {
-                            const grant = selected ? tool.grants.find(entry => entry.groupId === selected.id) : undefined;
-                            const mayHold = selected !== null && groupMayHold(tool, selected);
-                            // A grant the group may no longer hold shows as on, so
-                            // the only action left, withdrawing it, is one click.
-                            // Shown as off, the click would ask to grant again and
-                            // the server would refuse.
-                            const on = grant !== undefined && (!grant.stale || !mayHold);
-                            const note = selected ? restrictionNote(tool, selected) : null;
-                            const status = selected ? describeStatus(tool, selected, grant) : null;
-                            return (
-                                <Tr key={tool.name}>
-                                    {/* The reason a tool cannot be granted sits under
-                                        its name, because the Status column is kept
-                                        to one line. */}
-                                    <Td>
-                                        <div className={styles.tool_name}>{tool.name}</div>
-                                        <div className={styles.tool_meta}>{tool.provider}</div>
-                                        {note && <div className={styles.tool_note}>{note}</div>}
-                                    </Td>
-                                    <Td label="Capability">
-                                        {/* The shared badges explain themselves on hover and
-                                            match the Activity tab's call detail. */}
-                                        <CapabilityBadges capability={tool.capability} />
-                                    </Td>
-                                    <Td label="Access">
-                                        <div className={styles.badge_row}>
-                                            {tool.grants.length === 0 && <span className={styles.tool_meta}>No groups</span>}
-                                            {tool.grants.map(entry => (
-                                                <Badge
-                                                    key={entry.groupId}
-                                                    tone={!groupNames.has(entry.groupId) || entry.stale ? 'warning' : entry.served ? 'info' : 'neutral'}
-                                                    size="xs"
-                                                >
-                                                    {groupNames.get(entry.groupId) ?? `${entry.groupId} (deleted group)`}
-                                                </Badge>
-                                            ))}
-                                        </div>
-                                    </Td>
-                                    <Td label="Status">
-                                        {status && <Badge tone={status.tone} size="sm">{status.label}</Badge>}
-                                    </Td>
-                                    {/* No label: the switch ends the stacked entry
-                                        and names itself through its aria-label. */}
-                                    <Td>
-                                        <Switch
-                                            on={on}
-                                            onChange={next => { void toggle(tool, next); }}
-                                            disabled={selected === null || busy === tool.name || (!grant && !mayHold)}
-                                            aria-label={`${on ? 'Withdraw' : 'Grant'} ${tool.name} ${on ? 'from' : 'to'} ${selected?.name ?? 'this group'}`}
-                                        />
-                                    </Td>
-                                </Tr>
-                            );
-                        })}
-                    </Tbody>
+                        </Tbody>
+                    )}
+                    {/* One body per owner, opened by a heading row that names
+                        it, so the rows no longer repeat the owner under each
+                        tool name. */}
+                    {ownerSections.map(section => (
+                        <Tbody key={section.owner}>
+                            <TrGroupHeading
+                                colSpan={5}
+                                title={section.owner}
+                                meta={describeOwnerSection(section.tools.length, section.served)}
+                            />
+                            {section.tools.map(tool => renderToolRow(tool))}
+                        </Tbody>
+                    ))}
                 </Table>
             </Card>
         </Stack>

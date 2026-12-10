@@ -58,7 +58,9 @@ export {
     // Goal functions
     adminGetGoals,
     adminGetGoalProperties,
-    adminGetGoalAttribution
+    adminGetGoalAttribution,
+    // Page flow
+    adminGetPageFlow
 } from './client';
 
 export type {

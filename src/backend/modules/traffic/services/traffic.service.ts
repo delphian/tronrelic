@@ -34,7 +34,15 @@
  */
 
 import type { Request } from 'express';
-import type { IAccountDirectoryService, IClickHouseService, ISystemLogService, ITrafficIgnoreSubject } from '@/types';
+import type {
+    IAccountDirectoryService,
+    IClickHouseService,
+    IPageFlow,
+    IPageFlowStep,
+    ISystemLogService,
+    ITrafficIgnoreSubject,
+    PageFlowScope
+} from '@/types';
 import { REGION_HEADER, normalizeCountryCode, normalizeRegionCode } from '@/types';
 import { getClientIP, getCountryFromIP, getDeviceCategory } from './geo.service.js';
 import { getIpHash, getSubnetHash } from './ip-hash.js';
@@ -1158,6 +1166,17 @@ export interface IPageHit {
     device: string;
     /** Country (ISO-3166 alpha-2), or `null`. */
     country: string | null;
+}
+
+/**
+ * One row of the page flow read's next-page and reached-page queries, before
+ * the counts are turned into numbers. Both queries name their path column
+ * `step_path` so one mapper serves them.
+ */
+interface IPageFlowStepRow {
+    step_path: string;
+    sessions: string | number;
+    visitors: string | number;
 }
 
 /**
@@ -2392,23 +2411,34 @@ export class TrafficService {
      * @param havingSessionStart - Optional HAVING fragment on the aggregated
      *   `session_start`, used with the widened scan to attribute each
      *   session to the window containing its start.
-     * @param includeAcquisition - Also project the entry hit's geo, device, and
-     *   UTM campaign. Opt-in because most session callers only need counts and
-     *   durations, and every extra column widens the scan for all of them; the
-     *   source drill-down needs them to break a session cohort down. The entry hit's
-     *   `utm_source`, `utm_medium`, and `source_app` are always projected,
-     *   because {@link sessionSourceExpr} needs them to name the session's
-     *   source.
+     * @param projections - Extra columns, each opt-in because most session
+     *   callers only need counts and durations, and every extra column widens
+     *   the scan for all of them. `includeAcquisition` adds the entry hit's geo,
+     *   device, and UTM campaign, which the source drill-down needs to break a
+     *   session cohort down. `includeHitSequence` adds `hit_sequence`, the
+     *   session's `(timestamp, path)` hits in time order, which the page flow
+     *   read needs to see what came after a page. The entry hit's `utm_source`,
+     *   `utm_medium`, and `source_app` are always projected, because
+     *   {@link sessionSourceExpr} needs them to name the session's source.
      * @returns SELECT statement usable as a FROM subquery.
      */
-    private derivedSessionsSql(where: string, havingSessionStart?: string, includeAcquisition = false): string {
+    private derivedSessionsSql(
+        where: string,
+        havingSessionStart?: string,
+        projections: { includeAcquisition?: boolean; includeHitSequence?: boolean } = {}
+    ): string {
         // Nullable columns go through `argMin(tuple(x), timestamp).1` — argMin
         // cannot take a Nullable argument directly on the pinned ClickHouse
         // version, and the one-element tuple is the standard way around it.
+        const includeAcquisition = projections.includeAcquisition === true;
         const acquisitionAggregates = includeAcquisition ? `,
                 argMin(tuple(country), timestamp).1 AS entry_country,
                 argMin(tuple(device), timestamp).1 AS entry_device,
                 argMin(tuple(utm_campaign), timestamp).1 AS entry_utm_campaign` : '';
+        // Sorting the tuples orders hits by time, and by path between hits that
+        // share a millisecond, so one session always yields the same sequence.
+        const hitSequenceAggregate = projections.includeHitSequence === true ? `,
+                arraySort(groupArray((timestamp, path))) AS hit_sequence` : '';
         // Trailing comma, not leading: this fragment is interpolated *after* a
         // column that already ends in one and *before* the window function, so a
         // leading comma renders `original_referrer,, country … utm_campaign
@@ -2433,7 +2463,7 @@ export class TrafficService {
                 argMin(tuple(original_referrer), timestamp).1 AS entry_referer,
                 argMin(tuple(utm_source), timestamp).1 AS entry_utm_source,
                 argMin(tuple(utm_medium), timestamp).1 AS entry_utm_medium,
-                argMin(tuple(source_app), timestamp).1 AS entry_source_app${acquisitionAggregates}
+                argMin(tuple(source_app), timestamp).1 AS entry_source_app${acquisitionAggregates}${hitSequenceAggregate}
             FROM (
                 SELECT
                     candidate_uid,
@@ -2763,6 +2793,168 @@ export class TrafficService {
             }
         }
         return result;
+    }
+
+    /**
+     * Where the visits that viewed one page went next, and which goals they
+     * reached afterwards.
+     *
+     * The landing-page read says where visits start and the pages read says
+     * what was viewed, but neither says what people did after a page, which is
+     * the question an operator asks about a page that draws traffic. This read
+     * follows the visits that viewed `path` and reports the next different page
+     * each one went to, every page reached later, how many viewed no other page,
+     * and the goals reached from that point on.
+     *
+     * Visits come from {@link derivedSessionsSql} with the hit sequence
+     * projected and are scoped by {@link sessionRangeParams}, so a visit here is
+     * the same visit the session figures count: attributed to the window it
+     * started in, with the ignore list, country scope, and bot filter applied.
+     * Scope `entry` keeps visits whose first page was `path` and drops visits
+     * resumed after the idle gap through {@link acquisitionSessionFilter}, so
+     * its visit count matches the landing-page figure for the same page. Scope
+     * `any` keeps every visit that viewed `path`, measured from its first view.
+     *
+     * Repeat views of `path`, such as a reload, are removed from what follows
+     * it, so a visit that only reloaded the page counts as an exit rather than
+     * as moving on to the same page.
+     *
+     * A goal belongs to a followed visit when the same browser reached it at or
+     * after the first view of `path` and less than one session gap after the
+     * visit's last page, measured the way {@link derivedSessionsSql} splits
+     * visits, so one goal is never credited to two visits. The goal scan
+     * goes through {@link rangeParams}, so the ignore list and bot filter apply
+     * to goal rows too.
+     *
+     * The four figures are separate queries over the same visit subquery, run
+     * together. If any of them fails the read logs and returns the empty
+     * result, rather than a mix of real and missing figures.
+     *
+     * @param range - Inclusive window, optionally narrowed to one country.
+     * @param path - The page to follow, already normalized by `normalizePageFlowPath`.
+     * @param scope - Follow visits that started on the page, or every visit that viewed it.
+     * @param excludeBots - Restrict page rows and goal rows to humans (NULL kept).
+     * @param limit - Most rows in each of the next, reached, and goal lists.
+     * @returns The page flow, or an empty one without ClickHouse or on failure.
+     */
+    async getPageFlow(
+        range: IAnalyticsDateRange,
+        path: string,
+        scope: PageFlowScope,
+        excludeBots = false,
+        limit = 20
+    ): Promise<IPageFlow> {
+        let flow: IPageFlow = { path, scope, sessions: 0, visitors: 0, exits: 0, next: [], reached: [], goals: [] };
+        const clickhouse = this.clickhouse;
+        if (clickhouse) {
+            const botFilter = excludeBots ? ` AND ${HUMAN_ROWS_FILTER}` : '';
+            const sessionWindow = this.sessionRangeParams(range, botFilter);
+            const goalScope = this.rangeParams(range);
+            const siteHost = scope === 'entry' ? await this.resolveSiteHost() : null;
+            const arrival = this.acquisitionSessionFilter(siteHost);
+            // `anchor` is the first view of the page within the visit; ClickHouse
+            // lets WHERE read the SELECT aliases, so both scopes filter on them.
+            const scopeFilter = scope === 'entry'
+                ? `entry_path = {flowPath:String}${arrival ? ` AND ${arrival}` : ''}`
+                : 'anchor > 0';
+            const flowSql = `
+                SELECT
+                    candidate_uid,
+                    session_seq,
+                    session_end,
+                    arrayMap(hit -> tupleElement(hit, 2), hit_sequence) AS visited,
+                    indexOf(visited, {flowPath:String}) AS anchor,
+                    tupleElement(hit_sequence[anchor], 1) AS anchor_at,
+                    arrayFilter(page -> page != {flowPath:String}, arraySlice(visited, anchor + 1)) AS onward
+                FROM (${this.derivedSessionsSql(sessionWindow.where, sessionWindow.having, { includeHitSequence: true })})
+                WHERE ${scopeFilter}
+            `;
+            const flowParams = { ...sessionWindow.params, ...(siteHost ? { siteHost } : {}), flowPath: path };
+            const listParams = { ...flowParams, flowLimit: limit };
+            const summarySql = `
+                SELECT count() AS sessions, uniqExact(candidate_uid) AS visitors, countIf(empty(onward)) AS exits
+                FROM (${flowSql})
+            `;
+            const nextSql = `
+                SELECT onward[1] AS step_path, count() AS sessions, uniqExact(candidate_uid) AS visitors
+                FROM (${flowSql})
+                WHERE notEmpty(onward)
+                GROUP BY step_path
+                ORDER BY sessions DESC, visitors DESC, step_path ASC
+                LIMIT {flowLimit:UInt32}
+            `;
+            // arrayDistinct first, so a visit that went back and forth counts
+            // once per page rather than once per view.
+            const reachedSql = `
+                SELECT step_path, count() AS sessions, uniqExact(candidate_uid) AS visitors
+                FROM (${flowSql})
+                ARRAY JOIN arrayDistinct(onward) AS step_path
+                GROUP BY step_path
+                ORDER BY sessions DESC, visitors DESC, step_path ASC
+                LIMIT {flowLimit:UInt32}
+            `;
+            // The gap test uses dateDiff because the session split does. dateDiff
+            // counts whole-second boundaries, while `session_end + INTERVAL`
+            // is exact, so with exact arithmetic a hit at 12:00:00.900 and one
+            // at 12:30:00.100 begin separate visits yet a goal at 12:30:00.200
+            // falls inside both visits' windows and is credited twice. Measured
+            // the split's way, a goal belongs to a visit only when it would have
+            // continued that visit had it been a page view, so two visits can
+            // never both claim it.
+            const goalsSql = `
+                SELECT
+                    g.goal_name AS goal_name,
+                    count() AS events,
+                    uniqExact(tuple(f.candidate_uid, f.session_seq)) AS sessions,
+                    uniqExact(f.candidate_uid) AS visitors
+                FROM (
+                    SELECT candidate_uid AS goal_uid, timestamp AS goal_at, goal AS goal_name
+                    FROM ${TRAFFIC_GOAL_EVENTS_TABLE_NAME}
+                    WHERE ${goalScope.clause} AND candidate_uid != toUUID({noTid:String})${botFilter}
+                ) AS g
+                INNER JOIN (${flowSql}) AS f ON g.goal_uid = f.candidate_uid
+                WHERE g.goal_at >= f.anchor_at AND dateDiff('second', f.session_end, g.goal_at) < ${SESSION_GAP_SECONDS}
+                GROUP BY goal_name
+                ORDER BY events DESC, goal_name ASC
+                LIMIT {flowLimit:UInt32}
+            `;
+            /** Count columns arrive as strings or numbers depending on width; the steps need numbers. */
+            const toStep = (r: IPageFlowStepRow): IPageFlowStep => ({
+                path: r.step_path,
+                sessions: Number(r.sessions),
+                visitors: Number(r.visitors)
+            });
+            try {
+                const [summaryRows, nextRows, reachedRows, goalRows] = await Promise.all([
+                    clickhouse.query<{ sessions: string | number; visitors: string | number; exits: string | number }>(summarySql, flowParams),
+                    clickhouse.query<IPageFlowStepRow>(nextSql, listParams),
+                    clickhouse.query<IPageFlowStepRow>(reachedSql, listParams),
+                    clickhouse.query<{ goal_name: string; events: string | number; sessions: string | number; visitors: string | number }>(
+                        goalsSql,
+                        { ...listParams, ...goalScope.params, noTid: NO_TID }
+                    )
+                ]);
+                const summary = summaryRows[0];
+                flow = {
+                    path,
+                    scope,
+                    sessions: Number(summary?.sessions ?? 0),
+                    visitors: Number(summary?.visitors ?? 0),
+                    exits: Number(summary?.exits ?? 0),
+                    next: nextRows.map(toStep),
+                    reached: reachedRows.map(toStep),
+                    goals: goalRows.map(r => ({
+                        goal: r.goal_name,
+                        events: Number(r.events),
+                        sessions: Number(r.sessions),
+                        visitors: Number(r.visitors)
+                    }))
+                };
+            } catch (error) {
+                this.logger.warn({ error, path, scope }, 'Failed to read page flow');
+            }
+        }
+        return flow;
     }
 
     /**
@@ -3756,7 +3948,7 @@ export class TrafficService {
         // predicate is assembled from the same two helpers getTrafficSources
         // uses, so the two cannot drift apart.
         const sessionCohort = `
-            SELECT * FROM (${this.derivedSessionsSql(sessionWindow.where, sessionWindow.having, true)})
+            SELECT * FROM (${this.derivedSessionsSql(sessionWindow.where, sessionWindow.having, { includeAcquisition: true })})
             WHERE ${this.sessionSourceExpr()} = {source:String}${acquisitionOnly ? ` AND ${acquisitionOnly}` : ''}
         `;
         // The cohort's full in-window clickstream (all event types) — needed

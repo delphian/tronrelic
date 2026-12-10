@@ -1405,6 +1405,152 @@ describe('TrafficService', () => {
         });
     });
 
+    describe('getPageFlow()', () => {
+        const range = { since: new Date('2026-06-01T00:00:00.000Z') };
+
+        /** The page flow result with every figure at zero, as returned without ClickHouse or on failure. */
+        const emptyFlow = (path: string, scope: 'entry' | 'any') => ({
+            path, scope, sessions: 0, visitors: 0, exits: 0, next: [], reached: [], goals: []
+        });
+
+        /**
+         * Wire a mock ClickHouse that answers each of the four page flow reads
+         * with its own rows and keeps each one's SQL and params, so a test can
+         * check the mapping and the shared session subquery independently. The
+         * reads are told apart by a fragment only that read contains.
+         *
+         * @returns The captured reads, keyed by which figure each one produces.
+         */
+        function captureFlowReads(): Record<'summary' | 'next' | 'reached' | 'goals', { sql: string; params: Record<string, unknown> }> {
+            const captured = {} as Record<'summary' | 'next' | 'reached' | 'goals', { sql: string; params: Record<string, unknown> }>;
+            const ch = createMockClickHouse();
+            ch.query = async <T>(sql: string, params?: unknown): Promise<T[]> => {
+                const entry = { sql, params: (params ?? {}) as Record<string, unknown> };
+                let rows: unknown[];
+                if (sql.includes('traffic_goal_events')) {
+                    captured.goals = entry;
+                    rows = [{ goal_name: 'resource-markets:outbound-click', events: '10', sessions: '6', visitors: '5' }];
+                } else if (sql.includes('ARRAY JOIN')) {
+                    captured.reached = entry;
+                    rows = [{ step_path: '/resource-markets', sessions: '13', visitors: '9' }];
+                } else if (sql.includes('onward[1] AS step_path')) {
+                    captured.next = entry;
+                    rows = [{ step_path: '/resource-markets', sessions: '10', visitors: '6' }];
+                } else {
+                    captured.summary = entry;
+                    rows = [{ sessions: '70', visitors: '55', exits: '47' }];
+                }
+                return rows as T[];
+            };
+            TrafficService.setDependencies(ch, createMockLogger());
+            return captured;
+        }
+
+        it('returns the empty flow when ClickHouse is unavailable', async () => {
+            TrafficService.setDependencies(undefined, createMockLogger());
+            expect(await TrafficService.getInstance().getPageFlow(range, '/', 'entry')).toEqual(emptyFlow('/', 'entry'));
+        });
+
+        it('maps the four reads into one flow with numeric counts', async () => {
+            captureFlowReads();
+
+            const out = await TrafficService.getInstance().getPageFlow(range, '/', 'entry', true, 10);
+
+            expect(out).toEqual({
+                path: '/',
+                scope: 'entry',
+                sessions: 70,
+                visitors: 55,
+                exits: 47,
+                next: [{ path: '/resource-markets', sessions: 10, visitors: 6 }],
+                reached: [{ path: '/resource-markets', sessions: 13, visitors: 9 }],
+                goals: [{ goal: 'resource-markets:outbound-click', events: 10, sessions: 6, visitors: 5 }]
+            });
+        });
+
+        it('follows sessions built from the ordered hit sequence, ignoring repeat views of the page', async () => {
+            // A reload of the followed page must not read as moving on to it,
+            // so every page equal to the followed one is dropped from what
+            // follows the first view before the next page is taken.
+            const captured = captureFlowReads();
+
+            await TrafficService.getInstance().getPageFlow(range, '/', 'entry');
+
+            for (const read of Object.values(captured)) {
+                expect(read.sql).toContain('session_seq');
+                expect(read.sql).toContain('arraySort(groupArray((timestamp, path))) AS hit_sequence');
+                expect(read.sql).toContain('arrayFilter(page -> page != {flowPath:String}, arraySlice(visited, anchor + 1))');
+                expect(read.params.flowPath).toBe('/');
+            }
+            expect(captured.next.params.flowLimit).toBe(20);
+            expect(captured.reached.sql).toContain('arrayDistinct(onward)');
+        });
+
+        it('keeps only sessions that started on the page for the entry scope', async () => {
+            const captured = captureFlowReads();
+
+            await TrafficService.getInstance().getPageFlow(range, '/tools', 'entry');
+
+            expect(captured.summary.sql).toContain('entry_path = {flowPath:String}');
+            expect(captured.summary.sql).not.toContain('anchor > 0');
+        });
+
+        it('keeps every session that viewed the page for the any scope', async () => {
+            const captured = captureFlowReads();
+
+            await TrafficService.getInstance().getPageFlow(range, '/tools', 'any');
+
+            expect(captured.summary.sql).toContain('anchor > 0');
+            expect(captured.summary.sql).not.toContain('entry_path = {flowPath:String}');
+        });
+
+        it('credits goals from the first view of the page until one session gap after the last hit', async () => {
+            const captured = captureFlowReads();
+
+            await TrafficService.getInstance().getPageFlow(range, '/', 'entry', true);
+
+            expect(captured.goals.sql).toContain('g.goal_at >= f.anchor_at');
+            // The gap is measured as the session split measures it. Exact
+            // interval arithmetic let a goal a fraction of a second past one
+            // visit's gap land inside two visits and be credited twice.
+            expect(captured.goals.sql).toContain("dateDiff('second', f.session_end, g.goal_at) < 1800");
+            expect(captured.goals.sql).not.toContain('INTERVAL 1800 SECOND');
+            // Anonymous goals have no browser to join on, and the bot filter
+            // applies to goal rows as it does to page rows.
+            expect(captured.goals.sql).toContain('candidate_uid != toUUID({noTid:String})');
+            expect(captured.goals.sql).toContain("(bot_class = 'human' OR bot_class IS NULL)");
+            expect(captured.goals.params.noTid).toBeDefined();
+        });
+
+        it('returns the empty flow and logs when a read fails', async () => {
+            const ch = createMockClickHouse();
+            ch.error = new Error('CH down');
+            const logger = createMockLogger();
+            TrafficService.setDependencies(ch, logger);
+
+            const out = await TrafficService.getInstance().getPageFlow(range, '/', 'any');
+
+            expect(out).toEqual(emptyFlow('/', 'any'));
+            expect(logger.warn).toHaveBeenCalled();
+        });
+
+        it('leaves the hit sequence out of session reads that do not ask for it', async () => {
+            // Every other session read would otherwise pay for an array of
+            // every hit in every session.
+            const sqls: string[] = [];
+            const ch = createMockClickHouse();
+            ch.query = async <T>(sql: string): Promise<T[]> => {
+                sqls.push(sql);
+                return [] as T[];
+            };
+            TrafficService.setDependencies(ch, createMockLogger());
+
+            await TrafficService.getInstance().getTopLandingPages(range);
+
+            expect(sqls.join('\n')).not.toContain('hit_sequence');
+        });
+    });
+
     describe('getOverviewTrend()', () => {
         it('returns the empty shape when ClickHouse is unavailable', async () => {
             TrafficService.setDependencies(undefined, createMockLogger());

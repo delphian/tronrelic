@@ -2,8 +2,9 @@
  * @fileoverview Barrel for the traffic domain contracts.
  *
  * Re-exports the published ignore-list and goal-recording contracts, the
- * campaign-tagging and UTM-reading helpers, and the bot-rule contracts so the
- * root types index can surface them with explicit export lines.
+ * campaign-tagging and UTM-reading helpers, the bot-rule contracts, and the
+ * page flow result and path rule so the root types index can surface them with
+ * explicit export lines.
  */
 
 export type { ITrafficIgnoreSubject } from './ITrafficIgnoreSubject.js';
@@ -29,3 +30,10 @@ export type { IBotRulePreviewSample } from './IBotRulePreviewSample.js';
 export type { IBotRuleStats } from './IBotRuleStats.js';
 export type { IBotRuleSuggestion } from './IBotRuleSuggestion.js';
 export { BOT_RULE_LABELS } from './BOT_RULE_LABELS.js';
+export type { PageFlowScope } from './PageFlowScope.js';
+export type { IPageFlowStep } from './IPageFlowStep.js';
+export type { IPageFlowGoal } from './IPageFlowGoal.js';
+export type { IPageFlow } from './IPageFlow.js';
+export { PAGE_FLOW_SCOPES } from './PAGE_FLOW_SCOPES.js';
+export { MAX_PAGE_FLOW_PATH_LENGTH } from './MAX_PAGE_FLOW_PATH_LENGTH.js';
+export { normalizePageFlowPath } from './normalizePageFlowPath.js';

@@ -79,6 +79,18 @@ function createTrafficServiceStub() {
             rows: [{ timestamp: '2026-10-17T05:40:00.000Z', goal: 'resource-markets:outbound-click', tid: null }],
             hasMore: false
         })),
+        // Params declared so the page flow tests can assert the path, scope,
+        // and limit the handler passes through.
+        getPageFlow: vi.fn(async (_range: unknown, path: string, scope: string, _excludeBots: boolean, _limit: number) => ({
+            path,
+            scope,
+            sessions: 70,
+            visitors: 55,
+            exits: 47,
+            next: [{ path: '/resource-markets', sessions: 10, visitors: 6 }],
+            reached: [{ path: '/resource-markets', sessions: 13, visitors: 9 }],
+            goals: [{ goal: 'resource-markets:outbound-click', events: 10, sessions: 6, visitors: 5 }]
+        })),
         getNewVisitors: vi.fn(async () => ({
             total: 1,
             visitors: [{
@@ -228,7 +240,7 @@ describe('traffic AI tools', () => {
     });
 
     describe('registration', () => {
-        it('registers all eight tools under the traffic provider id', () => {
+        it('registers all nine tools under the traffic provider id', () => {
             expect([...tools.keys()].sort()).toEqual(Object.values(AI_TOOL_NAMES).sort());
         });
 
@@ -461,7 +473,8 @@ describe('traffic AI tools', () => {
                 AI_TOOL_NAMES.breakdown,
                 AI_TOOL_NAMES.audience,
                 AI_TOOL_NAMES.newVisitors,
-                AI_TOOL_NAMES.redirects
+                AI_TOOL_NAMES.redirects,
+                AI_TOOL_NAMES.pageFlow
             ]) {
                 expect(tools.get(name)!.description).toMatch(/startDate/);
             }
@@ -1114,6 +1127,49 @@ describe('traffic AI tools', () => {
             expect(description).toMatch(/SESSION IT HAPPENED IN/);
             expect(description).toMatch(/unattributed/);
             expect(tools.get(AI_TOOL_NAMES.events)!.description).toMatch(/eventType "goal"/);
+        });
+    });
+
+    describe('page flow tool', () => {
+        it('normalizes the path and defaults to the entry scope', async () => {
+            const stub = createTrafficServiceStub();
+            const { tools: flowTools } = registerAndCapture(createGscServiceStub(), {}, stub);
+            const result = await flowTools.get(AI_TOOL_NAMES.pageFlow)!.handler({
+                path: 'https://tronrelic.com/resource-markets?utm_source=x#top'
+            }) as { path: string; scope: string; clickhouseEnabled: boolean; excludeBots: boolean };
+
+            expect(stub.getPageFlow).toHaveBeenCalledTimes(1);
+            expect(stub.getPageFlow.mock.calls[0]![1]).toBe('/resource-markets');
+            expect(stub.getPageFlow.mock.calls[0]![2]).toBe('entry');
+            expect(result.path).toBe('/resource-markets');
+            expect(result.scope).toBe('entry');
+            expect(result.excludeBots).toBe(true);
+            expect(result.clickhouseEnabled).toBe(true);
+        });
+
+        it('passes the any scope and caps the limit', async () => {
+            const stub = createTrafficServiceStub();
+            const { tools: flowTools } = registerAndCapture(createGscServiceStub(), {}, stub);
+            await flowTools.get(AI_TOOL_NAMES.pageFlow)!.handler({ path: '/tools', scope: 'any', limit: 500 });
+
+            expect(stub.getPageFlow.mock.calls[0]![2]).toBe('any');
+            expect(stub.getPageFlow.mock.calls[0]![4]).toBe(50);
+        });
+
+        it('rejects a missing or relative path and an unknown scope', async () => {
+            const flow = tools.get(AI_TOOL_NAMES.pageFlow)!;
+            await expect(flow.handler({})).rejects.toThrow(/Parameter "path" is required/);
+            await expect(flow.handler({ path: 'resource-markets' })).rejects.toThrow(/Parameter "path"/);
+            await expect(flow.handler({ path: `/${'a'.repeat(600)}` })).rejects.toThrow(/Parameter "path"/);
+            await expect(flow.handler({ path: '/', scope: 'exit' })).rejects.toThrow(/Parameter "scope" must be one of: entry, any/);
+        });
+
+        it('declares a read over untrusted paths, with path as the only required argument', () => {
+            const flow = tools.get(AI_TOOL_NAMES.pageFlow)!;
+            expect(flow.capability).toEqual({
+                sideEffect: 'read', reversible: true, sensitivity: 'internal', surfacesUntrustedContent: true
+            });
+            expect(flow.inputSchema.required).toEqual(['path']);
         });
     });
 

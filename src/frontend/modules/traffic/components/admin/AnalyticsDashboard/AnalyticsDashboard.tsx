@@ -8,9 +8,10 @@
  * Sections:
  * 1. Overview headline — KPI strip with period deltas + unified trend chart
  * 2. Traffic sources (with per-source drill-down) beside top landing pages
- * 3. Geography beside a column of the short sections (conversion funnel,
+ * 3. Page flow — where visits went after one page, and the goals they reached
+ * 4. Geography beside a column of the short sections (conversion funnel,
  *    devices, accounts) and the new-vs-returning chart
- * 4. UTM campaign performance with conversion rates
+ * 5. UTM campaign performance with conversion rates
  *
  * Layout follows the data-page pattern the resource-markets detail page set:
  * one `Panel` per section with the shared context in its header row, compact
@@ -39,6 +40,7 @@ import { Badge, type BadgeTone } from '../../../../../components/ui/Badge';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../../../../components/ui/Table';
 import { Grid, Stack } from '../../../../../components/layout';
 import { OverviewTrend } from '../OverviewTrend';
+import { PageFlowPanel } from '../PageFlowPanel';
 import { BarList } from '../BarList';
 import { ShareBar } from '../ShareBar';
 import {
@@ -635,7 +637,15 @@ export function AnalyticsDashboard({ period, customRange, includeBots, refreshSi
                             )}
                         </Panel>
                     </Grid>
+                </>
+            )}
 
+            {/* Owns its fetch, like the overview, and stays mounted through the
+                tab's own reloads so the page an operator typed is kept. */}
+            <PageFlowPanel period={period} customRange={customRange} includeBots={includeBots} refreshSignal={refreshSignal} />
+
+            {!loading && (
+                <>
                     {/* Narrow sections three across: the tall geography table,
                         a column of the three short lists, and the retention chart. */}
                     <Grid columns="responsive" gap="sm" className={`${styles.band} ${styles.band__narrow}`}>

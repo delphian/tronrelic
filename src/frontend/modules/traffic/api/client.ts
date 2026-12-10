@@ -12,7 +12,7 @@
  * here carries an explicit admin token.
  */
 
-import type { IBotRule, IBotRuleConditions, IBotRuleInput, IBotRulePreview, IBotRuleStats, IBotRuleSuggestion } from '@/types';
+import type { IBotRule, IBotRuleConditions, IBotRuleInput, IBotRulePreview, IBotRuleStats, IBotRuleSuggestion, IPageFlow, PageFlowScope } from '@/types';
 import { apiClient } from '../../../lib/api';
 
 // ============================================================================
@@ -1487,8 +1487,8 @@ export interface IGoalReadOptions {
 }
 
 /**
- * Build the query parameters every goal read sends: the custom range when
- * one is set, else the preset period, plus the bot filter.
+ * Build the query parameters every goal read and the page flow read send: the
+ * custom range when one is set, else the preset period, plus the bot filter.
  *
  * @param options - The window and bot filter from the page's global controls.
  * @returns Query parameters for the analytics router.
@@ -1544,6 +1544,40 @@ export async function adminGetGoalAttribution(
         params: { ...goalWindowParams(options), goal, by }
     });
     return (response.data as { data?: ITrafficGoalAttributionBucket[] }).data ?? [];
+}
+
+// ============================================================================
+// Page flow
+// ============================================================================
+
+/**
+ * Read where the sessions that viewed one page went next, for the Page flow
+ * panel on the Analytics tab.
+ *
+ * The backend normalizes `path` with `normalizePageFlowPath` and answers 400
+ * for a value that cannot name a stored path, so the caller should run the
+ * same check first and show the problem beside the field instead.
+ *
+ * @param path - The page to follow, such as `/` or `/resource-markets`.
+ * @param scope - `entry` follows sessions that started on the page, `any` every session that viewed it.
+ * @param options - Window and bot filter from the page's global controls, plus the row cap for each list.
+ * @returns The page flow: totals, next pages, reached pages, and goals.
+ */
+export async function adminGetPageFlow(
+    path: string,
+    scope: PageFlowScope,
+    options: IGoalReadOptions & { limit?: number }
+): Promise<IPageFlow> {
+    const response = await apiClient.get('/admin/users/analytics/page-flow', {
+        params: {
+            ...goalWindowParams(options),
+            path,
+            scope,
+            ...(options.limit ? { limit: String(options.limit) } : {})
+        }
+    });
+    const empty: IPageFlow = { path, scope, sessions: 0, visitors: 0, exits: 0, next: [], reached: [], goals: [] };
+    return (response.data as { data?: IPageFlow }).data ?? empty;
 }
 
 // ============================================================================

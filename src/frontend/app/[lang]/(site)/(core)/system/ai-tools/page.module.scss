@@ -300,38 +300,7 @@
     cursor: pointer;
 }
 
-/* Per-provider header row naming the plugin or module once for its tools. */
-.provider_group_row {
-    background: var(--color-surface-muted);
-}
-
-/* Flex wrapper INSIDE the spanning header cell, never on the cell itself: a
- * cell with display flex loses `table-cell`, drops its colSpan, and collapses
- * into the first column. The cell is a `<th scope="rowgroup">`, so this resets
- * the `.th` typography it would otherwise impose. */
-.provider_group_cell {
-    display: flex;
-    align-items: baseline;
-    gap: var(--gap-sm);
-    font-size: var(--font-size-body);
-    font-weight: var(--font-weight-normal);
-    text-transform: none;
-    letter-spacing: normal;
-}
-
-.provider_group_name {
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-text);
-}
-
-.provider_group_count {
-    font-size: var(--font-size-caption);
-    letter-spacing: var(--letter-spacing-wide);
-    text-transform: uppercase;
-    color: var(--color-text-subtle);
-}
-
-/* Indent nesting tools under their provider header. A margin on the content,
+/* Indent nesting tools under their provider's heading row (`TrGroupHeading`). A margin on the content,
  * because the compact table's cell padding rule would override cell padding. */
 .tool_indent > * {
     margin-left: var(--gap-md);
