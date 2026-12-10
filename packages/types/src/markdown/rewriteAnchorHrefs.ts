@@ -26,8 +26,16 @@
  * real tag. An attribute value keeps a literal `<`, so an image whose alt text
  * ends with `<a title=` would otherwise be read as the start of an anchor and
  * hide the real anchor that follows it.
+ *
+ * A tag name and an attribute name both exclude `<`, which no serializer puts
+ * in either one. Allowing it made the time taken grow with the square of the
+ * input length, because a `<` inside a name let one failed attempt run on past
+ * every following `<`, so text such as `<a <a <a ...` was rescanned from each
+ * of them. Excluded, a failed attempt stops at the next `<`. An attribute
+ * value still keeps `<`, which is what finds the anchor after an alt text
+ * holding one.
  */
-const START_TAG = /<([a-zA-Z][^\s"'>/=]*)((?:\s+[^\s"'>/=]+(?:="[^"]*")?)*)(\s*\/?>)/g;
+const START_TAG = /<([a-zA-Z][^\s"'<>/=]*)((?:\s+[^\s"'<>/=]+(?:="[^"]*")?)*)(\s*\/?>)/g;
 
 /** Matches one attribute in a start tag: leading space, name, optional quoted value. */
 const ATTRIBUTE = /(\s+)([^\s"'>/=]+)(?:="([^"]*)")?/g;

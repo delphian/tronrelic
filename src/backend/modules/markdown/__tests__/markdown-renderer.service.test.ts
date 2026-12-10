@@ -211,6 +211,15 @@ describe('MarkdownRendererService', () => {
             expect(rewriteAnchorHrefs(html, toChinese)).toContain('href="/zh/page"');
         });
 
+        // A `<` where a name would be ends the start-tag match rather than
+        // being read as part of one. That is what keeps a stray `<` from
+        // hiding the anchor after it, and what stops one failed match attempt
+        // from scanning past every following `<`.
+        it('ends a start tag at a stray "<" and still finds the anchor after it', () => {
+            const html = '<p class="c" <a href="/markets">x</a>';
+            expect(rewriteAnchorHrefs(html, toChinese)).toBe('<p class="c" <a href="/zh/markets">x</a>');
+        });
+
         it('leaves an anchor shown in code untouched', async () => {
             const html = await renderer.render('`<a href="/markets">x</a>`');
             expect(rewriteAnchorHrefs(html, toChinese)).toBe(html);
