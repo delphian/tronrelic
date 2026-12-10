@@ -46,7 +46,7 @@ function seedFor(language: string): ILocalizationSeed {
     const catalog: ILocalizationSeed['catalog'] = language === 'zh'
         ? { core: { 'breadcrumbs.home': '首页', 'menu.main.url::tools': '工具' } }
         : {};
-    return { language, direction: 'ltr', path: '/', config: CONFIG, catalog };
+    return { language, direction: 'ltr', path: '/', config: CONFIG, siteUrl: SITE_URL, catalog };
 }
 
 /** The lookups every test uses: a seed per language and no backend. */

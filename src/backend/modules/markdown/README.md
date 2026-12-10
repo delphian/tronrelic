@@ -35,6 +35,12 @@ The markdown module owns the one pipeline that turns authored markdown into HTML
 
 Adjustments run after sanitizing, so an option can only rename or rearrange markup the sanitizer already allowed. A new adjustment belongs here as another option, not in a caller's own copy of the pipeline.
 
+### Links in the output
+
+`rewriteAnchorHrefs(html, rewrite)` in `@/types` (`packages/types/src/markdown/`) is the one reader and writer for anchor targets in this HTML. It passes each `href`, decoded, to the caller's function and writes back only the ones that change, so an untouched body comes back byte for byte. The frontend uses it, through `localizeHtmlLinks`, to keep body links in the page's language; see the [Localization README](../localization/README.md#translating-text-in-code).
+
+It finds anchors with a pattern rather than an HTML parser. That is safe because the serializer writes every attribute value in double quotes with `"` and `&` as character references, and writes `<` in text and code as a character reference, so a code sample showing an anchor never matches. A target holding a named reference other than `&amp;`, `&quot;`, `&lt;`, `&gt;`, or `&apos;` is left as it is. The tests run it on real renderer output, so a library upgrade that changes the serializer's quoting fails there first.
+
 ### Embedded widgets
 
 Every render, with no option needed, replaces each fenced code block whose language is `widget` with an empty placeholder element. The block's body is JSON naming a widget type and its settings:

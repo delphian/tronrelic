@@ -48,6 +48,8 @@ export { matchRoutePattern } from './matchRoutePattern.js';
 export { isValidRoutePattern } from './isValidRoutePattern.js';
 export { localizePath } from './localizePath.js';
 export { localizeHref } from './localizeHref.js';
+export { localizeSiteHref } from './localizeSiteHref.js';
+export { localizeHtmlLinks } from './localizeHtmlLinks.js';
 export { isOnSitePath } from './isOnSitePath.js';
 export { canNavigateInPage } from './canNavigateInPage.js';
 export { findPublishedLanguages } from './findPublishedLanguages.js';

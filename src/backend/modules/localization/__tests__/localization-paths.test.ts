@@ -14,7 +14,9 @@ import {
     isOnSitePath,
     isValidRoutePattern,
     localizeHref,
+    localizeHtmlLinks,
     localizePath,
+    localizeSiteHref,
     matchRoutePattern,
     resolveLocalizedPath
 } from '@/types';
@@ -93,6 +95,97 @@ describe('localizeHref', () => {
         for (const href of ['https://example.com/markets', '//example.com/markets', '/\\example.com', 'mailto:a@b.c']) {
             expect(localizeHref(href, 'zh', CONFIG)).toBe(href);
         }
+    });
+});
+
+describe('localizeSiteHref', () => {
+    const SITE = 'https://tronrelic.com';
+
+    it('localizes an absolute link on this site and keeps it absolute', () => {
+        expect(localizeSiteHref('https://tronrelic.com/markets', 'ru', CONFIG, SITE)).toBe('https://tronrelic.com/ru/markets');
+        expect(localizeSiteHref('https://tronrelic.com/markets?sort=price#top', 'zh', CONFIG, SITE))
+            .toBe('https://tronrelic.com/zh/markets?sort=price#top');
+        expect(localizeSiteHref('https://tronrelic.com', 'zh', CONFIG, SITE)).toBe('https://tronrelic.com/zh');
+        expect(localizeSiteHref('https://tronrelic.com/markets', 'zh', CONFIG, `${SITE}/`)).toBe('https://tronrelic.com/zh/markets');
+    });
+
+    it('treats an explicit default port as the same origin', () => {
+        // A browser sends `https://tronrelic.com:443/markets` to the same page
+        // as `https://tronrelic.com/markets`, while a non-default port is another site.
+        expect(localizeSiteHref('https://tronrelic.com:443/markets', 'zh', CONFIG, SITE))
+            .toBe('https://tronrelic.com:443/zh/markets');
+        expect(localizeSiteHref('https://tronrelic.com/markets', 'zh', CONFIG, 'https://tronrelic.com:443'))
+            .toBe('https://tronrelic.com/zh/markets');
+        expect(localizeSiteHref('http://tronrelic.com:80/markets', 'zh', CONFIG, 'http://tronrelic.com'))
+            .toBe('http://tronrelic.com:80/zh/markets');
+    });
+
+    it('localizes root-relative links the same way localizeHref does', () => {
+        expect(localizeSiteHref('/markets', 'ru', CONFIG, SITE)).toBe('/ru/markets');
+        expect(localizeSiteHref('/markets', 'ru', CONFIG, '')).toBe('/ru/markets');
+    });
+
+    it('leaves links to unpublished pages, other sites, and English pages as written', () => {
+        expect(localizeSiteHref('https://tronrelic.com/blog/post', 'ru', CONFIG, SITE)).toBe('https://tronrelic.com/blog/post');
+        expect(localizeSiteHref('https://tronrelic.com/markets', 'en', CONFIG, SITE)).toBe('https://tronrelic.com/markets');
+        expect(localizeSiteHref('https://tronrelic.com/markets', 'zh', CONFIG, '')).toBe('https://tronrelic.com/markets');
+        for (const href of [
+            'https://tronrelic.com.example.org/markets',
+            'https://tronrelic.com:8080/markets',
+            'https://tronrelic.com@example.org/markets',
+            'http://tronrelic.com/markets',
+            'https://example.com/markets',
+            'https://tronrelic.com//example.com',
+            'https://tronrelic.com\\example.com',
+            '#top'
+        ]) {
+            expect(localizeSiteHref(href, 'zh', CONFIG, SITE)).toBe(href);
+        }
+    });
+
+    it('checks publication against the path a browser would request', () => {
+        // Sent as `/about`, which is English only, so a `/zh` prefix read off
+        // `/blog/*` would 404 a link that worked unprefixed.
+        expect(localizeSiteHref('/blog/../about', 'zh', CONFIG, SITE)).toBe('/blog/../about');
+        expect(localizeSiteHref('/blog/../markets', 'zh', CONFIG, SITE)).toBe('/zh/markets');
+        expect(localizeSiteHref('/blog/../markets', 'ru', CONFIG, SITE)).toBe('/ru/markets');
+        expect(localizeSiteHref('/blog/../markets?a=1#top', 'zh', CONFIG, SITE)).toBe('/zh/markets?a=1#top');
+        expect(localizeSiteHref('/blog/..', 'zh', CONFIG, SITE)).toBe('/zh');
+        expect(localizeSiteHref('https://tronrelic.com/blog/../markets', 'zh', CONFIG, SITE))
+            .toBe('https://tronrelic.com/zh/markets');
+    });
+
+    it('does not read a link that is not a path as one', () => {
+        for (const href of ['mailto:a@b.c', '#top', '//example.com', '/\\example.com']) {
+            expect(localizeSiteHref(href, 'zh', CONFIG, SITE)).toBe(href);
+        }
+    });
+
+    it('never prefixes a link that already names a live language version', () => {
+        // A catch-all route would match `/zh/markets` itself, so without the
+        // check the link would become `/zh/zh/markets`.
+        const catchAll: ILocalizationPublicConfig = { ...CONFIG, routes: [{ pattern: '/*', languages: ['zh'] }] };
+        expect(localizeHref('/zh/markets', 'zh', catchAll)).toBe('/zh/zh/markets');
+        expect(localizeSiteHref('/zh/markets', 'zh', catchAll, SITE)).toBe('/zh/markets');
+        expect(localizeSiteHref('https://tronrelic.com/zh/markets', 'zh', catchAll, SITE)).toBe('https://tronrelic.com/zh/markets');
+        // Resolves to `/zh/markets`, the live Chinese page.
+        expect(localizeSiteHref('/blog/../zh/markets', 'zh', catchAll, SITE)).toBe('/blog/../zh/markets');
+    });
+});
+
+describe('localizeHtmlLinks', () => {
+    it('points every on-site link in a body at the page language where it is published', () => {
+        const html = '<p><a href="https://tronrelic.com/markets">a</a> <a href="/blog/post">b</a> '
+            + '<a href="/markets?a=1&#x26;b=2">c</a> <a href="https://example.com/markets">d</a></p>';
+        expect(localizeHtmlLinks(html, 'ru', CONFIG, 'https://tronrelic.com')).toBe(
+            '<p><a href="https://tronrelic.com/ru/markets">a</a> <a href="/blog/post">b</a> '
+            + '<a href="/ru/markets?a=1&#x26;b=2">c</a> <a href="https://example.com/markets">d</a></p>'
+        );
+    });
+
+    it('returns an English body unchanged', () => {
+        const html = '<p><a href="/markets">a</a></p>';
+        expect(localizeHtmlLinks(html, 'en', CONFIG, 'https://tronrelic.com')).toBe(html);
     });
 });
 

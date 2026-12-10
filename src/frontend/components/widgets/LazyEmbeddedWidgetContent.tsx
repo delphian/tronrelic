@@ -14,11 +14,17 @@
  * - During hydration React keeps the server HTML until the chunk arrives.
  * - On a client-side navigation the fallback shows the body text without the
  *   widgets until the chunk arrives, so the article never flashes empty.
+ *
+ * Links in the body are pointed at the page's language before either renderer
+ * sees the HTML, so a translated post's links keep the reader in their
+ * language. The server and the browser read the same localization seed, so
+ * both produce the same HTML.
  */
 
-import { lazy, Suspense } from 'react';
-import { splitWidgetEmbeds, type IEmbeddedContentProps } from '@/types';
+import { lazy, Suspense, useMemo } from 'react';
+import { localizeHtmlLinks, splitWidgetEmbeds, type IEmbeddedContentProps } from '@/types';
 import { cn } from '../../lib/cn';
+import { useLocalization } from '../../modules/localization/hooks/useLocalization';
 import styles from './EmbeddedWidgetContent.module.scss';
 
 /** The full renderer, in its own chunk. */
@@ -45,15 +51,22 @@ function HtmlOnly({ html, className }: IEmbeddedContentProps) {
 }
 
 /**
- * Render a body with its embedded widgets, loading the renderer on demand.
+ * Render a body with its embedded widgets, loading the renderer on demand,
+ * with its on-site links pointed at the page's language.
  *
  * @param props - See {@link IEmbeddedContentProps}.
  * @returns The body element.
  */
 export function LazyEmbeddedWidgetContent(props: IEmbeddedContentProps) {
+    const { language, config, siteUrl } = useLocalization();
+    const html = useMemo(
+        () => localizeHtmlLinks(props.html, language, config, siteUrl),
+        [props.html, language, config, siteUrl]
+    );
+    const localized: IEmbeddedContentProps = { ...props, html };
     return (
-        <Suspense fallback={<HtmlOnly {...props} />}>
-            <EmbeddedWidgetContentChunk {...props} />
+        <Suspense fallback={<HtmlOnly {...localized} />}>
+            <EmbeddedWidgetContentChunk {...localized} />
         </Suspense>
     );
 }

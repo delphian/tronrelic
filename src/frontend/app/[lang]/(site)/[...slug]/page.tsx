@@ -15,7 +15,7 @@ import {
 } from '../../../../modules/pages/server';
 import { getServerSideApiUrlWithPath } from '../../../../lib/api-url';
 import { buildMetadata, localizedAbsoluteUrl, toOpenGraphLocale } from '../../../../lib/seo';
-import { localizeHref, localizePath, serializeInlineJson } from '@/types';
+import { localizeHref, localizeHtmlLinks, localizePath, serializeInlineJson } from '@/types';
 import { fetchLocalizationSeed, getServerTranslator, resolveMetadataLanguage } from '../../../../modules/localization/server';
 import { menuTranslationKey } from '../../../../modules/menu/lib/menuTranslationKey';
 import { resolveLandingSearchTitle } from '../../../../modules/menu/lib/resolveLandingSearchTitle';
@@ -431,11 +431,12 @@ export default async function UnifiedPage({ params }: { params: Promise<IPagePar
         const language = await resolveMetadataLanguage(params);
 
         // Fetch rendered HTML and page metadata in parallel
-        const [renderData, pageData, { siteUrl }, { t }] = await Promise.all([
+        const [renderData, pageData, { siteUrl }, { t }, { config }] = await Promise.all([
             fetchPublicPageRender(slug, language),
             fetchPublicPageMetadata(slug, language),
             getServerConfig(),
-            getServerTranslator(params)
+            getServerTranslator(params),
+            fetchLocalizationSeed(resolvedParams.lang)
         ]);
 
         if (!renderData) {
@@ -452,13 +453,16 @@ export default async function UnifiedPage({ params }: { params: Promise<IPagePar
         // The steps come from the page structure, which places the page by
         // its content id, so they are the same at any address the page has.
         const breadcrumbs = await resolvePageBreadcrumbs(page, pageData?.trail ?? [], language, siteUrl);
+        // A translated body keeps the links its English source had, so point
+        // each one at its version in this language where that is published.
+        const render = { ...renderData, html: localizeHtmlLinks(renderData.html, language, config, siteUrl) };
 
         // CorePageZones gives a markdown page the same main-before and
         // main-after zones as a page in the (core) route group.
         return (
             <CorePageZones>
                 <CmsPageArticle
-                    render={renderData}
+                    render={render}
                     page={page}
                     breadcrumbs={breadcrumbs}
                     breadcrumbLabel={t('breadcrumbs.label', 'Breadcrumb')}

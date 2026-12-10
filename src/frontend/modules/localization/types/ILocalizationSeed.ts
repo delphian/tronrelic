@@ -30,6 +30,16 @@ export interface ILocalizationSeed {
     /** Live languages and the routes published in them. */
     config: ILocalizationPublicConfig;
 
+    /**
+     * The site's public origin, such as `https://tronrelic.com`. Body text
+     * often links to this site with absolute URLs, and this is how a body
+     * renderer recognizes them as on-site links to keep in the page's
+     * language. It travels in the seed because client components cannot read
+     * the runtime configuration while the server renders them. Empty in the
+     * English fallback seed, which localizes nothing.
+     */
+    siteUrl: string;
+
     /** Translations for `language`, by namespace and key; empty for English. */
     catalog: Record<string, Record<string, string>>;
 }

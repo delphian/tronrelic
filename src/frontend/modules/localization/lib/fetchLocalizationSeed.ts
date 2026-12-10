@@ -2,14 +2,16 @@
  * @fileoverview Resolve everything a server render needs to translate text.
  *
  * The root layout and any server code that translates text, such as a page's
- * `generateMetadata`, need the same four things: the language the middleware
+ * `generateMetadata`, need the same things: the language the middleware
  * routed the request to, that language's script direction, the unprefixed
- * path, and the translation catalog. Building them in one place keeps the
- * layout and the metadata of a page from disagreeing about the language.
+ * path, the translation catalog, and the site origin that body renderers use
+ * to recognize absolute links to this site. Building them in one place keeps
+ * the layout and the metadata of a page from disagreeing about the language.
  *
- * Both reads go through the Next.js fetch cache, so calling this from the
- * layout and from `generateMetadata` in the same request costs at most one
- * backend call per minute for each.
+ * The snapshot and catalog reads go through the Next.js fetch cache, so
+ * calling this from the layout and from `generateMetadata` in the same request
+ * costs at most one backend call per minute for each. The site origin comes
+ * from `getServerConfig`, which keeps its own cache.
  *
  * Server-only: exposed through `modules/localization/server`.
  *
@@ -18,6 +20,7 @@
 
 import type { LanguageDirection } from '@/types';
 import type { ILocalizationSeed } from '../types';
+import { getServerConfig } from '../../../lib/serverConfig';
 import { fetchLocalizationConfig, fetchTranslationCatalog } from './fetchLocalization';
 import { resolveRequestLanguage } from './resolveRequestLanguage';
 
@@ -28,19 +31,20 @@ const DEFAULT_DIRECTION: LanguageDirection = 'ltr';
  * Build the localization seed for the current request.
  *
  * Resolves the routed language from the `[lang]` parameter and the
- * middleware's header, then reads the public snapshot and that language's
- * catalog in parallel.
+ * middleware's header, then reads the public snapshot, that language's
+ * catalog, and the site origin in parallel.
  *
  * @param lang - The `[lang]` route parameter of the request being rendered.
  * @returns The seed that `LocalizationProvider` and `createTranslator` read.
  */
 export async function fetchLocalizationSeed(lang: string): Promise<ILocalizationSeed> {
     const { language, path } = await resolveRequestLanguage(lang);
-    const [config, catalog] = await Promise.all([
+    const [config, catalog, { siteUrl }] = await Promise.all([
         fetchLocalizationConfig(),
-        fetchTranslationCatalog(language)
+        fetchTranslationCatalog(language),
+        getServerConfig()
     ]);
     const direction = config.languages.find(entry => entry.code === language)?.direction ?? DEFAULT_DIRECTION;
 
-    return { language, direction, path, config, catalog };
+    return { language, direction, path, config, siteUrl, catalog };
 }

@@ -197,7 +197,7 @@ Treat files as a **capability that can be absent**: when no provider is enabled,
 
 ## Embedded Widgets in Markdown (`ui.EmbeddedContent`, `useWidgetEmbedPicker`)
 
-An author can embed a widget in rendered markdown with a ` ```widget ` block, which core's markdown renderer stores as a placeholder. A plugin that shows such a body renders it with `ui.EmbeddedContent` instead of `dangerouslySetInnerHTML`, passing the stored HTML and the `embeds` its backend route got from the `'widgets'` service's `resolveEmbeds` for this request. Each placeholder renders as its widget in the server HTML. `className` is the body's typography class, and it is applied to the prose only, so the body's `p` and `a` rules never restyle a widget.
+An author can embed a widget in rendered markdown with a ` ```widget ` block, which core's markdown renderer stores as a placeholder. A plugin that shows such a body renders it with `ui.EmbeddedContent` instead of `dangerouslySetInnerHTML`, passing the stored HTML and the `embeds` its backend route got from the `'widgets'` service's `resolveEmbeds` for this request. Each placeholder renders as its widget in the server HTML. `className` is the body's typography class, and it is applied to the prose only, so the body's `p` and `a` rules never restyle a widget. On a translated page it also points each on-site link in the body, whether root-relative or an absolute URL on this site, at its version in the page's language where one is published, so pass the stored HTML unchanged. See the [Localization README](../../src/backend/modules/localization/README.md#translating-text-in-code).
 
 ```tsx
 <ui.EmbeddedContent className={styles.body} html={post.renderedHtml} embeds={data.embeds} route={`/blog/${post.slug}`} />
