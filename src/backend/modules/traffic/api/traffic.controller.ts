@@ -16,7 +16,8 @@
  */
 
 import type { Request, Response } from 'express';
-import type { IAiToolRegistry, IServiceRegistry, IAccountDirectoryService, IWalletService, ISystemLogService } from '@/types';
+import type { IAiToolRegistry, IServiceRegistry, IAccountDirectoryService, IWalletService, ISystemLogService, PageFlowScope } from '@/types';
+import { MAX_PAGE_FLOW_PATH_LENGTH, PAGE_FLOW_SCOPES, normalizePageFlowPath } from '@/types';
 import type { TrafficService } from '../services/traffic.service.js';
 import { composeConversionFunnel, resolveAnalyticsRange } from '../services/traffic.service.js';
 import type { GscService } from '../services/gsc.service.js';
@@ -507,6 +508,43 @@ export class TrafficController {
             } catch (error) {
                 this.logger.error({ err: error }, 'Failed to fetch goal attribution');
                 res.status(500).json({ error: 'InternalError', message: 'Failed to fetch goal attribution' });
+            }
+        }
+    }
+
+    /**
+     * GET /api/admin/users/analytics/page-flow?path=&scope=entry|any&period=&bots=exclude&limit=
+     *
+     * Where the visits that viewed one page went next, every page they reached
+     * later, how many left without viewing another page, and the goals they
+     * reached afterwards. Backs the Page flow panel on the Analytics tab.
+     *
+     * The path goes through `normalizePageFlowPath`, the same rule the AI tool
+     * uses, and a value that cannot name a stored path answers 400 rather than
+     * an empty result that reads as "nobody viewed that page".
+     *
+     * @param req - Query carries `path`, `scope` (default `entry`), the window, `bots`, and `limit`.
+     * @param res - Responds `{ data: IPageFlow }`.
+     */
+    async getPageFlow(req: Request, res: Response): Promise<void> {
+        const path = normalizePageFlowPath(req.query.path);
+        const scope = req.query.scope ?? 'entry';
+        if (path === null) {
+            res.status(400).json({
+                error: 'ValidationError',
+                message: `path must start with "/" and be at most ${MAX_PAGE_FLOW_PATH_LENGTH} characters`
+            });
+        } else if (!PAGE_FLOW_SCOPES.includes(scope as PageFlowScope)) {
+            res.status(400).json({ error: 'ValidationError', message: `scope must be one of: ${PAGE_FLOW_SCOPES.join(', ')}` });
+        } else {
+            const range = resolveAnalyticsRange(req.query);
+            const excludeBots = parseExcludeBots(req.query.bots);
+            const limit = parsePositiveInt(req.query.limit, 20, MAX_LIMIT);
+            try {
+                res.json({ data: await this.trafficService.getPageFlow(range, path, scope as PageFlowScope, excludeBots, limit) });
+            } catch (error) {
+                this.logger.error({ err: error }, 'Failed to fetch page flow');
+                res.status(500).json({ error: 'InternalError', message: 'Failed to fetch page flow' });
             }
         }
     }

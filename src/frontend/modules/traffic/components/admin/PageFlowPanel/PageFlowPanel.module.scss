@@ -1,0 +1,113 @@
+/**
+ * PageFlowPanel styles.
+ *
+ * The path form, the totals, the next and reached lists side by side once both
+ * fit at a readable width, then the goals table. Panel, FigureList, BarList,
+ * Field, and Table carry their own styles; this module lays them out.
+ *
+ * Every responsive rule is an auto-fit grid or a container query against the
+ * panel's own width, because the Analytics tab also has to hold up in a narrow
+ * slideout where the viewport says nothing about the space available.
+ */
+
+@use '../../../../../app/breakpoints' as *;
+
+.body,
+.content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-sm);
+    min-width: 0;
+}
+
+/* The field takes the spare width. Top alignment keeps the button level with
+   the input while the hint or error line sits under the input alone. */
+.form {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gap-sm);
+}
+
+.form__field {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: var(--max-width-md);
+}
+
+/* Next and reached lists flow into two columns when the panel has room. */
+.columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--max-width-xs)), 1fr));
+    gap: var(--gap-sm) var(--gap-md);
+}
+
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-2xs);
+    min-width: 0;
+}
+
+/* A class selector, so it outranks the global `h4` size. */
+.section__title {
+    margin: 0;
+    color: var(--color-text);
+    font-size: var(--font-size-body-sm);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
+    letter-spacing: var(--letter-spacing-normal);
+}
+
+/* Paths and goal names render monospace so separators, trailing slashes, and
+   casing read unambiguously. */
+.path,
+.code {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-caption);
+}
+
+/* A bar label is one line; a long path ends in an ellipsis and keeps its full
+   text in the tooltip. */
+.path {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.code {
+    word-break: break-all;
+}
+
+.note {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-body-sm);
+}
+
+/*
+ * The goals table is one part of the panel, so it is drawn without a frame of
+ * its own. The core table wrapper paints the card background and border, which
+ * inside the panel is a second box around the first; both come from inherited
+ * card tokens, so clearing them here removes the inner frame.
+ */
+.plain_table {
+    --card-background: transparent;
+    --card-border: none;
+
+    min-width: 0;
+}
+
+/* One type step down from body, the density the other Analytics tables use. */
+.table {
+    --table-font-size: var(--font-size-body-sm);
+}
+
+/* A phone-width panel stacks the form so the field and the button each get a
+   full-width row. */
+@container panel (max-width: #{$breakpoint-mobile-sm}) {
+    .form {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}

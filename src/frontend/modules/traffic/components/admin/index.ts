@@ -19,4 +19,5 @@ export { TrafficDashboard } from './TrafficDashboard';
 export { CrawlerDashboard } from './CrawlerDashboard';
 export { AiToolsPanel } from './AiToolsPanel';
 export { OverviewTrend } from './OverviewTrend';
+export { PageFlowPanel } from './PageFlowPanel';
 export { PeriodPicker, toDateInputValue } from './PeriodPicker';

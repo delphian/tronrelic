@@ -151,9 +151,10 @@
     gap: var(--gap-sm-md);
 }
 
-/* The picker and the status filter are as wide as their longest option, so a
-   group name is never cut and no box spans space it does not use. */
+/* The pickers are as wide as their longest option, so a group or owner name is
+   never cut and no box spans space it does not use. */
 .tool_filter_group,
+.tool_filter_owner,
 .tool_filter_status {
     flex: 0 1 auto;
 }

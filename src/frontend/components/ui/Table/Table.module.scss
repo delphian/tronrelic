@@ -3,7 +3,8 @@
  *
  * Container-query responsive tables with hover states and variants: shrink
  * columns that keep cells on one line, a sticky header, flush tables inside a
- * card, clickable rows, and rows that stack into labelled entries.
+ * card, clickable rows, group heading rows, and rows that stack into labelled
+ * entries.
  */
 
 @use '../../../app/breakpoints' as *;
@@ -86,8 +87,10 @@
 }
 
 /* The last row sits on the card's edge, where its rule would read as a line
- * just inside the card border. */
-.table_wrapper_flush .tbody .tr:last-child .td {
+ * just inside the card border. Only the last body's last row: a table split
+ * into groups has one body per group, and the rows ending the other groups
+ * still need their rule. */
+.table_wrapper_flush .tbody:last-child .tr:last-child .td {
     border-bottom: none;
 }
 
@@ -155,6 +158,43 @@ $shrink-max-columns: 16;
 
 .th_expand {
     width: 100%;
+}
+
+/* Group heading row (`<TrGroupHeading>`). A muted band naming the rows below
+ * it, kept on hover because it is not a data row. The cell swaps the small
+ * uppercase column-header type for body text, so the name reads as a name
+ * rather than one more column title. Declared after `.th` so it wins. */
+.tr_group,
+.tr_group:hover {
+    background: var(--color-surface-muted);
+}
+
+.th_group {
+    font-size: var(--font-size-body);
+    font-weight: var(--font-weight-normal);
+    color: var(--color-text);
+    text-transform: none;
+    letter-spacing: var(--letter-spacing-normal);
+}
+
+/* The heading's layout box, inside the cell rather than on it (see
+ * `TrGroupHeading`). */
+.group_heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--gap-2xs) var(--gap-sm);
+}
+
+.group_heading__title {
+    font-weight: var(--font-weight-semibold);
+}
+
+.group_heading__meta {
+    font-size: var(--font-size-caption);
+    letter-spacing: var(--letter-spacing-wide);
+    text-transform: uppercase;
+    color: var(--color-text-subtle);
 }
 
 /* Numeric column, on the header and its cells. Right alignment lines values

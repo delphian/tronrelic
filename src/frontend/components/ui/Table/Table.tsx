@@ -2,7 +2,7 @@
 
 /**
  * @fileoverview The shared table primitives: `Table`, `Thead`, `Tbody`, `Tr`,
- * `Th`, and `Td`.
+ * `Th`, `Td`, and `TrGroupHeading`, the row that names a group of rows.
  *
  * Every data table on the site renders through these so that header type, cell
  * rhythm, row hover, flush placement inside a card, and narrow-width behaviour
@@ -17,7 +17,7 @@
  * something is not a mouse-only control.
  */
 
-import type { HTMLAttributes, KeyboardEvent, TableHTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from 'react';
+import type { HTMLAttributes, KeyboardEvent, ReactNode, TableHTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from 'react';
 import { cn } from '../../../lib/cn';
 import { TableStackedSort, type ITableStackedSort } from './TableStackedSort';
 import styles from './Table.module.scss';
@@ -329,6 +329,49 @@ export function Th({ width, numeric, className, children, ...props }: ThProps) {
         >
             {children}
         </th>
+    );
+}
+
+/**
+ * Props for {@link TrGroupHeading}.
+ */
+interface ITrGroupHeadingProps {
+    /** How many columns the table has, so the heading runs across all of them. */
+    colSpan: number;
+    /** The group's name, such as the module that owns the rows below it. */
+    title: ReactNode;
+    /** A short note after the name, such as how many rows the group holds. */
+    meta?: ReactNode;
+}
+
+/**
+ * TrGroupHeading Component
+ *
+ * A long table split into groups is easier to scan when each group opens with
+ * a row naming it. Render one `Tbody` per group and put this row first in it:
+ * the cell is a `th` with `scope="rowgroup"`, so assistive technology reads the
+ * name as the label of every row in that body.
+ *
+ * The row keeps its muted band on hover, because it is not a data row. While
+ * rows are stacked (see `stackAt` on `Table`), the cell becomes a full-width
+ * line, as every header cell in the body does.
+ *
+ * @param props - The column count to span, the group's name, and an optional note
+ * @returns A table row holding one heading cell that spans the table
+ */
+export function TrGroupHeading({ colSpan, title, meta }: ITrGroupHeadingProps) {
+    // The flex layout sits on a box inside the cell, never on the cell: a cell
+    // given `display: flex` stops being a table cell, drops its colSpan, and
+    // collapses into the first column.
+    return (
+        <tr className={cn(styles.tr, styles.tr_group)}>
+            <th scope="rowgroup" colSpan={colSpan} className={cn(styles.th, styles.th_group)}>
+                <div className={styles.group_heading}>
+                    <span className={styles.group_heading__title}>{title}</span>
+                    {meta !== undefined && <span className={styles.group_heading__meta}>{meta}</span>}
+                </div>
+            </th>
+        </tr>
     );
 }
 

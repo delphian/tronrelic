@@ -1,2 +1,2 @@
-export { Table, Thead, Tbody, Tr, Th, Td } from './Table';
+export { Table, Thead, Tbody, Tr, Th, Td, TrGroupHeading } from './Table';
 export type { ITableStackedSort } from './TableStackedSort';
