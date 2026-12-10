@@ -3,13 +3,13 @@
 /**
  * @fileoverview Tests for the shared markdown renderer: GitHub Flavored
  * Markdown output, the sanitize step that makes the HTML safe to inject, the
- * embedded-widget placeholders, the heading-demotion option, and the
- * singleton contract.
+ * embedded-widget placeholders, the heading-demotion option, the singleton
+ * contract, and the shared helper that rewrites link targets in the output.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { ISystemLogService } from '@/types';
-import { splitWidgetEmbeds } from '@/types';
+import { rewriteAnchorHrefs, splitWidgetEmbeds } from '@/types';
 import { MarkdownRendererService } from '../services/markdown-renderer.service.js';
 
 /** Silent logger double; the renderer writes to it only when a render fails. */
@@ -165,6 +165,70 @@ describe('MarkdownRendererService', () => {
             const html = await renderer.render('```widget\n{"type":"core:world-clocks","extra":"<b>x</b>"}\n```');
             const embed = splitWidgetEmbeds(html).find(segment => segment.kind === 'embed');
             expect(embed).toEqual({ kind: 'embed', index: 0, embed: { type: 'core:world-clocks', config: {} } });
+        });
+    });
+
+    // rewriteAnchorHrefs reads anchors with a pattern instead of a parser, which
+    // is safe only while the serializer quotes and escapes attributes the way
+    // these cases expect. Running them on real renderer output catches a
+    // library upgrade that changes that.
+    describe('rewriting link targets in the output', () => {
+        /** Prefix every root-relative target with /zh, standing in for the localization rule. */
+        const toChinese = (href: string): string => (href.startsWith('/') ? `/zh${href}` : href);
+
+        it('rewrites markdown links, raw anchors, and table cells, and leaves other sites alone', async () => {
+            const html = await renderer.render([
+                '[markets](/markets) and [away](https://example.com/x)',
+                '',
+                '<a title="x>y" href="/tools">raw</a>',
+                '',
+                '| a |',
+                '|---|',
+                '| [cell](/blog) |'
+            ].join('\n'));
+            const rewritten = rewriteAnchorHrefs(html, toChinese);
+            expect(rewritten).toContain('<a href="/zh/markets">markets</a>');
+            expect(rewritten).toContain('<a href="https://example.com/x">away</a>');
+            expect(rewritten).toContain('<a title="x>y" href="/zh/tools">raw</a>');
+            expect(rewritten).toContain('<a href="/zh/blog">cell</a>');
+        });
+
+        it('hands the rewrite a decoded target and writes the result back encoded', async () => {
+            const html = await renderer.render('[q](/markets?a=1&b=2#top)');
+            const seen: string[] = [];
+            const rewritten = rewriteAnchorHrefs(html, href => {
+                seen.push(href);
+                return toChinese(href);
+            });
+            expect(seen).toEqual(['/markets?a=1&b=2#top']);
+            expect(rewritten).toContain('href="/zh/markets?a=1&#x26;b=2#top"');
+        });
+
+        // The serializer keeps a literal `<` inside an attribute value, so an
+        // alt text ending in `<a title=` once hid the real anchor after it.
+        it('finds an anchor that follows an attribute value holding "<a"', async () => {
+            const html = await renderer.render('![x <a title=](/i.png)<a title=">" href="/page">link</a>');
+            expect(rewriteAnchorHrefs(html, toChinese)).toContain('href="/zh/page"');
+        });
+
+        it('leaves an anchor shown in code untouched', async () => {
+            const html = await renderer.render('`<a href="/markets">x</a>`');
+            expect(rewriteAnchorHrefs(html, toChinese)).toBe(html);
+        });
+
+        it('returns the HTML byte for byte when no target changes', async () => {
+            const html = await renderer.render('[a](/markets?x=1&y=2) <a href="/tools" title="t">b</a>');
+            expect(rewriteAnchorHrefs(html, href => href)).toBe(html);
+        });
+
+        it('reads only the href attribute, never text inside another attribute', () => {
+            const html = '<a title="see href=" href="/markets">x</a>';
+            expect(rewriteAnchorHrefs(html, toChinese)).toBe('<a title="see href=" href="/zh/markets">x</a>');
+        });
+
+        it('leaves a target holding a character reference it cannot decode', () => {
+            const html = '<a href="/markets?c=&copy;">x</a>';
+            expect(rewriteAnchorHrefs(html, toChinese)).toBe(html);
         });
     });
 });

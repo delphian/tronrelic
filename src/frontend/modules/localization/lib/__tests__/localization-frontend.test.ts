@@ -30,7 +30,7 @@ const CONFIG: ILocalizationPublicConfig = {
 
 /** Build a seed for a page in one language, with translations by namespace and key. */
 function seed(language: string, catalog: ILocalizationSeed['catalog']): ILocalizationSeed {
-    return { language, direction: 'ltr', path: '/markets', config: CONFIG, catalog };
+    return { language, direction: 'ltr', path: '/markets', config: CONFIG, siteUrl: SITE, catalog };
 }
 
 describe('createTranslator', () => {

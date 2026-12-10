@@ -25,6 +25,7 @@ export const ENGLISH_SEED: ILocalizationSeed = {
     direction: 'ltr',
     path: '/',
     config: { defaultLanguage: DEFAULT_LANGUAGE, languages: [], routes: [] },
+    siteUrl: '',
     catalog: {}
 };
 

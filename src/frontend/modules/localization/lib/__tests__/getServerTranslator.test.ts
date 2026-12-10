@@ -23,6 +23,10 @@ vi.mock('../fetchLocalization', () => ({
     fetchTranslationCatalog: vi.fn()
 }));
 
+vi.mock('../../../../lib/serverConfig', () => ({
+    getServerConfig: vi.fn(async () => ({ siteUrl: 'https://tronrelic.com' }))
+}));
+
 import { resolveRequestLanguage } from '../resolveRequestLanguage';
 import { fetchLocalizationConfig, fetchTranslationCatalog } from '../fetchLocalization';
 import { fetchLocalizationSeed } from '../fetchLocalizationSeed';
@@ -59,6 +63,12 @@ describe('fetchLocalizationSeed', () => {
         expect(seed.direction).toBe('rtl');
         expect(seed.path).toBe('/about');
         expect(fetchTranslationCatalog).toHaveBeenCalledWith('ar');
+    });
+
+    it('carries the site origin so body renderers can recognize absolute links to this site', async () => {
+        routeTo('zh');
+        const seed = await fetchLocalizationSeed('zh');
+        expect(seed.siteUrl).toBe('https://tronrelic.com');
     });
 
     it('falls back to left to right for English, which is not in the snapshot', async () => {
