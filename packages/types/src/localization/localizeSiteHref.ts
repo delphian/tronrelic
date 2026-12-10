@@ -105,12 +105,37 @@ function normalizeSitePathname(pathname: string): string {
 }
 
 /**
+ * Test whether a pathname is written in a form the browser rewrites before it
+ * sends the request, in a way `normalizeSitePathname` cannot see.
+ *
+ * The URL parser reads `%2e` as a dot, reads a backslash as a path separator,
+ * and drops tabs and newlines, so `/blog/%2e%2e/about` and `/blog/..\about`
+ * are both requested as `/about`. Resolving those spellings here would mean
+ * reimplementing part of that parser, and they are rare in authored bodies,
+ * so a link containing one is left in English instead: the English page
+ * always exists, while a prefix read off the wrong route would 404.
+ *
+ * @param pathname - The path part of the link, with no query string or fragment.
+ * @returns True when the link has to be left exactly as it was written.
+ */
+function hidesBrowserNormalization(pathname: string): boolean {
+    const encodedDotSegment = /^(?:\.|%2e){1,2}$/i;
+    const hidden = pathname.includes('\\')
+        || /[\t\n\r]/.test(pathname)
+        || pathname.split('/').some(segment => segment.includes('%') && encodedDotSegment.test(segment));
+
+    return hidden;
+}
+
+/**
  * Add the current language's prefix to an on-site link when its target is
  * live in that language, keeping an absolute link absolute.
  *
  * Both the publication check and the prefixed link use the pathname a
  * browser would request, so a link written with `.` or `..` segments is
- * judged by where it actually lands.
+ * judged by where it actually lands. A path that hides a dot segment behind
+ * `%2e`, a backslash, or a stripped tab or newline is left exactly as
+ * written, because the browser resolves it somewhere this check cannot see.
  *
  * A link that already names a live language version, such as `/ru/markets`
  * when Russian is published there, is left as written, so a translation
@@ -131,7 +156,8 @@ export function localizeSiteHref(href: string, language: string, config: ILocali
     const pathname = normalizeSitePathname(suffixStart === -1 ? written : written.slice(0, suffixStart));
     const path = suffixStart === -1 ? pathname : `${pathname}${written.slice(suffixStart)}`;
 
-    if (language !== DEFAULT_LANGUAGE && resolveLocalizedPath(pathname, config).language === DEFAULT_LANGUAGE) {
+    if (language !== DEFAULT_LANGUAGE && !hidesBrowserNormalization(pathname)
+        && resolveLocalizedPath(pathname, config).language === DEFAULT_LANGUAGE) {
         const localizedPath = localizeHref(path, language, config);
         if (localizedPath !== path) {
             localized = site ? `${site.origin}${localizedPath}` : localizedPath;

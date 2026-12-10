@@ -155,6 +155,31 @@ describe('localizeSiteHref', () => {
             .toBe('https://tronrelic.com/zh/markets');
     });
 
+    it('leaves a path whose dot segments only the browser can see as written', () => {
+        // The URL parser reads `%2e` as a dot, a backslash as a separator, and
+        // drops tabs and newlines, so each of these is requested from a path
+        // the publication check never saw. `/blog/%2e%2e/about` is sent as
+        // `/about`, which is English only, so a `/zh` prefix read off
+        // `/blog/*` would 404 a link that worked unprefixed.
+        for (const href of [
+            '/blog/%2e%2e/about',
+            '/blog/%2E%2E/markets',
+            '/blog/.%2e/markets',
+            '/blog/..\\about',
+            '/blog/.\n./markets',
+            'https://tronrelic.com/blog/%2e%2e/markets'
+        ]) {
+            expect(localizeSiteHref(href, 'zh', CONFIG, SITE)).toBe(href);
+        }
+    });
+
+    it('still localizes a path whose percent-encoding is not a dot segment', () => {
+        expect(localizeSiteHref('/blog/a%2eb', 'zh', CONFIG, SITE)).toBe('/zh/blog/a%2eb');
+        expect(localizeSiteHref('/blog/%E4%B8%AD', 'zh', CONFIG, SITE)).toBe('/zh/blog/%E4%B8%AD');
+        // `%2f` is not decoded into a separator, so the path is judged as one segment.
+        expect(localizeSiteHref('/blog/post%2findex', 'zh', CONFIG, SITE)).toBe('/zh/blog/post%2findex');
+    });
+
     it('does not read a link that is not a path as one', () => {
         for (const href of ['mailto:a@b.c', '#top', '//example.com', '/\\example.com']) {
             expect(localizeSiteHref(href, 'zh', CONFIG, SITE)).toBe(href);
