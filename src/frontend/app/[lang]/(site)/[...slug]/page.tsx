@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import type { IPageStructureLanding, IPluginPageMetadata } from '@/types';
+import type { IPageStructureLanding, IPluginPageDeclaration, IPluginPageMetadata } from '@/types';
 import { cache } from 'react';
 import { PluginPageWithZones } from '../../../../components/PluginPageWithZones';
 import { CorePageZones } from '../../../../components/widgets';
@@ -24,6 +24,7 @@ import { getEnabledPluginPageConfig } from '../../../../lib/serverPluginRegistry
 import { runPluginServerDataFetcher } from '../../../../lib/runPluginServerDataFetcher';
 import { buildServerDataContext } from '../../../../lib/buildServerDataContext';
 import { resolvePluginRedirectPath } from '../../../../lib/resolvePluginRedirectPath';
+import { hasStaticMetadataFallback } from '../../../../lib/hasStaticMetadataFallback';
 
 /**
  * Dynamic route params.
@@ -110,12 +111,44 @@ const resolveSlug = cache(async (slug: string, lang: string): Promise<ISlugResol
  * Outcome of running a plugin page's optional serverMetadataFetcher.
  *
  * 'none' — the page declares no fetcher; static IPageConfig fields apply.
- * 'error' — the fetcher threw (transient backend failure); static fields
- * apply so a brief outage never serves 404s or blank metadata to crawlers.
+ * 'error' — the fetcher threw (transient backend failure). The static fields
+ * apply when they hold a title and a description; otherwise the request fails
+ * with HTTP 500 (see failWithoutMetadataFallback). Either way a brief outage
+ * never serves a 404, or the home page's metadata, to crawlers.
  * null — the fetcher authoritatively reported the resource absent; the route
  * emits noindex metadata and the body renders a 404.
  */
 type IMetadataFetchOutcome = IPluginPageMetadata | null | 'none' | 'error';
+
+/**
+ * Stop the request with a server error when a plugin page's metadata fetch
+ * failed and its static fields cannot describe the page instead.
+ *
+ * Serving the page anyway would send the home page's title and description
+ * with no canonical link, which tells a search engine the URL is a copy of the
+ * home page, and a wildcard page's body usually has no data to show either. An
+ * error thrown before the response starts streaming becomes HTTP 500, the same
+ * way `notFound()` in this route becomes a 404, and a crawler retries a 5xx
+ * later while keeping the version it already indexed. Nothing above this route
+ * renders a Suspense fallback, which is what keeps the status unsent here; a
+ * `loading.tsx` added above it would turn this 500 into a 200 error page.
+ *
+ * @param outcome - The page's cached metadata fetch result; only 'error' can
+ *   fail the request.
+ * @param declaration - The page's static fields, checked for the title and
+ *   description the route needs to build metadata without the fetcher.
+ * @param slug - The requested path, named in the error so the server log
+ *   shows which page failed.
+ */
+function failWithoutMetadataFallback(
+    outcome: IMetadataFetchOutcome,
+    declaration: Pick<IPluginPageDeclaration, 'title' | 'description'>,
+    slug: string
+): void {
+    if (outcome === 'error' && !hasStaticMetadataFallback(declaration)) {
+        throw new Error(`[catch-all] Cannot describe ${slug}: its serverMetadataFetcher failed and the page declares no static title and description`);
+    }
+}
 
 /**
  * Run the resolved plugin page's serverMetadataFetcher exactly once per request.
@@ -135,7 +168,8 @@ type IMetadataFetchOutcome = IPluginPageMetadata | null | 'none' | 'error';
  *   language of the fetcher's ctx.translator so a translated page gets a
  *   translated title, description, and structured data
  * @returns The fetched metadata, null (authoritative not-found), 'none'
- *   (no fetcher declared), or 'error' (fetcher threw; use static fields)
+ *   (no fetcher declared), or 'error' (fetcher threw; use the static fields,
+ *   or fail the request when they cannot describe the page)
  */
 const runServerMetadataFetcher = cache(async (slug: string, lang: string): Promise<IMetadataFetchOutcome> => {
     const resolution = await resolveSlug(slug, lang);
@@ -218,7 +252,7 @@ export async function generateMetadata({ params }: { params: Promise<IPageParams
         // page config's generic one). An authoritative not-found emits
         // noindex here and 404s in the body below; a thrown fetcher error
         // ('error') falls back to the static fields so a transient backend
-        // outage never blanks metadata or serves 404s to crawlers.
+        // outage never serves 404s to crawlers.
         const fetched = await runServerMetadataFetcher(slug, resolvedParams.lang);
         if (fetched === null) {
             return { robots: { index: false, follow: false } };
@@ -228,6 +262,11 @@ export async function generateMetadata({ params }: { params: Promise<IPageParams
         if (typeof fetched === 'object' && fetched.redirect) {
             return {};
         }
+        // A page with no static fields to fall back on fails here rather than
+        // borrowing the home page's metadata. The body makes the same call,
+        // and that call is the one that sets the status for most clients,
+        // Googlebot included, because their metadata streams after the body.
+        failWithoutMetadataFallback(fetched, pluginPage, slug);
         const dynamic: IPluginPageMetadata = fetched === 'none' || fetched === 'error' ? {} : fetched;
 
         // Effective SEO fields: dynamic values win over static declarations,
@@ -548,12 +587,14 @@ export default async function UnifiedPage({ params }: { params: Promise<IPagePar
     // Honor the serverMetadataFetcher's not-found verdict in the body too:
     // generateMetadata already emitted noindex for this case, and rendering
     // the component anyway would show a broken page at a URL crawlers were
-    // just told not to index. A fetcher error ('error') renders normally —
-    // the component's own data fetch decides what to show.
+    // just told not to index. A fetcher error ('error') renders normally when
+    // the static fields can describe the page, and the component's own data
+    // fetch decides what to show; without them the request fails with a 500.
     const fetchedMetadata = await runServerMetadataFetcher(slug, resolvedParams.lang);
     if (fetchedMetadata === null) {
         notFound();
     }
+    failWithoutMetadataFallback(fetchedMetadata, pluginPage, slug);
 
     // The resource moved: send the visitor to its current path, in the
     // language they asked for, before the data fetcher runs. Temporary, like

@@ -52,4 +52,18 @@ describe('buildWebApplicationStructuredData', () => {
         expect(data).not.toHaveProperty('image');
         expect(data).not.toHaveProperty('keywords');
     });
+
+    /**
+     * A plugin tool page often stores no change date. The block must leave
+     * the field out rather than carry an empty or invented one.
+     */
+    it('leaves out the change date when the page records none', () => {
+        const data = buildWebApplicationStructuredData({
+            siteUrl: 'https://tronrelic.com',
+            title: 'BaZi Fortune',
+            path: '/tools/bazi-fortune'
+        });
+
+        expect(data).not.toHaveProperty('dateModified');
+    });
 });

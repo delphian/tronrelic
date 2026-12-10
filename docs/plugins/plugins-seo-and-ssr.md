@@ -12,7 +12,7 @@ The catch-all route at `src/frontend/app/[lang]/(site)/[...slug]/page.tsx` is th
 
 1. **`generateMetadata`** reads the page config's SEO fields (title, description, keywords, ogImage, ogType, canonical, structuredData, noindex) and composes a Next.js Metadata object via the existing `buildMetadata()` helper. The metadata lands in the `<head>` of the HTML response that crawlers and social scrapers receive — no JavaScript involved.
 
-2. **The page render** awaits the page config's `serverDataFetcher` if present, passing it an `IServerDataContext` containing the backend API URL, the public site URL, the requested path, a translator for the request's language, and a link localizer for that language. The fetcher returns JSON-serializable data which the route forwards through `<PluginPageWithZones>` to `<PluginPageHandler>`, which passes it to the plugin component as the `initialData` prop. Errors from `serverDataFetcher` are caught and logged; the page renders without `initialData` rather than 500ing.
+2. **The page render** awaits the page config's `serverDataFetcher` if present, passing it an `IServerDataContext` containing the backend API URL, the public site URL, the requested path, a translator for the request's language, a link localizer for that language, and core's structured data builders. The fetcher returns JSON-serializable data which the route forwards through `<PluginPageWithZones>` to `<PluginPageHandler>`, which passes it to the plugin component as the `initialData` prop. Errors from `serverDataFetcher` are caught and logged; the page renders without `initialData` rather than 500ing.
 
 3. **The plugin component** is a `'use client'` React component. It receives `initialData` and uses it as the initial state for the data it would otherwise have fetched in `useEffect`. Static structure (headers, forms, descriptive text) renders during the SSR pass automatically because Next.js SSRs client components.
 
@@ -55,6 +55,7 @@ serverDataFetcher?: (ctx: IServerDataContext) => Promise<unknown>;
 | `localizeHref` | Turns an on-site link such as `/` into the address of its target in the request's language, but only where that target is published in it, so a link never points at a translated address that returns 404. The server-side counterpart of `context.useLocalizedHref()`. See [Translating Metadata](#translating-metadata) |
 | `forwardedHeaders` | The visitor's headers: the address chain, the Cloudflare location headers (`cf-ipcountry`, `x-client-region`, `cf-ray`), the user agent, and the other browser headers the frontend forwards. Never cookies. Leave them off a cached fetch, which Next keys by its headers. See [Forwarding the Visitor's Headers](#forwarding-the-visitors-headers) |
 | `fetchBackend` | `fetchBackend(path, init?)` fetches `apiBaseUrl + path` with `forwardedHeaders` attached, so the backend route sees the visitor as if the browser had called it |
+| `structuredData` | Core's JSON-LD builders (`IStructuredDataBuilders`), bound to `siteUrl`, for breadcrumbs, the publisher reference, articles, article lists, and tool pages. See [Building Structured Data](#building-structured-data) |
 
 The returned data **must be JSON-serializable** because it crosses the React Server Components boundary. Functions, class instances, Maps, Sets, and component references will fail. Stick to plain objects, arrays, strings, numbers, booleans, and `null`.
 
@@ -84,7 +85,7 @@ Static SEO fields describe a page fixed at registration time. A wildcard page re
 serverMetadataFetcher?: (ctx: IServerDataContext) => Promise<IPluginPageMetadata | null>;
 ```
 
-The return value carries a contract with teeth: return `null` **only** when the backend authoritatively reported the resource absent (HTTP 404) — the catch-all then emits noindex metadata and renders a 404. Throw on transient failures instead; thrown errors are caught and the route falls back to the static fields, so a brief backend outage never serves 404s to crawlers. The catch-all invokes the fetcher once per request (shared between `generateMetadata` and the body via `React.cache()`), so a fetcher and a `serverDataFetcher` hitting the same URL cost one backend call under Next's fetch dedupe.
+The return value carries a contract with teeth: return `null` **only** when the backend authoritatively reported the resource absent (HTTP 404) — the catch-all then emits noindex metadata and renders a 404. Throw on transient failures instead, so a brief backend outage never serves 404s to crawlers. The route catches the error and falls back to the static fields when they include both `title` and `description`. When they do not, as on a wildcard page that leaves its metadata to the fetcher, the request fails with HTTP 500 rather than going out with the home page's title, description, and no canonical link. Crawlers retry a 500 later and keep the version they already indexed. The check is in `src/frontend/lib/hasStaticMetadataFallback.ts`, and the 500 holds only because nothing above the catch-all route renders a Suspense fallback, which would send a 200 before the error. The catch-all invokes the fetcher once per request (shared between `generateMetadata` and the body via `React.cache()`), so a fetcher and a `serverDataFetcher` hitting the same URL cost one backend call under Next's fetch dedupe.
 
 ### Redirecting a Moved Resource
 
@@ -100,7 +101,7 @@ The static SEO fields on a page declaration are plain strings fixed when the plu
 
 A fetcher cannot call `context.useTranslation()`, because it runs outside any React component. It receives the same translator on `ctx.translator` instead. Return the title, description, and `structuredData` from `serverMetadataFetcher`, built with `ctx.translator.t`. Use the same keys the page body uses for any text both show, such as FAQ answers declared as `FAQPage` markup, so the markup matches the visible text in every language. Keys used only in metadata are reported to `/system/localization` like any other key, the first time a server renders them.
 
-Keep the static fields as the English fallback the route uses if the fetcher throws. Build both from one function so the English wording lives in one place, and do not let a failed backend request throw away the translated title: catch it inside the fetcher when the page can still describe itself without the data. `trp-resource-markets` is the reference, in `src/frontend/pages.ts` and `buildMarketsPageSeo.ts`.
+Keep the static fields as the English fallback the route uses if the fetcher throws; without a static `title` and `description`, a failed fetch fails the request instead. Build both from one function so the English wording lives in one place, and do not let a failed backend request throw away the translated title: catch it inside the fetcher when the page can still describe itself without the data. `trp-resource-markets` is the reference, in `src/frontend/pages.ts` and `buildMarketsPageSeo.ts`.
 
 ```typescript
 serverMetadataFetcher: async (ctx) => {
@@ -113,6 +114,38 @@ serverMetadataFetcher: async (ctx) => {
 ```
 
 A link inside that metadata, such as the Home step of a `BreadcrumbList`, goes through `ctx.localizeHref` rather than having the language prefix added by hand. Your page being published in a language does not mean the page it links to is: `/zh` returns 404 unless `/` is published in Chinese on `/system/localization`. `ctx.localizeHref('/')` returns `/zh` when it is and `/` otherwise. The field is optional because an older core does not supply it, so write `ctx.localizeHref?.('/') ?? '/'`. `trp-blog` is the reference, in the breadcrumb trails of `src/frontend/pages.ts`.
+
+## Building Structured Data
+
+Core writes its own JSON-LD through shared builders, so every block names the site's publisher by one `@id`, `<siteUrl>/#organization`, which the root layout declares once, and writes each address the way the canonical link does. A plugin cannot import those builders, because it depends on core only through the types package, so it receives them already bound to the site URL on `ctx.structuredData`. Use them rather than writing these blocks by hand. A block that names its publisher differently is read by search engines as a second organization.
+
+| Builder | Returns |
+|---------|---------|
+| `breadcrumb(items)` | A `BreadcrumbList`, or `null` for a trail of fewer than two steps. A step's `url` may be a path, which is made absolute against the site URL |
+| `publisher()` | The `Organization` reference to set as `publisher` or `author` inside a block you write yourself |
+| `article(input)` | An `Article`, with the publisher and `mainEntityOfPage` set |
+| `articleList(items)` | An `ItemList` of articles, numbered from one |
+| `webApplication(input)` | A `WebApplication` for a tool page, with the publisher set and no `offers` |
+
+The builders exist only inside a fetcher, so JSON-LD built with them is returned as `structuredData` from `serverMetadataFetcher`, not set in the static `structuredData` field. Pass every address in the request's language: `ctx.path` has no language prefix, so give the page's own address as `ctx.localizeHref(ctx.path)`. Write a block no builder covers, such as `FAQPage` or `DiscussionForumPosting`, yourself, with `publisher()` as its publisher. To add a field a builder leaves out, such as `offers` on a free tool, or to narrow its `@type` to a subtype, such as `BlogPosting` for an `Article`, spread the builder's result. To return several blocks, place them in one `@graph` array, as `trp-blog` does.
+
+```typescript
+serverMetadataFetcher: async (ctx) => {
+    const { t } = ctx.translator;
+    const localize = ctx.localizeHref ?? ((href: string) => href);
+    const breadcrumb = ctx.structuredData?.breadcrumb([
+        { name: t('crumb.home', 'Home'), url: localize('/') },
+        { name: t('meta.title', 'Energy Calculator'), url: localize(ctx.path ?? '/energy') }
+    ]);
+    return {
+        title: t('meta.title', 'Energy Calculator'),
+        description: t('meta.description', 'Work out what a transfer costs in energy.'),
+        ...(breadcrumb ? { structuredData: breadcrumb } : {})
+    };
+}
+```
+
+The field is optional because an older core does not supply it. When it is absent, leave the block out rather than writing it by hand.
 
 ## Declaring Pages for the Sitemap
 
@@ -136,7 +169,7 @@ context.hooks.register(
 
 The bazi-fortune plugin demonstrates both halves of the pattern. See `src/plugins/trp-bazi-fortune/src/frontend/pages.ts` for the page declaration, `frontend.ts` for where the component is attached, and `src/plugins/trp-bazi-fortune/src/frontend/BaziPage.tsx` for the component.
 
-The page declaration includes full SEO metadata (title, description, keywords, ogType, structuredData with a `WebApplication` schema) and a `serverDataFetcher` that fetches today's day pillar from the bazi backend endpoint:
+The page declaration includes static SEO metadata (title, description, keywords, ogType), a `serverMetadataFetcher` that returns only `structuredData`, built from `ctx.structuredData.webApplication` with the category and free offer spread on top, and a `serverDataFetcher` that fetches today's day pillar from the bazi backend endpoint:
 
 ```typescript
 serverDataFetcher: async (ctx) => {
@@ -197,7 +230,7 @@ After adding or replacing assets, run `npm run generate:plugins` (or restart `np
 
 **Forgetting `noindex` on admin pages.** Plugin admin/settings pages should set `noindex: true` so search engines don't index them. Public pages don't need this.
 
-**Importing frontend internals from `serverDataFetcher`.** The page declaration lives in the plugin workspace, which can't import from `apps/frontend`. Use the `IServerDataContext` parameter for URLs instead of importing helpers directly.
+**Importing frontend internals from `serverDataFetcher`.** The page declaration lives in the plugin workspace, which can't import from `apps/frontend`. Use the `IServerDataContext` parameter for URLs, and `ctx.structuredData` for JSON-LD, instead of importing helpers directly.
 
 **Importing a component into `pages.ts`.** The server registry imports `pages.ts`, and Next.js sends every client component reachable from it to every visitor of every page, even one wrapped in `next/dynamic`. Keep `pages.ts` to page declarations, fetchers, and helpers that import no component, directly or through another file such as a barrel `index.ts`. A helper both the fetcher and the page body need belongs in its own file that both import.
 
@@ -208,7 +241,7 @@ Before adding SEO and SSR to a plugin page, verify:
 - [ ] `title` and `description` are populated with crawler-friendly copy
 - [ ] `keywords` reflect terms users would actually search
 - [ ] `ogType` is set explicitly (`'website'` or `'article'`)
-- [ ] `structuredData` includes a Schema.org `@type` appropriate for the page
+- [ ] `structuredData` includes a Schema.org `@type` appropriate for the page, built through `ctx.structuredData` wherever a builder covers the block
 - [ ] Admin pages have `noindex: true`
 - [ ] Each public page meant to be crawled is declared through the `http.sitemapEntries` hook in the backend `init()`
 - [ ] A page published in other languages returns its title, description, and `structuredData` from `serverMetadataFetcher`, built with `ctx.translator.t`
