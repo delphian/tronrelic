@@ -1,20 +1,19 @@
 /**
  * @file McpEndpointKind.ts
  *
- * The two MCP endpoints a call can arrive through.
+ * The values recorded for the MCP address a call arrived through.
  */
 
 /**
- * Which MCP endpoint a call arrived through.
+ * Which MCP address a call arrived through, as stored in the `mcp_calls`
+ * accounting table and on each audit record.
  *
- * - `oauth` — `/mcp`, where every caller signs in with OAuth and must be a
- *   member of `mcp-users`.
- * - `public` — `/mcp/public`, which takes no sign-in and serves only the tools
- *   granted to the `anonymous` group.
- *
- * The two are separate URLs because MCP clients start their sign-in flow when
- * a request is refused with 401. A single endpoint that served anonymous
- * callers could never send that 401, so members would never be asked to sign
- * in and could not reach their own tools.
+ * - `oauth` — `/mcp`, the only MCP endpoint. It serves signed-in members, who
+ *   authenticate with OAuth, and anonymous callers, who send no credentials.
+ *   Every call recorded today carries this value.
+ * - `public` — `/mcp/public`, an anonymous-only address that has been removed.
+ *   Nothing produces this value any more. It stays in the union because rows
+ *   and audit records written while that address existed still carry it until
+ *   they expire: 13 months for `mcp_calls`, 90 days for the audit trail.
  */
 export type McpEndpointKind = 'oauth' | 'public';

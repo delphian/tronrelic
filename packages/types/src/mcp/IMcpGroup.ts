@@ -31,8 +31,8 @@ export interface IMcpGroup {
     isGateGroup: boolean;
 
     /**
-     * True for the virtual `anonymous` group, which stands for callers of the
-     * public endpoint and has no members. Only tools marked `public` may be
+     * True for the virtual `anonymous` group, which stands for callers who
+     * have not signed in and has no members. Only tools marked `public` may be
      * granted to it, and every one of its limits must be set.
      */
     isAnonymous: boolean;

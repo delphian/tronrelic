@@ -1,6 +1,6 @@
 /**
- * @fileoverview The verified caller of one MCP request, whichever endpoint and
- * credential it arrived with.
+ * @fileoverview The admitted caller of one MCP request, whichever credential
+ * it arrived with, or none.
  *
  * Everything downstream of authentication (the served tool list, the governor
  * context, the refusal log, the accounting rows) reads this one shape, so a
@@ -14,7 +14,7 @@ import type { IMcpAccessTokenClaims, IToolEndUserPrincipal, McpEndpointKind, Mcp
  * A caller an authenticator has admitted.
  */
 export interface IMcpCaller {
-    /** The endpoint the request arrived through. */
+    /** The endpoint the request arrived through. Always `oauth`, the value recorded for `/mcp`. */
     endpoint: McpEndpointKind;
 
     /** What kind of caller this is. */

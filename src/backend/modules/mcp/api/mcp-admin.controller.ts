@@ -64,8 +64,8 @@ export class McpAdminController {
      *   revoking connected apps.
      * @param userGroups - Group service, used to count MCP group members.
      * @param usage - Totals the accounting table for the usage view.
-     * @param endpoint - The signed-in and public endpoint URLs and the token
-     *   issuer, shown on the overview.
+     * @param endpoint - The endpoint URL and the token issuer, shown on the
+     *   overview.
      * @param serverDescription - The server's description and the anonymous
      *   tools it was written for, compared with the grants on every status read.
      * @param logger - Module logger.
@@ -77,7 +77,7 @@ export class McpAdminController {
         private readonly connectedApps: IConnectedAppsService,
         private readonly userGroups: IUserGroupService,
         private readonly usage: McpUsageService,
-        private readonly endpoint: { resourceUrl: string; publicUrl: string; issuer: string },
+        private readonly endpoint: { resourceUrl: string; issuer: string },
         private readonly serverDescription: IMcpServerDescriptionSource,
         private readonly logger: ISystemLogService
     ) {}
@@ -360,7 +360,6 @@ export class McpAdminController {
         return {
             settings,
             resourceUrl: this.endpoint.resourceUrl,
-            publicUrl: this.endpoint.publicUrl,
             issuer: this.endpoint.issuer,
             groupId: MCP_USERS_GROUP_ID,
             memberCount: members.total,

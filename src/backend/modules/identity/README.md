@@ -81,7 +81,7 @@ Better Auth is the sole identity layer — the legacy UUID identity system was r
 | `api/accounts.{controller,routes}.ts` | `/api/admin/users` admin account directory (sorted list, details, sign-in events, admin note, per-account group assignment, and soft delete) over the `'accounts'` service, `AccountDetailsService`, `AccountNoteStore`, and `AccountDeletionService` |
 | `database/IWalletDocument.ts` | `module_user_wallets` document + `ILinkedWallet` public shape |
 | `database/IUserGroupDocument.ts` | `module_user_groups` document |
-| `services/oauth-server-config.ts` | `resolveOAuthServerConfig` — issuer, MCP resource URL, metadata URL, public endpoint, Server Card (and its earlier alias), ARD manifest and AI Catalog URLs, and consent page path from one base URL |
+| `services/oauth-server-config.ts` | `resolveOAuthServerConfig` — issuer, MCP resource URL, metadata URL, Server Card (and its earlier alias), ARD manifest and AI Catalog URLs, and consent page path from one base URL |
 | `services/connected-apps.service.ts` | `IConnectedAppsService` singleton over Better Auth's adapter: list, full revoke (one app or all of a user's), cached `hasGrant`, throttled `recordUse` |
 | `services/revokeGrantsOnGroupExit.ts` | Run by the membership listener: revokes all of a user's connected apps when they are no longer in `mcp-users` |
 | `database/IConnectedAppUsageDocument.ts` | `module_user_connected_app_usage` document (`(userId, clientId)` → `lastUsedAt`) |
@@ -311,7 +311,7 @@ Every summary carries `lastSeenAt`, the last signed-in request or MCP call, accu
 
 Group definitions and membership. See `@/types` `IUserGroupService` for the full method surface; `isAdmin(userId)` is the canonical per-user admin check.
 
-The id `anonymous` is reserved and `createGroup` refuses it: the MCP module uses it for a virtual group standing for callers of its public endpoint, and stores that group's grants and limits under the id, so a real group with it would inherit them. Group ids are otherwise reusable: after a group is deleted, a new one can be created under the same id. So after a successful `deleteGroup`, the service fires the `http.groupDeleted` observer hook (`{ groupId }`), and components that stored something against the id remove it. The MCP module uses it to delete the group's tool grants and group policy. See [system-hooks.md](../../../../docs/system/system-hooks.md).
+The id `anonymous` is reserved and `createGroup` refuses it: the MCP module uses it for a virtual group standing for callers who have not signed in, and stores that group's grants and limits under the id, so a real group with it would inherit them. Group ids are otherwise reusable: after a group is deleted, a new one can be created under the same id. So after a successful `deleteGroup`, the service fires the `http.groupDeleted` observer hook (`{ groupId }`), and components that stored something against the id remove it. The MCP module uses it to delete the group's tool grants and group policy. See [system-hooks.md](../../../../docs/system/system-hooks.md).
 
 ### `'user-settings'` → `IUserSettingsService`
 

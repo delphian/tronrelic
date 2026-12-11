@@ -33,20 +33,14 @@ export interface IOAuthServerConfig {
     /** Where the MCP endpoint's protected resource metadata is served (RFC 9728 path form). */
     mcpResourceMetadataUrl: string;
 
-    /**
-     * The public MCP endpoint URL. It takes no sign-in and accepts no token
-     * from this server, so it is listed here only so every component derives
-     * it from the same origin as the signed-in endpoint.
-     */
-    mcpPublicUrl: string;
-
     /** Where the MCP Server Card is served, for discovery before connecting. */
     mcpServerCardUrl: string;
 
     /**
-     * The Server Card's earlier address, under the public endpoint. It was
+     * The Server Card's earlier address, `/mcp/public/server-card`. It was
      * published in `llms.txt` and the AI Catalog before the card moved, so it
-     * keeps serving the same card for clients and crawlers that stored it.
+     * keeps serving the same card for clients and crawlers that stored it. No
+     * MCP endpoint is served under `/mcp/public`; only this document is.
      */
     mcpLegacyServerCardUrl: string;
 
@@ -74,15 +68,11 @@ export interface IOAuthServerConfig {
     siteHost: string;
 }
 
-/** Path the MCP endpoint is mounted at. */
-export const MCP_ENDPOINT_PATH = '/mcp';
-
 /**
- * Path of the anonymous-only alias of the MCP endpoint. {@link MCP_ENDPOINT_PATH}
- * serves anonymous callers too; this URL never asks for sign-in, for clients
- * that were given it before the two were merged.
+ * Path the MCP endpoint is mounted at. It is the only MCP endpoint, and serves
+ * signed-in members and anonymous callers alike.
  */
-export const MCP_PUBLIC_ENDPOINT_PATH = '/mcp/public';
+export const MCP_ENDPOINT_PATH = '/mcp';
 
 /**
  * Path of the MCP Server Card: `<endpoint>/server-card` for the endpoint the
@@ -91,8 +81,12 @@ export const MCP_PUBLIC_ENDPOINT_PATH = '/mcp/public';
  */
 export const MCP_SERVER_CARD_PATH = `${MCP_ENDPOINT_PATH}/server-card`;
 
-/** The Server Card's earlier path under the public endpoint, still served as an alias. */
-export const MCP_LEGACY_SERVER_CARD_PATH = `${MCP_PUBLIC_ENDPOINT_PATH}/server-card`;
+/**
+ * The Server Card's earlier path, still served as an alias. It sits under
+ * `/mcp/public`, where an anonymous-only MCP endpoint used to be mounted. That
+ * endpoint is gone, so this path is written out in full rather than derived.
+ */
+export const MCP_LEGACY_SERVER_CARD_PATH = '/mcp/public/server-card';
 
 /** Path of the site's ARD manifest, the one well-known location the ARD specification defines. */
 export const ARD_MANIFEST_PATH = '/.well-known/ard.json';
@@ -123,7 +117,6 @@ export function resolveOAuthServerConfig(baseUrl: string | undefined): IOAuthSer
         issuer,
         mcpResourceUrl: `${issuer}${MCP_ENDPOINT_PATH}`,
         mcpResourceMetadataUrl: `${issuer}/.well-known/oauth-protected-resource${MCP_ENDPOINT_PATH}`,
-        mcpPublicUrl: `${issuer}${MCP_PUBLIC_ENDPOINT_PATH}`,
         mcpServerCardUrl: `${issuer}${MCP_SERVER_CARD_PATH}`,
         mcpLegacyServerCardUrl: `${issuer}${MCP_LEGACY_SERVER_CARD_PATH}`,
         ardManifestUrl: `${issuer}${ARD_MANIFEST_PATH}`,

@@ -41,11 +41,10 @@ function createDeps(groupExists = false): IMcpModuleDependencies & {
         resolveEndUser: vi.fn(async () => null),
         accountDirectory: { getAccountsByIds: vi.fn(async () => []) },
         anonymousKeySalt: 'test-salt',
-        serviceRegistry: { get: vi.fn(() => undefined) } as any,
+        serviceRegistry: { get: vi.fn(() => undefined), watch: vi.fn(() => () => undefined) } as any,
         endpoint: {
             resourceUrl: 'https://tronrelic.test/mcp',
             resourceMetadataUrl: 'https://tronrelic.test/.well-known/oauth-protected-resource/mcp',
-            publicUrl: 'https://tronrelic.test/mcp/public',
             serverCardUrl: 'https://tronrelic.test/mcp/server-card',
             legacyServerCardUrl: 'https://tronrelic.test/mcp/public/server-card',
             ardManifestUrl: 'https://tronrelic.test/.well-known/ard.json',
@@ -61,7 +60,7 @@ describe('McpModule', () => {
         const module = new McpModule();
         expect(module.metadata.id).toBe('mcp');
         expect(module.metadata.name).toBe('MCP');
-        expect(module.metadata.version).toBe('1.6.0');
+        expect(module.metadata.version).toBe('1.7.0');
     });
 
     it('init() builds services without mounting routes or touching groups', async () => {
@@ -86,19 +85,18 @@ describe('McpModule', () => {
         const deps = { ...createDeps(true), clickhouse: { insert } as any };
         await module.init(deps);
         await module.run();
-        (module as any).meter.recordWithheld({ endpoint: 'public', principalKind: 'anonymous', principalId: 'net-a', groups: ['anonymous'] }, 'tool', 'not-granted');
+        (module as any).meter.recordWithheld({ endpoint: 'oauth', principalKind: 'anonymous', principalId: 'net-a', groups: ['anonymous'] }, 'tool', 'not-granted');
         await module.stop();
         await module.stop();
         expect(insert).toHaveBeenCalledTimes(1);
     });
 
-    it('run() mounts both endpoints, the discovery paths, the Server Card, the ARD manifest at both paths, and the admin API', async () => {
+    it('run() mounts the endpoint, the discovery paths, the Server Card, the ARD manifest at both paths, and the admin API', async () => {
         const module = new McpModule();
         const deps = createDeps();
         await module.init(deps);
         await module.run();
         expect(deps.app.all).toHaveBeenCalledWith('/mcp', expect.any(Function));
-        expect(deps.app.all).toHaveBeenCalledWith('/mcp/public', expect.any(Function));
         expect(deps.app.all).toHaveBeenCalledWith('/mcp/server-card', expect.any(Function));
         expect(deps.app.all).toHaveBeenCalledWith('/mcp/public/server-card', expect.any(Function));
         expect(deps.app.all).toHaveBeenCalledWith('/.well-known/ard.json', expect.any(Function));
@@ -106,6 +104,44 @@ describe('McpModule', () => {
         expect(deps.app.get).toHaveBeenCalledWith('/.well-known/oauth-protected-resource/mcp', expect.any(Function));
         expect(deps.app.get).toHaveBeenCalledWith('/.well-known/oauth-protected-resource', expect.any(Function));
         expect(deps.app.use).toHaveBeenCalledWith('/api/admin/mcp', expect.any(Function));
+    });
+
+    /**
+     * Guards the removal of the anonymous-only endpoint: `/mcp/public` must
+     * not come back as an MCP endpoint, while the Server Card's earlier
+     * address beneath it stays served as a document.
+     */
+    it('run() mounts no MCP endpoint at /mcp/public', async () => {
+        const module = new McpModule();
+        const deps = createDeps();
+        await module.init(deps);
+        await module.run();
+        const mounted = deps.app.all.mock.calls.map((call: unknown[]) => call[0]);
+        expect(mounted).not.toContain('/mcp/public');
+        expect(mounted).toContain('/mcp/public/server-card');
+    });
+
+    it('registers the usage AI tools in run(), not init(), whenever the AI tool registry is available', async () => {
+        const module = new McpModule();
+        const deps = createDeps(true);
+        const registered: string[] = [];
+        const aiToolRegistry = {
+            unregisterTool: vi.fn(),
+            registerTool: vi.fn((tool: { name: string }, providerId: string) => { registered.push(`${providerId}:${tool.name}`); })
+        };
+        deps.serviceRegistry = {
+            get: vi.fn(() => undefined),
+            watch: vi.fn((name: string, handlers: { onAvailable: (service: unknown) => void }) => {
+                if (name === 'ai-tools') {
+                    handlers.onAvailable(aiToolRegistry);
+                }
+                return () => undefined;
+            })
+        } as any;
+        await module.init(deps);
+        expect(deps.serviceRegistry.watch).not.toHaveBeenCalled();
+        await module.run();
+        expect(registered).toEqual(['mcp:mcp-get-usage', 'mcp:mcp-query-usage-breakdown']);
     });
 
     it('run() serves the Server Card and its earlier alias with one handler, so the two cannot differ', async () => {
@@ -168,7 +204,8 @@ describe('McpModule', () => {
         const registerContentType = vi.fn(() => () => undefined);
         const deps = createDeps(true);
         deps.serviceRegistry = {
-            get: vi.fn((name: string) => (name === 'notifications' ? { registerCategory, notify: vi.fn(async () => ({})) } : name === 'content-types' ? { register: registerContentType } : undefined))
+            get: vi.fn((name: string) => (name === 'notifications' ? { registerCategory, notify: vi.fn(async () => ({})) } : name === 'content-types' ? { register: registerContentType } : undefined)),
+            watch: vi.fn(() => () => undefined)
         } as any;
         await module.init(deps);
         expect(registerCategory).not.toHaveBeenCalled();

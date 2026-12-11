@@ -753,7 +753,6 @@ async function bootstrapInit(): Promise<BootstrapContext> {
         endpoint: {
             resourceUrl: oauthConfig.mcpResourceUrl,
             resourceMetadataUrl: oauthConfig.mcpResourceMetadataUrl,
-            publicUrl: oauthConfig.mcpPublicUrl,
             serverCardUrl: oauthConfig.mcpServerCardUrl,
             legacyServerCardUrl: oauthConfig.mcpLegacyServerCardUrl,
             ardManifestUrl: oauthConfig.ardManifestUrl,

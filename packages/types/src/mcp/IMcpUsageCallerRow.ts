@@ -13,7 +13,7 @@ import type { IMcpUsageFigures } from './IMcpUsageFigures.js';
  * here and can be ignored.
  */
 export interface IMcpUsageCallerRow extends IMcpUsageFigures {
-    /** `user` for a signed-in account, `anonymous` for a caller of the public endpoint. */
+    /** `user` for a signed-in account, `anonymous` for a caller who did not sign in. */
     principalKind: string;
 
     /** The account's user id, or for an anonymous caller the salted hash of its network range. */

@@ -31,8 +31,14 @@ const FLUSH_AT_ROWS = 500;
  */
 const MAX_BUFFERED_ROWS = 10_000;
 
-/** How the call ended, as the usage view groups it. */
-type McpCallOutcome = 'succeeded' | 'refused' | 'failed';
+/**
+ * The three ways a call can end, as the usage view and the usage AI tools
+ * group it. Kept as a list so a tool can offer the same values as a filter.
+ */
+export const MCP_CALL_OUTCOMES = ['succeeded', 'refused', 'failed'] as const;
+
+/** How one call ended. */
+export type McpCallOutcome = typeof MCP_CALL_OUTCOMES[number];
 
 /** One row of `mcp_calls`. Field names match the columns exactly. */
 export interface IMcpCallRow extends Record<string, unknown> {

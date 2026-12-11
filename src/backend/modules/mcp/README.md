@@ -1,6 +1,6 @@
 # MCP Module
 
-TronRelic's Model Context Protocol (MCP) endpoints. Anyone connects their AI client (Claude, ChatGPT, Claude Code, Cursor) to `https://<site>/mcp` and calls the tools granted to the virtual `anonymous` group without signing in. Calling a member tool makes the client ask them to sign in on the same connector ("lazy authentication"); every account joins `mcp-users`, and a signed-in member calls the tools granted to any of their user groups. `https://<site>/mcp/public` remains as an anonymous-only alias. Each group can carry its own protections (secret scrubbing, an IP allowlist), call limits, and an on/off switch, and a group other than `mcp-users` and `anonymous` can be cleared for restricted tools. The identity module is the OAuth 2.1 authorization server; this module is the protected resource. Every tool call runs through the AI tool governor under the `mcp` trigger path and is counted in the ClickHouse `mcp_calls` table, which the usage view on `/system/mcp` totals by group, tool, and caller.
+TronRelic's Model Context Protocol (MCP) endpoint. Anyone connects their AI client (Claude, ChatGPT, Claude Code, Cursor) to `https://<site>/mcp` and calls the tools granted to the virtual `anonymous` group without signing in. Calling a member tool makes the client ask them to sign in on the same connector ("lazy authentication"); every account joins `mcp-users`, and a signed-in member calls the tools granted to any of their user groups. `/mcp` is the only endpoint. Each group can carry its own protections (secret scrubbing, an IP allowlist), call limits, and an on/off switch, and a group other than `mcp-users` and `anonymous` can be cleared for restricted tools. The identity module is the OAuth 2.1 authorization server; this module is the protected resource. Every tool call runs through the AI tool governor under the `mcp` trigger path and is counted in the ClickHouse `mcp_calls` table, which the usage view on `/system/mcp` totals by group, tool, and caller, and which two AI tools report to an AI agent.
 
 ## Agent Quick Surface
 
@@ -8,8 +8,8 @@ TronRelic's Model Context Protocol (MCP) endpoints. Anyone connects their AI cli
 |---|---|
 | Module id | `mcp` |
 | Module class | `src/backend/modules/mcp/McpModule.ts` |
-| Endpoints | `POST /mcp` for members and anonymous callers on one URL, and `POST /mcp/public`, an anonymous-only alias that never asks for sign-in (stateless Streamable HTTP, MCP 2026-07-28; 2025-era clients served by the SDK's legacy path). Other methods answer `405`. See [One URL and Lazy Sign-In](#one-url-and-lazy-sign-in) |
-| Discovery | `GET /.well-known/oauth-protected-resource/mcp` and `GET /.well-known/oauth-protected-resource` (RFC 9728), for `/mcp` only. The authorization server metadata at `/.well-known/oauth-authorization-server` is served by the identity module. Before connecting: the Server Card at `GET /mcp/server-card` (also answered at its earlier address, `GET /mcp/public/server-card`) and the ARD manifest at `GET /.well-known/ard.json` (also answered at its predecessor address, `GET /.well-known/ai-catalog.json`). See [Self-Description and Discovery](#self-description-and-discovery) |
+| Endpoint | `POST /mcp`, for members and anonymous callers on one URL (stateless Streamable HTTP, MCP 2026-07-28; 2025-era clients served by the SDK's legacy path). Other methods answer `405`. See [One URL and Lazy Sign-In](#one-url-and-lazy-sign-in). `/mcp/public`, an earlier anonymous-only address, has been removed and answers `404` |
+| Discovery | `GET /.well-known/oauth-protected-resource/mcp` and `GET /.well-known/oauth-protected-resource` (RFC 9728). The authorization server metadata at `/.well-known/oauth-authorization-server` is served by the identity module. Before connecting: the Server Card at `GET /mcp/server-card` (also answered at its earlier address, `GET /mcp/public/server-card`) and the ARD manifest at `GET /.well-known/ard.json` (also answered at its predecessor address, `GET /.well-known/ai-catalog.json`). See [Self-Description and Discovery](#self-description-and-discovery) |
 | Public docs page | `/p/mcp`, a CMS page (pages module), linked from `llms.txt` |
 | Admin page | `/system/mcp` (menu item `MCP`, order 46): the kill switch is a status badge and a "Turn off MCP" button beside the page title while the endpoint is on, and a full-width banner above the tab row while it is off or its state cannot be read; tabs Overview (with the usage view) · Tools · Connected apps · Activity · Database · Logs. `?tab=tools&group=<id>` opens the Tools tab on one group, and the call detail, usage rows, and connected apps link to the group, the account (`/system/users?user=<id>`), and the app behind each call |
 | Admin API base | `/api/admin/mcp` (rate-limited + `requireAdmin`) |
@@ -21,6 +21,7 @@ TronRelic's Model Context Protocol (MCP) endpoints. Anyone connects their AI cli
 | OAuth tables | Owned by identity: `module_user_auth_oauth_*`, `module_user_auth_jwks` |
 | User groups | `mcp-users`, created by this module at startup when missing. `anonymous` is virtual: it has no record in the identity module, which refuses to create a real group with that id |
 | OAuth scope | `mcp:tools` (plus `offline_access` for refresh tokens) |
+| AI tools | `mcp-get-usage` and `mcp-query-usage-breakdown`, registered under provider id `mcp`. Read-only, `internal`, and refused to a signed-in caller who is not an admin. See [AI Tools](#ai-tools) |
 | Log service | `tronrelic:mcp` |
 | Scheduler jobs | None |
 | Bootstrap order | Inits after `AiToolsModule` (needs the governor and registry) and identity (needs the verifier, grants, groups, account directory, and URLs); runs after both |
@@ -35,18 +36,20 @@ The endpoint needs raw Express requests (the MCP SDK reads Node request and resp
 
 | Path | Responsibility |
 |---|---|
-| `McpModule.ts` | Lifecycle; builds services in `init()`, including one endpoint controller per endpoint sharing one refusal-log limiter; in `run()` creates the group, registers the menu and the pool notification, registers both hook handlers, starts the meter, mounts `/mcp`, `/mcp/public`, the discovery documents (one Server Card handler at both card addresses), and the admin router |
+| `McpModule.ts` | Lifecycle; builds services in `init()`, including the endpoint controller and its refusal-log limiter; in `run()` creates the group, registers the menu and the pool notification, registers both hook handlers, starts the meter, registers the usage AI tools, mounts `/mcp`, the discovery documents (one Server Card handler at both card addresses), and the admin router |
+| `ai-tools.ts` | The two usage AI tools, their input checks and admin check, and their registration on the `'ai-tools'` registry |
 | `services/McpPoolAlerter.ts` | Watches governed calls from `ai.toolInvoked` and writes one `warn` and one admin notification when a group's daily pool first refuses a call |
-| `api/mcp-endpoint.controller.ts` | The request pipeline both endpoints share (kill switch → Origin → method → token placement → authenticator → body parse → served tools → SDK) |
+| `api/mcp-endpoint.controller.ts` | The request pipeline (kill switch → Origin → method → token placement → authenticator → body parse → served tools → SDK) |
 | `services/IMcpCaller.ts` | The admitted caller every later step reads: endpoint, principal kind and id, groups, and the end user for signed-in callers |
 | `services/IMcpCallerAuthenticator.ts` | The contract for identifying a caller, and `McpAuthOutcome` (ok, challenge, refuse, unavailable) |
-| `services/OAuthCallerAuthenticator.ts` | `/mcp`: bearer token → caller through the resolver; no token is a 401 challenge |
-| `services/AnonymousCallerAuthenticator.ts` | `/mcp/public`: every request without credentials is an anonymous caller in `anonymous`; a request carrying `Authorization` is refused with 400 |
-| `services/MemberOrAnonymousCallerAuthenticator.ts` | `/mcp`: a request with `Authorization` goes to the OAuth authenticator, one without is an anonymous caller |
+| `services/OAuthCallerAuthenticator.ts` | Bearer token → caller through the resolver; no token is a 401 challenge |
+| `services/AnonymousCallerAuthenticator.ts` | Turns a request without credentials into an anonymous caller in `anonymous`, identified by its network range |
+| `services/MemberOrAnonymousCallerAuthenticator.ts` | The authenticator `/mcp` runs with: a request with `Authorization` goes to the OAuth authenticator, one without goes to the anonymous authenticator |
 | `services/AnonymousCallerKeyer.ts` | Salted hash of the caller's network range (/24 IPv4, /64 IPv6), the id anonymous limits count by |
 | `services/readClientName.ts` | The cleaned, length-capped `User-Agent`, kept as an unverified client label |
 | `services/IMcpCallMeter.ts`, `services/McpCallMeter.ts` | Buffers one accounting row per call and writes batches to `mcp_calls` |
-| `services/McpUsageService.ts` | Totals `mcp_calls` for the usage view |
+| `services/McpUsageService.ts` | Totals `mcp_calls` for the usage view and, through `breakdown`, for the usage AI tools |
+| `services/IMcpUsageBreakdown.ts` | The columns a breakdown can group by (`MCP_USAGE_DIMENSIONS`) and the shapes of its query and result |
 | `migrations/002_create_mcp_calls_table.ts` | Creates `mcp_calls` |
 | `api/protected-resource-metadata.ts` | The RFC 9728 document |
 | `api/server-card.ts` | The Server Card and the ARD manifest, with their CORS, caching, and ETag handling |
@@ -65,18 +68,18 @@ The endpoint needs raw Express requests (the MCP SDK reads Node request and resp
 
 ## Request Pipeline
 
-Both endpoints are one `McpEndpointController` class, built twice with a different authenticator (`IMcpCallerAuthenticator`). Every request passes these checks in order. The first failure answers and stops.
+`McpEndpointController` serves `/mcp`. It is given its authenticator (`IMcpCallerAuthenticator`) at construction, so identifying the caller is the only step that knows about tokens. Every request passes these checks in order. The first failure answers and stops.
 
 | Step | Refusal |
 |---|---|
-| Kill switch off, or unreadable | `503` with `Retry-After` (3600 when off, 30 when the settings read fails). Covers both endpoints |
+| Kill switch off, or unreadable | `503` with `Retry-After` (3600 when off, 30 when the settings read fails) |
 | Browser `Origin` not the site host | `403` (server-to-server clients send no `Origin`) |
 | Method other than POST | `405`, `Allow: POST` |
 | `access_token` in the query string | `400` |
-| Authenticator refuses | See the two tables below |
+| Authenticator refuses | See the table below |
 | Body over 256 KB or not JSON | `413` / `400` |
 
-On `/mcp` (`MemberOrAnonymousCallerAuthenticator`), a request **without** an `Authorization` header is admitted as an anonymous caller exactly as on `/mcp/public`, with `endpoint: 'oauth'`. A request **with** one goes to `OAuthCallerAuthenticator`, and a bad token is never downgraded to anonymous, so the client refreshes or signs in again:
+The authenticator is `MemberOrAnonymousCallerAuthenticator`. A request **without** an `Authorization` header is admitted as an anonymous caller by `AnonymousCallerAuthenticator`: principal kind `anonymous`, groups `['anonymous']`, no end user, and a principal id from `AnonymousCallerKeyer`. A request **with** one goes to `OAuthCallerAuthenticator`, and a bad token is never downgraded to anonymous, so the client refreshes or signs in again:
 
 | Condition | Refusal |
 |---|---|
@@ -86,13 +89,11 @@ On `/mcp` (`MemberOrAnonymousCallerAuthenticator`), a request **without** an `Au
 | Token lacks `mcp:tools` | `403` with `error="insufficient_scope"` |
 | User not in `mcp-users` | `403` |
 
-On `/mcp/public` (`AnonymousCallerAuthenticator`) there is never a challenge, because a `401` from that URL would point at sign-in metadata describing `/mcp`, and Claude requires the two to match exactly. A request carrying an `Authorization` header is refused with `400` naming `/mcp`, because a client that sends credentials expects them to count. Every other request is admitted as an anonymous caller: principal kind `anonymous`, groups `['anonymous']`, no end user, and a principal id from `AnonymousCallerKeyer`.
-
-The global Express body parsers skip both paths (`loaders/express.ts`), so nothing is read from an unadmitted request's body. After the checks, the served tool list is computed for this caller from their groups and request address, the caller and tools ride into the SDK on `req.auth.extra`, and `McpServerFactory` builds a server that registers only those tools.
+The global Express body parsers skip `/mcp` (`loaders/express.ts`), so nothing is read from an unadmitted request's body. After the checks, the served tool list is computed for this caller from their groups and request address, the caller and tools ride into the SDK on `req.auth.extra`, and `McpServerFactory` builds a server that registers only those tools.
 
 A `tools/call` for a tool that was not served gets the SDK's bare "Tool not found" answer. Before handing the request over, the endpoint writes a log entry under `tronrelic:mcp` (`error` for a member, `warn` for an anonymous caller, where strangers probing for tools is expected traffic) naming the tool, the caller, the client, the request address, the caller's groups, and a `reason` from `explainWithheld`: `not-registered`, `disabled`, `not-granted`, `stale-grant`, `restricted-not-allowed`, `not-public`, `group-disabled`, or `ip-not-allowed` (`changed-during-request` when a grant changed between the two reads). It also counts the refusal in `mcp_calls`. At most 10 per request.
 
-**Entries a caller can trigger at will are bounded.** The caller decides how many refused or sign-in-challenged calls to send, so one entry per call would let a stranger write to the system log as fast as Nginx admits requests. Both endpoints share one `WindowedLogLimiter` (`ENDPOINT_REFUSAL_LOG_LIMITS` in `McpModule.ts`): a refused call is logged once per caller, tool, and reason per hour, a sign-in challenge once per caller per hour, and at most 100 such entries an hour in total, after which one `warn` says logging stopped for the window. Each entry carries `repeatsNotLoggedForMinutes`. Logged tool names, which the caller chose, are cut to 100 characters. `mcp_calls` still counts every call, so the usage view is the place to see volume. The governor bounds its own refusal entries for `mcp` calls the same way; see the [AI Tools Module README](../ai-tools/README.md#system-log-surface).
+**Entries a caller can trigger at will are bounded.** The caller decides how many refused or sign-in-challenged calls to send, so one entry per call would let a stranger write to the system log as fast as Nginx admits requests. The endpoint writes them through a `WindowedLogLimiter` (`ENDPOINT_REFUSAL_LOG_LIMITS` in `McpModule.ts`): a refused call is logged once per caller, tool, and reason per hour, a sign-in challenge once per caller per hour, and at most 100 such entries an hour in total, after which one `warn` says logging stopped for the window. Each entry carries `repeatsNotLoggedForMinutes`. Logged tool names, which the caller chose, are cut to 100 characters. `mcp_calls` still counts every call, so the usage view is the place to see volume. The governor bounds its own refusal entries for `mcp` calls the same way; see the [AI Tools Module README](../ai-tools/README.md#system-log-surface).
 
 ## One URL and Lazy Sign-In
 
@@ -109,7 +110,7 @@ Restricted tools can never be granted to `mcp-users`, so they can never appear i
 
 New members are no longer asked to sign in when they add the connector: the first request succeeds anonymously, and sign-in happens the first time the model calls a member tool. Claude Code users can sign in by hand with `/mcp`.
 
-`/mcp/public` predates the merge and stays as an anonymous-only alias for clients that were given it. The MCP specification makes authorization optional, so both are within it.
+**The removed `/mcp/public` address.** Before anonymous access was merged into `/mcp`, a second endpoint at `/mcp/public` served anonymous callers only. It has been removed, because `/mcp` serves the same callers the same tools, and it now answers `404`. Do not add it back: a client that was given it should be given `/mcp`. Two traces remain on purpose. The Server Card is still answered at `/mcp/public/server-card`, which is a discovery document and not an endpoint (see [Self-Description and Discovery](#self-description-and-discovery)). And `McpEndpointKind` keeps the value `public`, because accounting rows and audit records written before the removal carry it until they expire.
 
 ## The Anonymous Group
 
@@ -157,7 +158,7 @@ Every MCP call becomes one row in the ClickHouse `mcp_calls` table. Calls the go
 | Column | Contents |
 |---|---|
 | `timestamp` | When the call was recorded (`DateTime64(3, 'UTC')`) |
-| `endpoint` | `oauth` or `public` |
+| `endpoint` | `oauth`, the value recorded for `/mcp`. Rows written before `/mcp/public` was removed carry `public` |
 | `principal_kind`, `principal_id` | `user` with a Better Auth user id, or `anonymous` with the hashed network id. No raw address is stored |
 | `charged_group` | The group whose limits applied. A refused not-served call is counted against `anonymous` for anonymous callers and `mcp-users` for members |
 | `tool` | The tool called |
@@ -170,14 +171,42 @@ Ordered by `(charged_group, timestamp)`, partitioned by month, and expired after
 
 **The usage view.** The Overview tab of `/system/mcp` shows endpoint totals and one row per group for a 24-hour, 7-day, or 30-day window, with each group's pool use over the last 24 hours. Opening a group shows its tools and busiest callers; choosing a tool narrows the callers to that tool; opening a caller shows their individual calls from the governor's audit feed, filtered by `chargedGroupId` and `principalId`. `mcp-users` and `anonymous` always appear, even with no calls.
 
+## AI Tools
+
+Two read-only tools let an AI agent answer questions about MCP usage from `mcp_calls`, the table the usage view reads. They are defined in `ai-tools.ts` and registered in `run()` through `serviceRegistry.watch('ai-tools', …)` under provider id `mcp`, so they appear on `/system/ai-tools` and on this module's Tools tab like any other tool.
+
+| Tool | Input | Returns |
+|---|---|---|
+| `mcp-get-usage` | `window` (`24h`, `7d`, `30d`; default `24h`) | The `IMcpUsageReport` the Overview tab shows (endpoint totals and one row per group, at most 100 groups), plus `endpointEnabled`, the kill switch state, so zero calls can be told apart from a switched-off endpoint |
+| `mcp-query-usage-breakdown` | `dimension` (required), `window`, optional filters `groupId`, `tool`, `principalKind`, `outcome`, and `limit` (default 25, at most 100) | The same calls totalled by one column: `rows[]` of `{ value, calls, succeeded, refused, limited, failed, callers, p95DurationMs, costUsd, lastCallAt }`, the `filters` applied, and `truncated` |
+
+| `dimension` | Groups by |
+|---|---|
+| `tool`, `group`, `principalKind`, `endpoint`, `outcome` | The stored column (`group` is `charged_group`) |
+| `caller` | One row per account or anonymous network range, with `principalKind`, `principalId`, and its three most used `clientNames` |
+| `clientName`, `clientId` | The self-reported `User-Agent`, and the OAuth client id (empty for anonymous calls) |
+| `refusalCause` | Refused calls only: `limit:<name>` when a limit refused the call, otherwise the reason the tool was not served, otherwise the governor's status |
+| `day`, `hour` | The UTC day or hour, newest first. A period with no calls has no row |
+
+| Rule | How it is met |
+|---|---|
+| Classification | Both are `sideEffect: 'read'`, reversible, and `sensitivity: 'internal'`. The breakdown also sets `surfacesUntrustedContent`, because tool names, client names, and client ids in its rows are text an outside caller sent |
+| Who may call | A signed-in caller must be an admin (`IUserGroupService.isAdmin`), checked in the handler on every call, because the figures cover every group's traffic. A call with no signed-in caller comes from the server itself and is allowed. `internal` tools can never be granted to `anonymous` |
+| No personal data | Callers are returned by account id or network hash and never by email, unlike the admin page's usage view. That is what keeps the tools `internal` rather than `secret` |
+| No model-written SQL | The model picks a `dimension` name. `DIMENSION_SQL` in `McpUsageService.ts` holds the query fragment for each name, and every filter value travels as a bound ClickHouse parameter |
+| Result size | `limit` caps the rows, and one extra row is read to set `truncated` |
+| Unreadable table | `available: false` with `unavailableReason`, the same answer the usage view gives |
+
+Over MCP the tools start hidden like every other tool. To let an admin's own AI client call them, grant them to the `admin` group on the Tools tab. They pass the MCP safety floor, so they can be granted to any group but `anonymous`, and the handler's admin check still refuses every caller who is not an admin.
+
 ## Future: API Keys
 
-API keys are not built. They are the planned middle tier between anonymous callers and OAuth members: a key issued to an account, sent to `/mcp/public`, and charged to that account's groups, so a script or agent can be held to a member's limits without an interactive sign-in. Every piece of this module is shaped so adding them changes nothing else.
+API keys are not built. They are the planned middle tier between anonymous callers and OAuth members: a key issued to an account, sent to `/mcp`, and charged to that account's groups, so a script or agent can be held to a member's limits without an interactive sign-in. Every piece of this module is shaped so adding them changes nothing else.
 
 | Piece | What adding API keys needs |
 |---|---|
 | `McpPrincipalKind` | Add `'api-key'` |
-| Authentication | A new `ApiKeyCallerAuthenticator` implementing `IMcpCallerAuthenticator`, reading a key header such as `x-api-key`, and a small composite authenticator on `/mcp/public` that tries it first and falls back to `AnonymousCallerAuthenticator`. The public authenticator's refusal of an `Authorization` header is then narrowed to headers the key authenticator does not accept |
+| Authentication | A new `ApiKeyCallerAuthenticator` implementing `IMcpCallerAuthenticator`, reading a key header such as `x-api-key`, which `MemberOrAnonymousCallerAuthenticator` tries after the `Authorization` check and before falling back to `AnonymousCallerAuthenticator` |
 | Caller | The key authenticator produces an `IMcpCaller` with `principalKind: 'api-key'`, `principalId` set to the key id, `groups` from the owning account, and `endUser` set to the owner, so `operatesOnUserOwnedObjects` tools scope to them |
 | Limits and charging | None. Grants, `chargedRoute`, `buildCallerBudget`, and the governor's budget all work from groups and principal ids already |
 | Accounting | None. `principal_kind` is a string column, so `api-key` rows need no schema change; the usage view labels them by key id |
@@ -219,7 +248,7 @@ A changed name or redirect address is logged and nothing is revoked. Only an app
 
 ## Tool Exposure
 
-Every tool starts hidden. On the Tools tab an admin picks a user group (or the virtual `anonymous` group) and grants tools to it; each grant is one document in `module_mcp_tool_approvals`. The tool list is split into one section per owning module or plugin (the row's `provider`), each headed by its name, its tool count, and how many of its tools the picked group is served. Beside the group picker, a name search, an owner filter, and a status filter (served, granted but not served, changed since granted, hidden, restricted) narrow the list in the browser. For signed-in callers on `/mcp`, `mcp-users` stays the only way in (every account joins it): a grant to another group reaches members of that group who are also in `mcp-users`. For anonymous callers on either URL, only `anonymous` grants run; `mcp-users` grants are listed to them on `/mcp` as needing sign-in. A caller is **served** a tool when at least one of their groups holds a grant for it that passes every check below.
+Every tool starts hidden. On the Tools tab an admin picks a user group (or the virtual `anonymous` group) and grants tools to it; each grant is one document in `module_mcp_tool_approvals`. The tool list is split into one section per owning module or plugin (the row's `provider`), each headed by its name, its tool count, and how many of its tools the picked group is served. Beside the group picker, a name search, an owner filter, and a status filter (served, granted but not served, changed since granted, hidden, restricted) narrow the list in the browser. For signed-in callers, `mcp-users` stays the only way in (every account joins it): a grant to another group reaches members of that group who are also in `mcp-users`. For anonymous callers, only `anonymous` grants run; `mcp-users` grants are listed to them as needing sign-in. A caller is **served** a tool when at least one of their groups holds a grant for it that passes every check below.
 
 | Rule | Where enforced |
 |---|---|
@@ -259,7 +288,7 @@ Each call becomes `governor.invoke(name, args, ctx)` with:
 | Context field | Value |
 |---|---|
 | `triggerPath` | `'mcp'` — never treated as "an admin is present": curation auto-approve does not apply, and the external-tool default-deny does |
-| `actor` | `{ kind: 'user', id: <userId> }`, or `{ kind: 'anonymous', id: <network hash> }` on `/mcp/public` |
+| `actor` | `{ kind: 'user', id: <userId> }`, or `{ kind: 'anonymous', id: <network hash> }` for a caller who sent no credentials |
 | `endUser` | The live principal (groups, email, primary wallet) from the account directory; absent for an anonymous caller |
 | `toolAllowlist` | The served tool names. An `mcp` call without one is denied |
 | `mcpRestrictedTools` | The restricted tools among them, served through a group that allows restricted tools; omitted when there are none |
@@ -274,7 +303,7 @@ Tool annotations are derived from the capability: `readOnlyHint` (read), `destru
 
 ## Self-Description and Discovery
 
-Clients show a server's handshake details in their connector lists, and registries and crawlers read a Server Card before connecting. `buildMcpServerIdentity` builds one `IMcpServerIdentity` from the public endpoint's origin at startup, and both places read it, so they cannot disagree. Nothing in it names a domain, because one image serves several.
+Clients show a server's handshake details in their connector lists, and registries and crawlers read a Server Card before connecting. `buildMcpServerIdentity` builds one `IMcpServerIdentity` from the endpoint's origin at startup, and both places read it, so they cannot disagree. Nothing in it names a domain, because one image serves several.
 
 | Field | Value | Where it appears |
 |---|---|---|
@@ -298,9 +327,9 @@ The description is fixed text in code, while an admin changes the anonymous gran
 
 When the card warns: rewrite `DESCRIPTION` and `REPRESENTATIVE_QUERIES` for the new grants, set `DESCRIBED_ANONYMOUS_TOOLS` to match, bump `MCP_SERVER_VERSION`, deploy, then copy the sentence and version into `server.json` and republish.
 
-**Instructions differ by caller.** Every caller is asked to link the TronRelic page named by a result's `pageUrl` beside the figures quoted from it (`PAGE_LINK_LINE`); the resource-markets tools return those links, tagged `utm_medium=mcp` on this path so the traffic module counts the visits. A signed-in member also gets one line about TronRelic's tools. An anonymous caller is told that the tools working without an account only read, to quote the capture time of any price because rental prices move during the day, to wait after a limit refusal rather than retry at once, and that use is subject to the terms and privacy policy; on `/mcp` they are also told that tools marked as needing an account ask the user to sign in, which also raises their limits. All end with `UNTRUSTED_CONTENT_SYSTEM_CLAUSE`.
+**Instructions differ by caller.** Every caller is asked to link the TronRelic page named by a result's `pageUrl` beside the figures quoted from it (`PAGE_LINK_LINE`); the resource-markets tools return those links, tagged `utm_medium=mcp` on this path so the traffic module counts the visits. A signed-in member also gets one line about TronRelic's tools. An anonymous caller is told that the tools working without an account only read, to quote the capture time of any price because rental prices move during the day, to wait after a limit refusal rather than retry at once, that use is subject to the terms and privacy policy, and that tools marked as needing an account ask the user to sign in, which also raises their limits. All end with `UNTRUSTED_CONTENT_SYSTEM_CLAUSE`.
 
-**Server Card.** `GET /mcp/server-card`, the `<endpoint>/server-card` location SEP-2127 (final October 2026) recommends, for `/mcp`, the endpoint the card describes. The card was first published at `/mcp/public/server-card`, which stays mounted with the same handler so a stored link gets the identical card and ETag. It carries `$schema`, the identity fields above, and one `streamable-http` remote at **`/mcp`**, the one URL for anonymous callers and members, whose `supportedProtocolVersions` are `2026-07-28` followed by the SDK's `SUPPORTED_PROTOCOL_VERSIONS`. Tools are deliberately not listed; the extension leaves them to `tools/list`.
+**Server Card.** `GET /mcp/server-card`, the `<endpoint>/server-card` location SEP-2127 (final October 2026) recommends, for `/mcp`, the endpoint the card describes. The card was first published at `/mcp/public/server-card`, which stays mounted with the same handler so a stored link gets the identical card and ETag. That address is a document only: the endpoint that used to be at `/mcp/public` has been removed. It carries `$schema`, the identity fields above, and one `streamable-http` remote at **`/mcp`**, the one URL for anonymous callers and members, whose `supportedProtocolVersions` are `2026-07-28` followed by the SDK's `SUPPORTED_PROTOCOL_VERSIONS`. Tools are deliberately not listed; the extension leaves them to `tools/list`.
 
 **ARD manifest.** `GET /.well-known/ard.json`, the one path the Agentic Resource Discovery (ARD) specification (v0.91, a proposal dated August 2026) requires consumers to fetch, lists the card so a crawler that knows only the domain can find it. Its single entry carries `identifier` (`urn:air:<host>:mcp:server`), `displayName` (the identity's `title`), `type` (`application/mcp-server-card+json`), `url` (`/mcp/server-card`), `description`, and `representativeQueries`. A validator rejects the whole manifest when an entry lacks `displayName`. `GET /.well-known/ai-catalog.json`, ARD's predecessor path where the manifest was first published, serves the same document, so the two cannot list different entries. The top-level `specVersion: '1.0'` is left over from that format; ARD ignores top-level members other than `entries`.
 
@@ -311,7 +340,7 @@ When the card warns: rewrite `DESCRIPTION` and `REPRESENTATIVE_QUERIES` for the 
 | Caching | `Cache-Control: public, max-age=3600`, a strong `ETag` computed once, `304` for a matching `If-None-Match` |
 | Methods | `GET` and `HEAD`; `OPTIONS` answers the preflight with `204`; anything else `405` with `Allow` |
 
-The paths are `MCP_SERVER_CARD_PATH`, `MCP_LEGACY_SERVER_CARD_PATH`, `ARD_MANIFEST_PATH`, and `AI_CATALOG_PATH` in the identity module's `oauth-server-config.ts`, beside the endpoint paths they derive from; the bootstrap passes their URLs in as `serverCardUrl`, `legacyServerCardUrl`, `ardManifestUrl`, and `aiCatalogUrl`.
+The paths are `MCP_SERVER_CARD_PATH`, `MCP_LEGACY_SERVER_CARD_PATH`, `ARD_MANIFEST_PATH`, and `AI_CATALOG_PATH` in the identity module's `oauth-server-config.ts`, beside the endpoint path (`MCP_ENDPOINT_PATH`); the bootstrap passes their URLs in as `serverCardUrl`, `legacyServerCardUrl`, `ardManifestUrl`, and `aiCatalogUrl`.
 
 ## Admin REST API
 
@@ -319,7 +348,7 @@ All under `/api/admin/mcp`. Changes that widen access need a signed-in admin (`r
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/status` | `IMcpStatus`: settings, resource URL, public URL, issuer, group id, member count, served and stale tool counts, and `serverDescription` (`IMcpServerDescriptionStatus`: the description, version, the anonymous tools it was written for, those served now, and whether they match) |
+| GET | `/status` | `IMcpStatus`: settings, resource URL, issuer, group id, member count, served and stale tool counts, and `serverDescription` (`IMcpServerDescriptionStatus`: the description, version, the anonymous tools it was written for, those served now, and whether they match) |
 | PUT | `/settings` | `{ enabled }`. Turning on requires a signed-in admin; turning off accepts the service token |
 | GET | `/usage?window=24h\|7d\|30d` | `{ usage: IMcpUsageReport }`: endpoint totals and one row per group. `available: false` with a reason when ClickHouse is not configured or `mcp_calls` does not exist. 400 unknown window |
 | GET | `/usage/groups/:groupId?window=&tool=` | `{ detail: IMcpUsageGroupDetail }`: the group's tools and busiest callers (at most 100 each); `tool` narrows the callers. 400 · 404 unknown group |
@@ -352,9 +381,9 @@ All under `/api/admin/mcp`. Changes that widen access need a signed-in admin (`r
 
 ## Deployment
 
-Nginx must route `= /mcp`, `= /mcp/public`, `= /mcp/server-card`, `= /mcp/public/server-card`, `= /.well-known/ard.json`, `= /.well-known/ai-catalog.json`, and `/.well-known/oauth-` to the backend (`tronrelic-ops/scripts/droplet-setup-nginx.sh` and `droplet-dev-up.sh` do, with a per-IP limit of 10 requests per second on the MCP paths and a 1 MB body cap on both endpoints). Next.js rewrites the same paths for local development. The resource URL, public URL, and issuer derive from `BETTER_AUTH_URL`, falling back to `SITE_URL`; the URL users paste into their client must equal the resource URL exactly.
+Nginx must route `= /mcp`, `= /mcp/server-card`, `= /mcp/public/server-card`, `= /.well-known/ard.json`, `= /.well-known/ai-catalog.json`, and `/.well-known/oauth-` to the backend (`tronrelic-ops/scripts/droplet-setup-nginx.sh` and `droplet-dev-up.sh` do, with a per-IP limit of 10 requests per second on the MCP paths and a 1 MB body cap on the endpoint). Next.js rewrites the same paths for local development. The resource URL and issuer derive from `BETTER_AUTH_URL`, falling back to `SITE_URL`; the URL users paste into their client must equal the resource URL exactly.
 
-To open the public endpoint: run `module:mcp:002_create_mcp_calls_table` from `/system/database` so calls are counted, grant one or more `public` tools to Anonymous on the Tools tab, review its limits, and share the public URL from the Overview tab or the `/p/mcp` docs page. Nothing is served there until a tool is granted.
+To serve anonymous callers: run `module:mcp:002_create_mcp_calls_table` from `/system/database` so calls are counted, grant one or more `public` tools to Anonymous on the Tools tab, review its limits, and share the URL from the Overview tab or the `/p/mcp` docs page. An anonymous caller is served nothing until a tool is granted.
 
 ## Related
 

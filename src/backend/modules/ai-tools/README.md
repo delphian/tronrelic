@@ -90,7 +90,7 @@ Arguments used to be replaced with `[redacted]` (lower case) for every `secret` 
 
 ## The `mcp` Trigger Path
 
-The [MCP module](../mcp/README.md) calls the governor for tools invoked from an external AI client: by a non-admin member of `mcp-users` on `/mcp`, or by an anonymous caller on `/mcp/public`. Those calls carry `triggerPath: 'mcp'`, an `origin` (endpoint, principal kind and id, charged group, client, credential, address) that the audit record copies, and a `callerBudget` (`IToolCallerBudget`) built from the charged group's limits. A signed-in call carries `actor.kind: 'user'` and the user as `endUser`; an anonymous call carries `actor.kind: 'anonymous'`, the hashed network id as `actor.id`, and no end user. The path adds these rules:
+The [MCP module](../mcp/README.md) calls the governor for tools invoked from an external AI client: by a signed-in member of `mcp-users`, or by an anonymous caller who sent no credentials, both on `/mcp`. Those calls carry `triggerPath: 'mcp'`, an `origin` (endpoint, principal kind and id, charged group, client, credential, address) that the audit record copies, and a `callerBudget` (`IToolCallerBudget`) built from the charged group's limits. A signed-in call carries `actor.kind: 'user'` and the user as `endUser`; an anonymous call carries `actor.kind: 'anonymous'`, the hashed network id as `actor.id`, and no end user. The path adds these rules:
 
 | Rule | Where |
 |---|---|

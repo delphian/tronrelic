@@ -672,7 +672,7 @@ export function buildPageAiTools(
                 title: 'Connect an AI Assistant to TronRelic',
                 slug: '/developers/mcp',
                 description: 'How to connect Claude, ChatGPT, Cursor, or VS Code to TronRelic\'s public MCP server, and the limits that apply.',
-                body: '## Server address\n\nhttps://tronrelic.com/mcp/public\n\n## Claude\n\nAdd it as a custom connector...',
+                body: '## Server address\n\nhttps://tronrelic.com/mcp\n\n## Claude\n\nAdd it as a custom connector...',
                 keywords: ['mcp', 'ai', 'claude', 'tron energy']
             },
             {

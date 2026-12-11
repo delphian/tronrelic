@@ -34,7 +34,11 @@ export interface IToolInvocationOrigin {
     /** Client IP address as resolved by the trusted proxy chain. */
     ip?: string;
 
-    /** Which endpoint the call arrived through, such as `oauth` or `public` for MCP. */
+    /**
+     * Which endpoint the call arrived through. For MCP it is `oauth`, the
+     * value recorded for `/mcp`; records written before `/mcp/public` was
+     * removed can carry `public`.
+     */
     endpoint?: string;
 
     /** The kind of caller, such as `user` or `anonymous` for MCP. */

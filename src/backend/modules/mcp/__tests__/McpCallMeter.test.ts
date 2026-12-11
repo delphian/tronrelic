@@ -30,7 +30,7 @@ function record(overrides: Partial<IToolInvocationRecord> = {}): IToolInvocation
         status: 'ok',
         durationMs: 42.4,
         createdAt: '2026-11-14T05:00:00.000Z',
-        origin: { endpoint: 'public', principalKind: 'anonymous', principalId: 'net-a', chargedGroupId: 'anonymous', clientName: 'claude-code/2.0' },
+        origin: { endpoint: 'oauth', principalKind: 'anonymous', principalId: 'net-a', chargedGroupId: 'anonymous', clientName: 'claude-code/2.0' },
         ...overrides
     };
 }

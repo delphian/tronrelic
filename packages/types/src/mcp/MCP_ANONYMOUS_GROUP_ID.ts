@@ -1,14 +1,14 @@
 /**
  * @file MCP_ANONYMOUS_GROUP_ID.ts
  *
- * The virtual user group every caller of the public MCP endpoint belongs to.
+ * The virtual user group every MCP caller who has not signed in belongs to.
  */
 
 /**
  * Id of the virtual group that stands for callers who did not sign in.
  *
  * Nobody is a member of it, because an anonymous caller has no account. The
- * MCP module treats every request to the public endpoint (`/mcp/public`) as a
+ * MCP module treats every request to `/mcp` that carries no credentials as a
  * caller in this group alone, so an admin grants tools and sets limits for
  * anonymous callers the same way as for any real group on `/system/mcp`.
  *

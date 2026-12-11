@@ -2,7 +2,7 @@
  * @fileoverview Builds the MCP server instance that answers one request.
  *
  * The MCP SDK runs stateless: it asks for a fresh server for every HTTP
- * request. That suits both endpoints, because the tool list differs per
+ * request. That suits the endpoint, because the tool list differs per
  * caller. Each server registers only the tools the caller may use, and every
  * tool callback runs through the AI tool governor under the `mcp` trigger
  * path, with the verified user as the end user, or with no end user for an
@@ -78,23 +78,24 @@ const SIGN_IN_REQUIRED_MESSAGE = 'This tool needs a free TronRelic account. Sign
 const PAGE_LINK_LINE = 'When a result includes a "pageUrl", link that TronRelic page beside the figures you quote from it, so the reader can check them there.';
 
 /** Which set of instructions a caller gets. */
-type InstructionsAudience = 'member' | 'anonymous' | 'anonymous-can-sign-in';
+type InstructionsAudience = 'member' | 'anonymous';
 
 /**
- * Build the guidance returned from `server/discover` for one endpoint.
+ * Build the guidance returned from `server/discover` for one kind of caller.
  *
  * Clients may place it in the model's system prompt, which is the only place
  * the platform's standing rule about untrusted tool results can reach a model
- * it does not control, so every variant ends with that rule. The per-result
+ * it does not control, so both variants end with that rule. The per-result
  * `{ untrustedContentNotice, data }` wrapper remains the protection that is
- * always present. The public variant also tells the model how to treat
+ * always present. The anonymous variant also tells the model how to treat
  * freshness and limit refusals, because an anonymous caller has no account
- * page to learn either from, and names the terms that apply to the service.
+ * page to learn either from, names the terms that apply to the service, and
+ * explains the tools listed as needing an account, because the caller can sign
+ * in from the same connector to use them.
  *
  * @param identity - The server identity, for the site, terms, and privacy URLs.
- * @param audience - Who the server is answering: a signed-in member, an
- *   anonymous caller on `/mcp/public`, or an anonymous caller on `/mcp`, who
- *   can sign in from the same connector to unlock the member tools.
+ * @param audience - Who the server is answering: a signed-in member or an
+ *   anonymous caller.
  * @returns The instructions text.
  */
 function buildInstructions(identity: IMcpServerIdentity, audience: InstructionsAudience): string {
@@ -105,9 +106,7 @@ function buildInstructions(identity: IMcpServerIdentity, audience: InstructionsA
         ]
         : [
             `TronRelic (${identity.siteUrl}) offers TRON data here without sign-in. The tools that work without an account only read and change nothing.`,
-            ...(audience === 'anonymous-can-sign-in'
-                ? ['Tools whose description says they need a free TronRelic account make your app ask the user to sign in when called; after signing in the same call runs, and the account also gets higher limits.']
-                : []),
+            'Tools whose description says they need a free TronRelic account make your app ask the user to sign in when called; after signing in the same call runs, and the account also gets higher limits.',
             'Results say when their data was captured. Rental prices change during the day, so give that time whenever you quote a price.',
             PAGE_LINK_LINE,
             'Calls are limited per network. A refused call says which limit it hit; wait before calling again instead of retrying at once.',
@@ -118,19 +117,14 @@ function buildInstructions(identity: IMcpServerIdentity, audience: InstructionsA
 }
 
 /**
- * Pick which instructions a caller gets. Signed-in members get the member
- * text; anonymous callers get the public text, with the sign-in line only on
- * `/mcp`, where signing in is possible from the same connector.
+ * Pick which instructions a caller gets: the member text for a signed-in
+ * member, and the anonymous text for everyone else.
  *
  * @param caller - The admitted caller.
  * @returns The instructions audience.
  */
 function instructionsAudienceOf(caller: IMcpCaller): InstructionsAudience {
-    let audience: InstructionsAudience = 'member';
-    if (caller.principalKind === 'anonymous') {
-        audience = caller.endpoint === 'oauth' ? 'anonymous-can-sign-in' : 'anonymous';
-    }
-    return audience;
+    return caller.principalKind === 'anonymous' ? 'anonymous' : 'member';
 }
 
 /**
@@ -166,7 +160,7 @@ export class McpServerFactory {
      */
     private readonly schemaCache = new WeakMap<object, StandardSchemaWithJSON>();
 
-    /** The instructions for each endpoint, built once because they never change at runtime. */
+    /** The instructions for each kind of caller, built once because they never change at runtime. */
     private readonly instructions: Record<InstructionsAudience, string>;
 
     /**
@@ -185,8 +179,7 @@ export class McpServerFactory {
     ) {
         this.instructions = {
             member: buildInstructions(identity, 'member'),
-            anonymous: buildInstructions(identity, 'anonymous'),
-            'anonymous-can-sign-in': buildInstructions(identity, 'anonymous-can-sign-in')
+            anonymous: buildInstructions(identity, 'anonymous')
         };
     }
 

@@ -37,7 +37,7 @@ const ARD_MANIFEST_MEDIA_TYPE = 'application/json';
 const AI_CATALOG_MEDIA_TYPE = 'application/ai-catalog+json';
 
 /**
- * Protocol versions the public endpoint answers. The SDK serves the stateless
+ * Protocol versions the MCP endpoint answers. The SDK serves the stateless
  * 2026-07-28 revision natively and older revisions through its legacy path.
  * Its exported list names only the older ones, so the modern revision is
  * written here and the rest come from the SDK, which keeps the card in step

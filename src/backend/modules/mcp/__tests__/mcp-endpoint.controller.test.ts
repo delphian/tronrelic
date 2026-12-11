@@ -1,8 +1,8 @@
 /**
- * @fileoverview Tests for the checks both MCP endpoints apply before the SDK
+ * @fileoverview Tests for the checks the MCP endpoint applies before the SDK
  * sees a request: kill switch, method, token placement, bearer challenges,
- * scope, and group membership on `/mcp`, anonymous admission on
- * `/mcp/public`, and the one-URL lazy sign-in on `/mcp`.
+ * scope, group membership, anonymous admission, and the lazy sign-in that
+ * lets members and anonymous callers share one URL.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -17,18 +17,27 @@ import { WindowedLogLimiter } from '../../../lib/WindowedLogLimiter.js';
 /** A silent logger. */
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: vi.fn() } as any;
 
-/** The signed-in endpoint's URLs, used in challenges. */
+/** The endpoint's URLs, used in challenges, and the group anonymous callers are offered sign-in for. */
 const URLS = {
     resourceUrl: 'https://tronrelic.test/mcp',
     resourceMetadataUrl: 'https://tronrelic.test/.well-known/oauth-protected-resource/mcp',
-    allowedOriginHosts: ['tronrelic.test']
+    allowedOriginHosts: ['tronrelic.test'],
+    signInGroupId: 'mcp-users'
 };
 
-/** The public endpoint's URLs; it never challenges, so it names no metadata document. */
-const PUBLIC_URLS = {
-    resourceUrl: 'https://tronrelic.test/mcp/public',
-    allowedOriginHosts: ['tronrelic.test']
-};
+/**
+ * Build the authenticator `/mcp` runs with: the OAuth path for a request
+ * carrying credentials and the anonymous path for every other request.
+ *
+ * @param resolve - The token resolver double the OAuth path asks.
+ * @returns The combined authenticator.
+ */
+function memberOrAnonymous(resolve: (...args: unknown[]) => Promise<McpCallerOutcome>): MemberOrAnonymousCallerAuthenticator {
+    return new MemberOrAnonymousCallerAuthenticator(
+        new OAuthCallerAuthenticator({ resolve } as any, logger),
+        new AnonymousCallerAuthenticator(new AnonymousCallerKeyer('test-salt'))
+    );
+}
 
 /** A meter that records nothing, with spies to check what would have been counted. */
 function meter() {
@@ -41,7 +50,7 @@ function refusalLog(): WindowedLogLimiter {
 }
 
 /**
- * Build a signed-in endpoint controller whose kill switch and caller outcome are fixed.
+ * Build a controller that takes only the OAuth path, whose kill switch and caller outcome are fixed.
  *
  * @param enabled - The kill switch state.
  * @param outcome - What the caller resolver answers.
@@ -274,23 +283,25 @@ describe('McpEndpointController', () => {
         });
     });
 
-    describe('public endpoint', () => {
+    describe('anonymous callers', () => {
         /**
-         * Build a public endpoint controller with the hand-off to the SDK stubbed out.
+         * Build a `/mcp` controller where the anonymous group and `mcp-users`
+         * are served the same tools, so nothing is listed as needing sign-in,
+         * with the hand-off to the SDK stubbed out.
          *
-         * @param served - Names of the tools served to anonymous callers.
+         * @param served - Names of the tools served to every caller.
          * @returns The controller, the exposure service's served-list spy, and the meter.
          */
-        function buildPublic(served: string[] = []) {
+        function buildAnonymous(served: string[] = []) {
             const getServedTools = vi.fn(async () => served.map(name => ({ tool: { name }, restricted: false, scrubSecrets: false })));
             const explainWithheld = vi.fn(async () => 'not-granted');
             const callMeter = meter();
             const controller = new McpEndpointController(
                 { get: vi.fn(async () => ({ enabled: true })) } as any,
                 { getServedTools, explainWithheld } as any,
-                new AnonymousCallerAuthenticator(new AnonymousCallerKeyer('test-salt'), URLS.resourceUrl),
+                memberOrAnonymous(vi.fn(async () => ({ kind: 'invalid-token' } as McpCallerOutcome))),
                 { create: vi.fn() } as any,
-                PUBLIC_URLS,
+                URLS,
                 callMeter,
                 logger,
                 refusalLog()
@@ -300,29 +311,21 @@ describe('McpEndpointController', () => {
         }
 
         it('admits a request with no credentials as an anonymous caller in the anonymous group only', async () => {
-            const { controller, getServedTools, handOff } = buildPublic();
+            const { controller, getServedTools, handOff } = buildAnonymous();
             await controller.handle(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, {}), response().res, vi.fn());
             expect(getServedTools).toHaveBeenCalledWith({ groups: ['anonymous'], ip: '203.0.113.9' });
             const caller = handOff.mock.calls[0][2] as any;
             expect(caller.principalKind).toBe('anonymous');
+            expect(caller.endpoint).toBe('oauth');
+            expect(caller.groups).toEqual(['anonymous']);
             expect(caller.endUser).toBeUndefined();
             expect(caller.principalId).toMatch(/^[0-9a-f]{16}$/);
-        });
-
-        it('refuses a request carrying credentials with a 400 pointing at /mcp, and never challenges', async () => {
-            const { controller, handOff } = buildPublic();
-            const { res, recorded } = response();
-            await controller.handle(request({ headers: { Authorization: 'Bearer abc' } }), res, vi.fn());
-            expect(recorded.status).toBe(400);
-            expect(recorded.headers['WWW-Authenticate']).toBeUndefined();
-            expect(JSON.stringify(recorded.body)).toContain(URLS.resourceUrl);
-            expect(handOff).not.toHaveBeenCalled();
         });
 
         it('logs a withheld call at warn rather than error, and counts it', async () => {
             logger.warn.mockClear();
             logger.error.mockClear();
-            const { controller, callMeter } = buildPublic(['blockchain-network-stats']);
+            const { controller, callMeter } = buildAnonymous(['blockchain-network-stats']);
             await controller.handle(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tronrelic-query-system-logs' } }, {}), response().res, vi.fn());
             expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ tool: 'tronrelic-query-system-logs', reason: 'not-granted' }), expect.any(String));
             expect(logger.error).not.toHaveBeenCalled();
@@ -336,7 +339,7 @@ describe('McpEndpointController', () => {
          */
         it('logs a repeated withheld call once but counts every one, and cuts a long tool name', async () => {
             logger.warn.mockClear();
-            const { controller, callMeter } = buildPublic(['blockchain-network-stats']);
+            const { controller, callMeter } = buildAnonymous(['blockchain-network-stats']);
             const longName = 'x'.repeat(500);
             for (let call = 0; call < 4; call++) {
                 await controller.handle(rpc({ jsonrpc: '2.0', id: call, method: 'tools/call', params: { name: longName } }, {}), response().res, vi.fn());
@@ -367,12 +370,9 @@ describe('McpEndpointController', () => {
             const controller = new McpEndpointController(
                 { get: vi.fn(async () => ({ enabled: true })) } as any,
                 { getServedTools, explainWithheld: vi.fn(async () => 'not-granted') } as any,
-                new MemberOrAnonymousCallerAuthenticator(
-                    new OAuthCallerAuthenticator({ resolve } as any, logger),
-                    new AnonymousCallerAuthenticator(new AnonymousCallerKeyer('test-salt'), URLS.resourceUrl)
-                ),
+                memberOrAnonymous(resolve),
                 { create: vi.fn() } as any,
-                { ...URLS, signInGroupId: 'mcp-users' },
+                URLS,
                 callMeter,
                 logger,
                 refusalLog()

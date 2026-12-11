@@ -45,10 +45,14 @@ const LIMIT_TEXT: Readonly<Record<ToolLimitKind, string>> = {
     cost: "this tool's daily cost ceiling"
 };
 
-/** Which MCP address a call arrived at, in words, keyed by the stored endpoint code. */
+/**
+ * Which MCP address a call arrived at, in words, keyed by the stored endpoint
+ * code. `public` is kept because records written before `/mcp/public` was
+ * removed still carry it.
+ */
 const ENDPOINT_TEXT: Readonly<Record<string, string>> = {
-    oauth: '/mcp, the main address',
-    public: '/mcp/public, the anonymous-only address'
+    oauth: '/mcp',
+    public: '/mcp/public, an anonymous-only address that has been removed'
 };
 
 /**
@@ -357,7 +361,7 @@ export function InvocationDetailPanel({ record, userLabels = {}, onFilter }: IIn
                     {origin?.endpoint && (
                         <DetailField
                             label="Arrived at"
-                            help="Which MCP address the caller's AI client sent the call to. Anonymous callers and signed-in members share /mcp; /mcp/public is an older address that only serves anonymous callers."
+                            help="Which MCP address the caller's AI client sent the call to. Anonymous callers and signed-in members share /mcp. Older records can show /mcp/public, an anonymous-only address that has been removed."
                         >
                             {ENDPOINT_TEXT[origin.endpoint] ?? origin.endpoint}
                         </DetailField>

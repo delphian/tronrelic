@@ -1,13 +1,14 @@
 /**
  * @fileoverview The contract every way of identifying an MCP caller fulfils.
  *
- * The endpoint controller runs the same pipeline for both endpoints (kill
- * switch, Origin, method, body cap, served tools, SDK) and asks an
- * authenticator only one question: who is this, or why are they refused? Each
- * endpoint is built with its own authenticator. API keys, when they come, are
- * a third implementation placed in front of the anonymous one on the public
- * endpoint, so a request carrying a key is charged to the key's account and a
- * request without one falls through to anonymous.
+ * The endpoint controller runs one pipeline for every request (kill switch,
+ * Origin, method, body cap, served tools, SDK) and asks an authenticator only
+ * one question: who is this, or why are they refused? `/mcp` is built with a
+ * composite that sends a request with an `Authorization` header to the OAuth
+ * implementation and every other request to the anonymous one. API keys, when
+ * they come, are a third implementation the composite tries before the
+ * anonymous one, so a request carrying a key is charged to the key's account
+ * and a request without one falls through to anonymous.
  */
 
 import type { Request } from 'express';
