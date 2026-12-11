@@ -33,17 +33,19 @@ COPY --parents src/plugins/*/package.json src/plugins/*/package-lock.json ./
 RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci
 
 # Plugins are installed independently — they declare their own manifests and
-# are not entries in the root workspaces array. Each plugin's @delphian/* type
-# contracts — core (@delphian/tronrelic-types) and any cross-plugin contract —
-# are its own `dependencies`, so they install per-plugin from GitHub Packages
-# here and resolve from the plugin's own node_modules. No plugin resolves
-# another plugin's types from sibling in-tree source; the `src/plugins/*/packages/*`
-# workspace hoist that once did this is gone.
+# are not entries in the root workspaces array. A cross-plugin type contract
+# (@delphian/trp-<name>-types) is one of the consuming plugin's `dependencies`,
+# so it installs per-plugin from GitHub Packages here and resolves from the
+# plugin's own node_modules. No plugin resolves another plugin's types from
+# sibling in-tree source; the `src/plugins/*/packages/*` workspace hoist that
+# once did this is gone.
 #
 # `--omit=dev` skips each plugin's own devDependencies (typescript, vitest,
-# @types/*, and peer libs like react/next/mongodb that plugins list in both
-# peer and dev). The root `npm ci` step above already populated those in
-# /app/node_modules. Plugin builds find them via two distinct mechanisms:
+# @types/*, and the packages plugins list in both peer and dev: core's
+# @delphian/tronrelic-types and libs like react/next/mongodb). The root
+# `npm ci` step above already populated those in /app/node_modules, where
+# @delphian/tronrelic-types is a link to the `packages/types` workspace.
+# Plugin builds find them via two distinct mechanisms:
 #
 #   1. Library imports (`import ... from 'react'`) resolve through Node's
 #      module walk-up: the plugin directory has no local copy, so Node
@@ -55,6 +57,12 @@ RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci
 #
 # Both paths lead to the same root install, eliminating per-plugin duplicate
 # copies of those packages.
+#
+# A plugin that lists @delphian/tronrelic-types under `dependencies` instead
+# gets a private copy here, pinned by its own lockfile, together with that
+# package's peer libs (react, mongodb, axios, socket.io, socket.io-client),
+# and loads those in place of the root copies. See "Core Is a Peer Dependency"
+# in docs/plugins/plugins-service-registry.md.
 RUN --mount=type=secret,id=npmrc,target=/root/.npmrc \
     for dir in src/plugins/*/; do \
       [ -f "${dir}package.json" ] || continue; \

@@ -8,7 +8,7 @@ A plugin fails in isolation, depends on interfaces rather than concrete classes,
 
 ## Plugins Couple Only Through Published Contracts
 
-A plugin may depend on core, or on another plugin, **only** through that component's published and versioned types package — `@delphian/tronrelic-types` for core, or `@delphian/trp-<name>-types` for a plugin. The dependency must be declared in the plugin's own `package.json` and imported with `import type` only, so the coupling exists at compile time and adds nothing at runtime.
+A plugin may depend on core, or on another plugin, **only** through that component's published and versioned types package — `@delphian/tronrelic-types` for core, or `@delphian/trp-<name>-types` for a plugin. The dependency must be declared in the plugin's own `package.json`. Import another plugin's package with `import type` only, so the coupling exists at compile time and adds nothing at runtime. Core's package also carries runtime code, such as `definePlugin`, so a plugin may import values from it, and the plugin declares it as a peer dependency so that it runs core's own copy. See [plugins-service-registry.md](./plugins-service-registry.md#core-is-a-peer-dependency) for which `package.json` field each of the two packages goes in.
 
 The plugins share one repository during development, which makes them easier to work on together. That does not give a plugin permission to depend on another plugin's code. Importing another plugin's source or types because the two directories sit side by side is a bug even when it compiles here, because it breaks as soon as that plugin is installed on its own. To check your work, ask whether the plugin would still build if it had only the dependencies it declares. If it would not, the plugin is wrong.
 
