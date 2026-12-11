@@ -57,7 +57,7 @@ describe('McpAdminController.listApps', () => {
             connectedApps,
             {} as never,
             {} as never,
-            { resourceUrl: 'https://example.com/mcp', publicUrl: 'https://example.com/mcp/public', issuer: 'https://example.com' },
+            { resourceUrl: 'https://example.com/mcp', issuer: 'https://example.com' },
             { identity: { description: 'd', version: '1' }, describedAnonymousTools: [] },
             logger
         );

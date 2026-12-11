@@ -19,7 +19,8 @@ import type { IMigration, IMigrationContext } from '@/types';
  * **Schema.**
  *   - `timestamp` — when the call was recorded, `DateTime64(3, 'UTC')` like
  *     `traffic_events`, so the same UTC format helper writes it.
- *   - `endpoint` — `oauth` for `/mcp`, `public` for `/mcp/public`.
+ *   - `endpoint` — `oauth` for `/mcp`. Rows written while the anonymous-only
+ *     address `/mcp/public` existed carry `public`; that address was removed.
  *   - `principal_kind`, `principal_id` — `user` with a Better Auth user id, or
  *     `anonymous` with the salted hash of the caller's network range. No raw
  *     address is ever stored. An `api-key` kind can be added later with no

@@ -291,15 +291,12 @@ const nextConfig = {
                 destination: `${resolveInternalApiOrigin()}/mcp`,
             },
             {
-                source: '/mcp/public',
-                destination: `${resolveInternalApiOrigin()}/mcp/public`,
-            },
-            {
                 source: '/mcp/server-card',
                 destination: `${resolveInternalApiOrigin()}/mcp/server-card`,
             },
             // The Server Card's earlier address, still served for clients and
-            // crawlers that stored it.
+            // crawlers that stored it. It is the only path under /mcp/public:
+            // the MCP endpoint that used to be there has been removed.
             {
                 source: '/mcp/public/server-card',
                 destination: `${resolveInternalApiOrigin()}/mcp/public/server-card`,

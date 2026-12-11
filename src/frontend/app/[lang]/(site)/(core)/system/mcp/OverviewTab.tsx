@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * @fileoverview Overview tab of /system/mcp: how callers connect to each
+ * @fileoverview Overview tab of /system/mcp: how callers connect to the
  * endpoint, the headline counts an operator checks first, and the usage view.
  */
 
@@ -56,7 +56,7 @@ export function OverviewTab({ status, initialUsage, groups }: IOverviewTabProps)
 
             <Card>
                 <Stack gap="sm">
-                    <h3 className={styles.card_title}>Connection URLs</h3>
+                    <h3 className={styles.card_title}>Connection URL</h3>
                     <p className={styles.intro}>
                         Share this URL. Anyone adds it as a custom connector in their AI client (Claude, Claude Desktop,
                         Claude Code, Cursor) and can call the tools granted to Anonymous straight away, without an account.
@@ -68,14 +68,6 @@ export function OverviewTab({ status, initialUsage, groups }: IOverviewTabProps)
                         <code className={styles.url}>{status.resourceUrl}</code>
                         <CopyButton value={status.resourceUrl} size="sm" variant="ghost" label="Copy URL" />
                     </div>
-                    <p className={styles.intro}>
-                        An older address that only ever serves Anonymous tools and never asks anyone to sign in. It stays
-                        for clients that were given it; there is no need to share it now.
-                    </p>
-                    <div className={styles.url_row}>
-                        <code className={styles.url}>{status.publicUrl}</code>
-                        <CopyButton value={status.publicUrl} size="sm" variant="ghost" label="Copy anonymous-only URL" />
-                    </div>
                     <dl className={styles.facts}>
                         {/* The header shows only the switch's state, so when it
                             last changed is kept here. */}
@@ -84,8 +76,8 @@ export function OverviewTab({ status, initialUsage, groups }: IOverviewTabProps)
                             {status.settings.enabled ? 'On' : 'Off'}
                             {status.settings.updatedAt && <>, last switched <ClientTime date={status.settings.updatedAt} format="datetime" /></>}.
                             {' '}{status.settings.enabled
-                                ? 'Turning it off, beside the page title, refuses every request to /mcp and /mcp/public at once'
-                                : 'Every request to /mcp and /mcp/public is refused until it is turned on'}
+                                ? 'Turning it off, beside the page title, refuses every request to /mcp at once'
+                                : 'Every request to /mcp is refused until it is turned on'}
                         </dd>
                         <dt>Who can connect</dt>
                         <dd>

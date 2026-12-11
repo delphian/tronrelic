@@ -305,7 +305,7 @@ export class McpGroupPolicyService {
         const anonymous: IMcpGroup = {
             id: MCP_ANONYMOUS_GROUP_ID,
             name: 'Anonymous (no sign-in)',
-            description: 'Callers of the public endpoint who have not signed in. Only tools marked public can be granted, and every limit must be set.',
+            description: 'Callers of /mcp who have not signed in. Only tools marked public can be granted, and every limit must be set.',
             isGateGroup: false,
             isAnonymous: true,
             policy: this.policyFor(policies, MCP_ANONYMOUS_GROUP_ID)

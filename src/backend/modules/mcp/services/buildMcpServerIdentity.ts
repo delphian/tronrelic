@@ -2,8 +2,8 @@
  * @fileoverview Builds the MCP server's self-description from the site origin.
  *
  * One Docker image serves several domains, so nothing here names a domain:
- * every URL and the reverse-DNS name come from the origin the public endpoint
- * is served under.
+ * every URL and the reverse-DNS name come from the origin the MCP endpoint is
+ * served under.
  */
 
 import type { IMcpServerIdentity } from './IMcpServerIdentity.js';

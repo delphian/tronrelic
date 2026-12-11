@@ -44,7 +44,7 @@ When it is unset, the module falls back to `SESSION_SECRET`, which is why produc
 
 Rotating the salt does not break anything. It only means events recorded before and after the change can no longer be matched to the same source.
 
-The MCP module uses the same salt to hash the network range of each anonymous caller of `/mcp/public`, which is the id that caller's limits are counted under. Rotating it therefore also gives every anonymous caller a fresh daily budget and splits their accounting rows in two, but changes nothing else.
+The MCP module uses the same salt to hash the network range of each anonymous caller of `/mcp`, which is the id that caller's limits are counted under. Rotating it therefore also gives every anonymous caller a fresh daily budget and splits their accounting rows in two, but changes nothing else.
 
 ## CLICKHOUSE_PASSWORD Also Derives Account Passwords
 

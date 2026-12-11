@@ -15,14 +15,11 @@ export interface IMcpStatus {
     /** Current runtime settings, including the kill switch. */
     settings: IMcpSettings;
 
-    /** The public URL clients connect to, and the audience every access token must carry. */
-    resourceUrl: string;
-
     /**
-     * The public endpoint's URL, which takes no sign-in and serves only the
-     * tools granted to the `anonymous` group.
+     * The URL every client connects to, signed in or not, and the audience
+     * every access token must carry.
      */
-    publicUrl: string;
+    resourceUrl: string;
 
     /** The OAuth issuer that signs access tokens for this endpoint. */
     issuer: string;

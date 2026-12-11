@@ -1,19 +1,17 @@
 /**
- * @fileoverview HTTP handling for both MCP endpoints: `/mcp`, which serves
- * members and anonymous callers, and `/mcp/public`, an anonymous-only alias.
+ * @fileoverview HTTP handling for the MCP endpoint, `/mcp`, which serves
+ * signed-in members and anonymous callers on one URL.
  *
- * One controller class serves both, built twice with a different
- * authenticator. Every request passes these checks in order before the SDK:
- * kill switch (503), browser `Origin` (403), method (405), token in the query
- * string (400), then the authenticator. On `/mcp` a request with credentials
- * is a member, and a bad token is a 401 so the client refreshes; one without
- * is anonymous. On `/mcp/public` every request is anonymous. A store a check
- * needs being down is a 503, never a 401. Only then is the body parsed, with a
- * small size cap.
+ * Every request passes these checks in order before the SDK: kill switch
+ * (503), browser `Origin` (403), method (405), token in the query string
+ * (400), then the authenticator. A request with credentials is a member, and
+ * a bad token is a 401 so the client refreshes; one without is anonymous. A
+ * store a check needs being down is a 503, never a 401. Only then is the body
+ * parsed, with a small size cap.
  *
- * On `/mcp`, an anonymous caller is also shown the member tools as "sign in to
- * use", and a call to one is answered with a 401 before the SDK runs, which is
- * what makes Claude and ChatGPT ask the user to sign in (lazy authentication).
+ * An anonymous caller is also shown the member tools as "sign in to use", and
+ * a call to one is answered with a 401 before the SDK runs, which is what
+ * makes Claude and ChatGPT ask the user to sign in (lazy authentication).
  * Everything else rides into the SDK on `req.auth`. A call for a tool that was
  * not listed is logged and counted first, with the reason it was withheld,
  * because the SDK answers it with a bare "Tool not found".
@@ -54,31 +52,29 @@ const MAX_WITHHELD_CALLS_LOGGED = 10;
 const MAX_SIGN_IN_CALLS_LOGGED = 10;
 
 /**
- * Public URLs that describe one endpoint to clients, and whether it offers
- * sign-in from an anonymous session.
+ * Public URLs that describe the endpoint to clients, and the group an
+ * anonymous caller can sign in to reach.
  */
 export interface IMcpEndpointUrls {
-    /** The endpoint URL; on `/mcp`, also the audience every access token must carry. */
+    /** The endpoint URL, and the audience every access token must carry. */
     resourceUrl: string;
 
     /**
      * Where the protected resource metadata document is served, named in
-     * bearer challenges. Only the signed-in endpoint challenges, so the
-     * public endpoint leaves it unset.
+     * every bearer challenge so the client can find the authorization server.
      */
-    resourceMetadataUrl?: string;
+    resourceMetadataUrl: string;
 
     /** Host names a browser `Origin` header may name. */
     allowedOriginHosts: string[];
 
     /**
      * The group whose tools an anonymous caller is shown as "sign in to use"
-     * (lazy authentication). Set on `/mcp` to `mcp-users`, the group every
-     * account joins, so an anonymous caller's model can ask for a member tool
-     * and the 401 that answers it starts sign-in on the same connector. Left
-     * unset on `/mcp/public`, which never challenges.
+     * (lazy authentication). It is `mcp-users`, the group every account
+     * joins, so an anonymous caller's model can ask for a member tool and the
+     * 401 that answers it starts sign-in on the same connector.
      */
-    signInGroupId?: string;
+    signInGroupId: string;
 }
 
 /** What the SDK receives on `req.auth.extra` for one request. */
@@ -89,7 +85,7 @@ interface IMcpRequestExtra {
 }
 
 /**
- * Serves `POST /mcp` or `POST /mcp/public`, depending on its authenticator.
+ * Serves `POST /mcp`.
  */
 export class McpEndpointController {
     private readonly nodeHandler: ReturnType<typeof toNodeHandler>;
@@ -99,16 +95,16 @@ export class McpEndpointController {
     /**
      * @param settings - The kill switch, read on every request.
      * @param exposure - Computes the tools served to each caller from their groups and address.
-     * @param authenticator - Decides who the caller is for this endpoint.
+     * @param authenticator - Decides who the caller is.
      * @param serverFactory - Builds the per-request MCP server.
-     * @param urls - Public URLs used in challenges and the Origin check.
+     * @param urls - Public URLs used in challenges and the Origin check, and
+     *   the group anonymous callers are offered sign-in for.
      * @param meter - Counts refused calls in the accounting table; calls that
      *   reach the governor are counted from its audit hook instead.
      * @param logger - Module logger.
      * @param refusalLog - Bounds the entries written for refused and
      *   sign-in-challenged calls, which a caller can send as often as it
-     *   likes. Shared by both endpoints so one caller reaching both counts
-     *   once. The meter still counts every call.
+     *   likes. The meter still counts every call.
      */
     constructor(
         private readonly settings: McpSettingsStore,
@@ -313,12 +309,12 @@ export class McpEndpointController {
      *
      * @param caller - The admitted caller.
      * @param served - The tools already served to them.
-     * @returns The tools to list as needing sign-in; empty for members, on an
-     *   endpoint without sign-in, or when they could not be read.
+     * @returns The tools to list as needing sign-in; empty for members, or
+     *   when they could not be read.
      */
     private async readSignInTools(caller: IMcpCaller, served: IMcpServedTool[]): Promise<IMcpServedTool[]> {
         let signInTools: IMcpServedTool[] = [];
-        if (this.urls.signInGroupId && caller.principalKind === 'anonymous') {
+        if (caller.principalKind === 'anonymous') {
             try {
                 const servedNames = new Set(served.map(entry => entry.tool.name));
                 const memberTools = await this.exposure.getServedTools({ groups: [this.urls.signInGroupId], ip: caller.ip });
@@ -534,10 +530,7 @@ export class McpEndpointController {
      * @param description - Human-readable explanation for the client's logs.
      */
     private challenge(res: Response, status: 401 | 403, error?: string, description?: string): void {
-        const params = [`scope="${MCP_OAUTH_SCOPES.join(' ')}"`];
-        if (this.urls.resourceMetadataUrl) {
-            params.unshift(`resource_metadata="${this.urls.resourceMetadataUrl}"`);
-        }
+        const params = [`resource_metadata="${this.urls.resourceMetadataUrl}"`, `scope="${MCP_OAUTH_SCOPES.join(' ')}"`];
         if (error) {
             params.unshift(`error="${error}"`);
         }

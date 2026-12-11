@@ -15,9 +15,9 @@ import type { IToolInvocationOrigin } from './IToolInvocationOrigin.js';
  * - `interactive` — an admin is present, driving a live query.
  * - `scheduled` — a cron-fired saved prompt, no human present.
  * - `programmatic` — another plugin or module called the AI service in code.
- * - `mcp` — an external AI client called the tool over one of the MCP
- *   endpoints: a signed-in, non-admin user on `/mcp`, or an anonymous caller
- *   on `/mcp/public`. The model driving the call is outside the platform's
+ * - `mcp` — an external AI client called the tool over the MCP endpoint,
+ *   `/mcp`: a signed-in user, or an anonymous caller who sent no
+ *   credentials. The model driving the call is outside the platform's
  *   control, so this path is never treated as "an admin is present": the
  *   interactive-only relaxations (curation auto-approve) do not apply, and the
  *   autonomous external-tool default-deny does.

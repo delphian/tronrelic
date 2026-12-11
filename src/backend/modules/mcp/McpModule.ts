@@ -4,7 +4,7 @@
  * Lets members of the `mcp-users` group connect their own AI client (Claude,
  * Cursor, Claude Code) to `/mcp` and call the AI tools an admin approved for
  * one of their user groups, as themselves, and lets anyone call the tools
- * granted to the virtual `anonymous` group through `/mcp/public` without
+ * granted to the virtual `anonymous` group through the same URL without
  * signing in. Each group can carry its own protections (secret scrubbing, an
  * IP allowlist), its own call limits, and a switch that turns it off; outside
  * `mcp-users` and `anonymous` it can be cleared for restricted tools. The
@@ -12,12 +12,12 @@
  * protected resource. Every tool call runs through the AI tool governor under
  * the `mcp` trigger path, so MCP gets the same validation, policy, rate
  * limits, and audit as every other path, and every call is counted in the
- * ClickHouse `mcp_calls` table for the usage view.
+ * ClickHouse `mcp_calls` table for the usage view and the usage AI tools.
  *
  * Follows the two-phase lifecycle: `init()` builds the services and indexes,
  * `run()` creates the MCP group if needed, registers the admin page's menu
- * entries, starts the accounting meter, and mounts both endpoints, the
- * discovery document, and the admin API.
+ * entries, starts the accounting meter, registers the usage AI tools, and
+ * mounts the endpoint, the discovery documents, and the admin API.
  */
 
 import type { Express } from 'express';
@@ -37,7 +37,8 @@ import type {
     IModuleMetadata,
     INotificationService,
     IServiceRegistry,
-    IUserGroupService
+    IUserGroupService,
+    ServiceWatchDisposer
 } from '@/types';
 import { ADMIN_GROUP_ID, MCP_ANONYMOUS_GROUP_ID, MCP_USERS_GROUP_ID } from '@/types';
 import { logger } from '../../lib/logger.js';
@@ -66,6 +67,7 @@ import { createProtectedResourceMetadataHandler } from './api/protected-resource
 import { createAiCatalogHandler, createArdManifestHandler, createServerCardHandler } from './api/server-card.js';
 import { buildMcpServerIdentity, DESCRIBED_ANONYMOUS_TOOLS } from './services/buildMcpServerIdentity.js';
 import type { IMcpServerIdentity } from './services/IMcpServerIdentity.js';
+import { registerMcpAiTools } from './ai-tools.js';
 
 /**
  * The endpoint's public URLs, computed by the identity module from the same
@@ -78,13 +80,14 @@ export interface IMcpEndpointConfig {
     /** Where the protected resource metadata is served. */
     resourceMetadataUrl: string;
 
-    /** The public endpoint URL, which takes no sign-in. */
-    publicUrl: string;
-
     /** Where the Server Card is served: `/mcp/server-card`, beside the endpoint it describes. */
     serverCardUrl: string;
 
-    /** The card's earlier address under `/mcp/public`, still served so stored links keep working. */
+    /**
+     * The card's earlier address, `/mcp/public/server-card`, still served so
+     * stored links keep working. It is a discovery document only; no MCP
+     * endpoint is mounted under `/mcp/public`.
+     */
     legacyServerCardUrl: string;
 
     /** Where the site's ARD manifest, which lists the Server Card, is served (`/.well-known/ard.json`). */
@@ -157,8 +160,8 @@ export interface IMcpModuleDependencies {
 
     /**
      * ClickHouse, where every call is counted for the usage view. Optional:
-     * without it nothing is counted and the usage view says so, while both
-     * endpoints and every limit work as normal.
+     * without it nothing is counted and the usage view says so, while the
+     * endpoint and every limit work as normal.
      */
     clickhouse?: IClickHouseService;
 
@@ -168,13 +171,14 @@ export interface IMcpModuleDependencies {
      */
     anonymousKeySalt: string;
 
-    /** The endpoints' public URLs. */
+    /** The endpoint's public URLs. */
     endpoint: IMcpEndpointConfig;
 
     /**
      * Service registry, read in `run()` for the `'notifications'` service and
      * the `'content-types'` registry, through which the module tells admins
-     * when a group's daily call pool runs out.
+     * when a group's daily call pool runs out, and watched for the
+     * `'ai-tools'` registry the usage AI tools are registered on.
      */
     serviceRegistry: IServiceRegistry;
 }
@@ -193,7 +197,7 @@ const SHUTDOWN_DRAIN_MS = 5_000;
 const NOTIFICATIONS_SERVICE = 'notifications';
 
 /**
- * Bounds on the endpoints' entries for refused and sign-in-challenged calls:
+ * Bounds on the endpoint's entries for refused and sign-in-challenged calls:
  * each distinct caller, tool, and reason once an hour, and at most 100 of them
  * an hour, because a caller decides how many such calls to send. The meter
  * still counts every call in `mcp_calls`.
@@ -223,8 +227,8 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
     readonly metadata: IModuleMetadata = {
         id: 'mcp',
         name: 'MCP',
-        version: '1.6.0',
-        description: 'Model Context Protocol endpoints serving AI tools an admin approved per user group: to anonymous callers and signed-in members at /mcp, and to anonymous callers only at the /mcp/public alias'
+        version: '1.7.0',
+        description: 'Model Context Protocol endpoint at /mcp, serving AI tools an admin approved per user group to anonymous callers and signed-in members'
     };
 
     private app!: Express;
@@ -245,9 +249,13 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
 
     /** Disposer for the `ai.toolInvoked` handler that feeds the accounting meter; kept for the same reason. */
     private toolInvokedDisposer: HookRegisterDisposer | null = null;
+
+    /** Disposer for the watch that registers the usage AI tools; kept for the same reason. */
+    private aiToolsDisposer: ServiceWatchDisposer | null = null;
     private endpointController!: McpEndpointController;
-    private publicEndpointController!: McpEndpointController;
     private adminController!: McpAdminController;
+    private settings!: McpSettingsStore;
+    private usage!: McpUsageService;
     private meter!: McpCallMeter;
     private poolAlerter!: McpPoolAlerter;
     private serviceRegistry!: IServiceRegistry;
@@ -278,22 +286,22 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
         await exposure.createIndexes();
         this.policies = policies;
         this.exposure = exposure;
+        this.settings = settings;
+        // One usage service for the admin page and the AI tools, so an admin
+        // and an AI agent reading the same window are given the same figures.
+        this.usage = new McpUsageService(deps.clickhouse, policies, deps.accountDirectory, this.logger);
         this.meter = new McpCallMeter(deps.clickhouse, this.logger);
         this.poolAlerter = new McpPoolAlerter(
             policies,
             () => this.serviceRegistry.get<INotificationService>(NOTIFICATIONS_SERVICE),
             this.logger
         );
-        // One limiter for both endpoints, so a caller who reaches both is
-        // logged once per window rather than once on each.
         const refusalLog = new WindowedLogLimiter(ENDPOINT_REFUSAL_LOG_LIMITS);
         const callers = new McpCallerResolver(deps.tokenVerifier, deps.resolveEndUser, deps.connectedApps, this.logger);
         // One identity feeds the handshake and the Server Card, so what a
         // client sees after connecting matches what it read before.
-        this.identity = buildMcpServerIdentity(new URL(deps.endpoint.publicUrl).origin);
+        this.identity = buildMcpServerIdentity(new URL(deps.endpoint.resourceUrl).origin);
         const serverFactory = new McpServerFactory(deps.governor, deps.secretScrubber, this.logger, this.identity);
-        const allowedOriginHosts = [deps.endpoint.siteHost];
-        const anonymousCallers = new AnonymousCallerAuthenticator(new AnonymousCallerKeyer(deps.anonymousKeySalt), deps.endpoint.resourceUrl);
 
         // `/mcp` serves members and anonymous callers on one URL, the way
         // Claude and ChatGPT expect: anonymous tools work at once, and calling
@@ -303,28 +311,17 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
         this.endpointController = new McpEndpointController(
             settings,
             exposure,
-            new MemberOrAnonymousCallerAuthenticator(new OAuthCallerAuthenticator(callers, this.logger), anonymousCallers),
+            new MemberOrAnonymousCallerAuthenticator(
+                new OAuthCallerAuthenticator(callers, this.logger),
+                new AnonymousCallerAuthenticator(new AnonymousCallerKeyer(deps.anonymousKeySalt))
+            ),
             serverFactory,
             {
                 resourceUrl: deps.endpoint.resourceUrl,
                 resourceMetadataUrl: deps.endpoint.resourceMetadataUrl,
-                allowedOriginHosts,
+                allowedOriginHosts: [deps.endpoint.siteHost],
                 signInGroupId: MCP_USERS_GROUP_ID
             },
-            this.meter,
-            this.logger,
-            refusalLog
-        );
-        // `/mcp/public` stays as an anonymous-only alias for clients that
-        // were given it. It never sends a 401: a challenge from this URL would
-        // point at sign-in metadata describing `/mcp`, and Claude requires the
-        // two to match exactly.
-        this.publicEndpointController = new McpEndpointController(
-            settings,
-            exposure,
-            anonymousCallers,
-            serverFactory,
-            { resourceUrl: deps.endpoint.publicUrl, allowedOriginHosts },
             this.meter,
             this.logger,
             refusalLog
@@ -335,8 +332,8 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
             policies,
             deps.connectedApps,
             deps.userGroups,
-            new McpUsageService(deps.clickhouse, policies, deps.accountDirectory, this.logger),
-            { resourceUrl: deps.endpoint.resourceUrl, publicUrl: deps.endpoint.publicUrl, issuer: deps.endpoint.issuer },
+            this.usage,
+            { resourceUrl: deps.endpoint.resourceUrl, issuer: deps.endpoint.issuer },
             { identity: this.identity, describedAnonymousTools: DESCRIBED_ANONYMOUS_TOOLS },
             this.logger
         );
@@ -346,7 +343,8 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
     }
 
     /**
-     * Create the MCP group, register the admin page, and mount the routes.
+     * Create the MCP group, register the admin page and the usage AI tools,
+     * and mount the routes.
      *
      * @returns Resolves when the module is live.
      * @throws {Error} When called before `init()`.
@@ -393,13 +391,25 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
             { priority: 100 }
         );
 
-        // The mount paths are read from the URLs the identity module derived,
+        // The usage AI tools read the usage service the admin page reads, and
+        // check each signed-in caller against the admin group.
+        this.aiToolsDisposer = registerMcpAiTools(
+            this.serviceRegistry,
+            {
+                report: (window) => this.usage.report(window),
+                breakdown: (query) => this.usage.breakdown(query),
+                isEndpointEnabled: async () => (await this.settings.get()).enabled,
+                isAdmin: (userId) => this.userGroups.isAdmin(userId)
+            },
+            this.logger
+        );
+
+        // The mount path is read from the URL the identity module derived,
         // so the route that serves requests and the audience tokens are bound
         // to cannot drift apart if the endpoint path ever changes.
         // The endpoint answers every method so non-POST requests get a 405
         // with an Allow header rather than Express's 404.
         this.app.all(new URL(this.endpoint.resourceUrl).pathname, this.endpointController.handle);
-        this.app.all(new URL(this.endpoint.publicUrl).pathname, this.publicEndpointController.handle);
 
         // Protected resource metadata, at the RFC 9728 path for the resource
         // and at the bare path for clients that look there.
@@ -423,8 +433,8 @@ export class McpModule implements IModule<IMcpModuleDependencies> {
         this.app.use('/api/admin/mcp', createMcpAdminRouter(this.adminController));
 
         this.logger.info(
-            { resourceUrl: this.endpoint.resourceUrl, publicUrl: this.endpoint.publicUrl, serverCardUrl: this.endpoint.serverCardUrl },
-            'MCP endpoints, discovery documents, and admin API mounted'
+            { resourceUrl: this.endpoint.resourceUrl, serverCardUrl: this.endpoint.serverCardUrl },
+            'MCP endpoint, discovery documents, and admin API mounted'
         );
     }
 

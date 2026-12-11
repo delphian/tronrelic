@@ -142,7 +142,7 @@ export function KillSwitch({ status, onSettingsChange, compact = false }: IKillS
                                 ? 'The switch state could not be loaded, so it cannot be changed here. Reload the page to try again.'
                                 : enabled
                                     ? 'Anyone can call the tools granted to Anonymous, and signed-in members the tools granted to their groups. Turning off refuses every request at once.'
-                                    : 'Every request to /mcp and /mcp/public is refused with 503. Nothing is reachable over MCP.'}
+                                    : 'Every request to /mcp is refused with 503. Nothing is reachable over MCP.'}
                             {status?.settings.updatedAt && (
                                 <> Last changed <ClientTime date={status.settings.updatedAt} format="datetime" />.</>
                             )}

@@ -9,7 +9,7 @@ import { requestContext } from '../api/middleware/request-context.js';
 import { attachAuthSession } from '../api/middleware/auth-session.js';
 import { env } from '../config/env.js';
 import { corsOriginCallback } from '../config/cors.js';
-import { AI_CATALOG_PATH, ARD_MANIFEST_PATH, MCP_ENDPOINT_PATH, MCP_LEGACY_SERVER_CARD_PATH, MCP_PUBLIC_ENDPOINT_PATH, MCP_SERVER_CARD_PATH } from '../modules/identity/services/oauth-server-config.js';
+import { AI_CATALOG_PATH, ARD_MANIFEST_PATH, MCP_ENDPOINT_PATH, MCP_LEGACY_SERVER_CARD_PATH, MCP_SERVER_CARD_PATH } from '../modules/identity/services/oauth-server-config.js';
 
 export function createExpressApp(): Express {
   const app = express();
@@ -42,9 +42,9 @@ export function createExpressApp(): Express {
   // Node integration needs the original body to validate email-OTP
   // codes, OAuth callbacks, and passkey assertions. Skip them on
   // `/api/auth/*` so `toNodeHandler` (mounted by IdentityModule.run()) can
-  // read the body itself. Skip them on `/mcp` and `/mcp/public` too: the MCP
-  // endpoints admit the caller first and only then parse the body with their
-  // own small limit, so an unadmitted caller cannot make the server read 5 MB. Cookie-parser
+  // read the body itself. Skip them on `/mcp` too: the MCP endpoint admits
+  // the caller first and only then parses the body with its own small
+  // limit, so an unadmitted caller cannot make the server read 5 MB. Cookie-parser
   // above is safe to leave global because it only reads headers.
   app.use(skipForRawBodyRoutes(express.json({ limit: '5mb' })));
   app.use(skipForRawBodyRoutes(express.urlencoded({ extended: true })));
@@ -114,8 +114,8 @@ function routePathPattern(path: string): RegExp {
   return new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?$`, 'i');
 }
 
-/** The signed-in MCP endpoint and the public one; both parse their own body. */
-const MCP_PATH_PATTERNS = [routePathPattern(MCP_ENDPOINT_PATH), routePathPattern(MCP_PUBLIC_ENDPOINT_PATH)];
+/** The MCP endpoint, which parses its own body. */
+const MCP_PATH_PATTERN = routePathPattern(MCP_ENDPOINT_PATH);
 
 /** Public discovery documents that answer every origin with their own CORS headers. */
 const PUBLIC_DISCOVERY_PATTERNS = [
@@ -160,8 +160,8 @@ function skipForPublicDiscovery(middleware: express.RequestHandler): express.Req
  * request body.
  *
  * Used to keep the global body parsers from consuming the request stream on
- * `/api/auth/*`, which Better Auth's Node handler reads itself, and on `/mcp`
- * and `/mcp/public`, which parse their body only after the caller is admitted. The wrapper
+ * `/api/auth/*`, which Better Auth's Node handler reads itself, and on `/mcp`,
+ * which parses its body only after the caller is admitted. The wrapper
  * preserves the original middleware's signature so it composes transparently
  * with `app.use(...)`.
  *
@@ -182,7 +182,7 @@ function skipForRawBodyRoutes(middleware: express.RequestHandler): express.Reque
     // Express routes case-insensitively and ignores a trailing slash, so
     // `app.all('/mcp')` also serves `/MCP` and `/mcp/`. Match the same set
     // here, or those spellings would be body-parsed before authentication.
-    const readsOwnBody = req.path.startsWith('/api/auth/') || req.path === '/api/auth' || MCP_PATH_PATTERNS.some(pattern => pattern.test(req.path));
+    const readsOwnBody = req.path.startsWith('/api/auth/') || req.path === '/api/auth' || MCP_PATH_PATTERN.test(req.path);
     if (readsOwnBody) {
       next();
     } else {

@@ -8,7 +8,7 @@
  * goes through the OAuth authenticator, so a missing, expired, or revoked
  * token still gets the 401 that makes the client refresh or sign in again,
  * rather than being quietly downgraded to anonymous. A request without one is
- * an anonymous caller, counted under its network range like on `/mcp/public`.
+ * an anonymous caller, counted under its network range.
  */
 
 import type { Request } from 'express';
@@ -31,20 +31,12 @@ export class MemberOrAnonymousCallerAuthenticator implements IMcpCallerAuthentic
 
     /**
      * Identify the caller: a member when the request carries credentials, an
-     * anonymous caller otherwise. An anonymous caller is recorded as arriving
-     * through this endpoint, so its accounting rows and logs name `/mcp`.
+     * anonymous caller otherwise.
      *
      * @param req - The incoming request, body not yet parsed.
      * @returns The admitted caller, or the member path's refusal.
      */
     async authenticate(req: Request): Promise<McpAuthOutcome> {
-        let outcome: McpAuthOutcome;
-        if (req.get('authorization')) {
-            outcome = await this.member.authenticate(req);
-        } else {
-            const admitted = await this.anonymous.authenticate(req);
-            outcome = admitted.kind === 'ok' ? { ...admitted, caller: { ...admitted.caller, endpoint: this.endpoint } } : admitted;
-        }
-        return outcome;
+        return req.get('authorization') ? this.member.authenticate(req) : this.anonymous.authenticate(req);
     }
 }

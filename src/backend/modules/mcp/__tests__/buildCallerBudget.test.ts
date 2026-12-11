@@ -10,7 +10,7 @@ import { defaultGroupPolicy } from '../services/McpGroupPolicyService.js';
 import type { IMcpCaller } from '../services/IMcpCaller.js';
 
 /** An anonymous caller from one network. */
-const ANONYMOUS: IMcpCaller = { endpoint: 'public', principalKind: 'anonymous', principalId: 'net-a', groups: ['anonymous'] };
+const ANONYMOUS: IMcpCaller = { endpoint: 'oauth', principalKind: 'anonymous', principalId: 'net-a', groups: ['anonymous'] };
 
 /** A signed-in caller. */
 const USER: IMcpCaller = { endpoint: 'oauth', principalKind: 'user', principalId: 'user-1', groups: ['mcp-users', 'pro'] };

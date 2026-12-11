@@ -1,11 +1,12 @@
 /**
  * @fileoverview Totals the ClickHouse `mcp_calls` table for the usage view on
- * `/system/mcp`.
+ * `/system/mcp` and for the MCP usage AI tools.
  *
  * The view starts lean, with endpoint totals and one line per group, and opens
  * one level at a time: a group's tools and callers, then (on the admin page,
  * through the governor's audit feed) the individual calls. Each level is one
- * small grouped query, so no level reads more than it shows.
+ * small grouped query, so no level reads more than it shows. `breakdown`
+ * totals the same table by one column from a fixed list, for the AI tool.
  *
  * When ClickHouse is not configured, or the table has not been created yet
  * (its migration is operator-run), the reports say so with `available: false`
@@ -28,6 +29,7 @@ import { MCP_ANONYMOUS_GROUP_ID, MCP_USERS_GROUP_ID } from '@/types';
 import { parseClickHouseDateTime64Utc } from '../../../lib/parseClickHouseDateTime64Utc.js';
 import { MCP_CALLS_TABLE } from './McpCallMeter.js';
 import type { McpGroupPolicyService } from './McpGroupPolicyService.js';
+import type { IMcpUsageBreakdown, IMcpUsageBreakdownQuery, IMcpUsageBreakdownRow, McpUsageDimension } from './IMcpUsageBreakdown.js';
 
 /** Hours each window covers. */
 const WINDOW_HOURS: Record<McpUsageWindow, number> = { '24h': 24, '7d': 168, '30d': 720 };
@@ -68,6 +70,82 @@ const WINDOW_FILTER = 'timestamp >= now64(3) - INTERVAL {hours:UInt32} HOUR';
  */
 const POOL_CHARGED_FILTER = `(status IN ('ok', 'error') OR limit_hit IN ('tool-minute', 'global-minute', 'cost', 'pool-day'))`;
 
+/**
+ * How one breakdown dimension reads `mcp_calls`. Every fragment is fixed text
+ * written here, so a breakdown never puts a caller's text into a query; the
+ * caller's filters travel as bound parameters.
+ */
+interface IDimensionSql {
+    /**
+     * The columns selected beside the figures. Every dimension except `caller`
+     * aliases one of them `value`; `caller` selects its two key columns and
+     * the client names instead.
+     */
+    select: string;
+
+    /** The `GROUP BY` list. */
+    groupBy: string;
+
+    /** The `ORDER BY` list: busiest first, or newest first for a time series. */
+    orderBy: string;
+
+    /** A condition the dimension adds to every query, when it has one. */
+    where?: string;
+}
+
+/** Order used by every dimension that ranks its values by how busy they are. */
+const BUSIEST_FIRST = 'calls DESC, value ASC';
+
+/**
+ * The query fragments for each breakdown dimension.
+ *
+ * `refusalCause` counts refused calls only. A refused call carries its cause
+ * in one of three columns: `limit_hit` when a rate, daily, pool, or cost limit
+ * refused it, `reason` when the tool was never served to the caller, and
+ * otherwise only the governor's `status`. The first non-empty one is used, and
+ * a limit is prefixed `limit:` so it cannot be mistaken for a reason.
+ *
+ * `caller` ranks client names with `topKIf` and skips blank ones. A call with
+ * no `User-Agent` is recorded with an empty client name, and a plain `topK`
+ * would let that blank take one of the three slots the row promises to fill.
+ * Those calls still count in the row's figures.
+ *
+ * `day` and `hour` are UTC with no conversion written here, because the
+ * `timestamp` column is declared `DateTime64(3, 'UTC')`.
+ */
+const DIMENSION_SQL: Record<McpUsageDimension, IDimensionSql> = {
+    tool: { select: 'tool AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
+    group: { select: 'charged_group AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
+    caller: {
+        select: `principal_kind, principal_id, topKIf(3)(client_name, client_name != '') AS client_names`,
+        groupBy: 'principal_kind, principal_id',
+        orderBy: 'calls DESC, principal_id ASC'
+    },
+    clientName: { select: 'client_name AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
+    clientId: { select: 'client_id AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
+    principalKind: { select: 'principal_kind AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
+    endpoint: { select: 'endpoint AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
+    outcome: { select: 'outcome AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
+    refusalCause: {
+        select: `multiIf(limit_hit != '', concat('limit:', toString(limit_hit)), reason != '', toString(reason), toString(status)) AS value`,
+        groupBy: 'value',
+        orderBy: BUSIEST_FIRST,
+        where: `outcome = 'refused'`
+    },
+    day: { select: 'toString(toDate(timestamp)) AS value', groupBy: 'value', orderBy: 'value DESC' },
+    hour: { select: 'toString(toStartOfHour(timestamp)) AS value', groupBy: 'value', orderBy: 'value DESC' }
+};
+
+/**
+ * The optional filters of a breakdown. Each compares a column with a bound
+ * parameter and passes every row when that parameter is empty, so one query
+ * text serves every combination of filters.
+ */
+const BREAKDOWN_FILTERS = `({group:String} = '' OR charged_group = {group:String})
+               AND ({tool:String} = '' OR tool = {tool:String})
+               AND ({kind:String} = '' OR principal_kind = {kind:String})
+               AND ({outcome:String} = '' OR outcome = {outcome:String})`;
+
 /** The aggregate columns as ClickHouse returns them; 64-bit counts arrive as strings. */
 interface IFigureColumns {
     calls: string | number;
@@ -79,6 +157,24 @@ interface IFigureColumns {
     ran: string | number;
     p95: string | number | null;
     cost: string | number;
+}
+
+/** One breakdown row as ClickHouse returns it, before it is shaped for the caller. */
+interface IBreakdownColumns extends IFigureColumns {
+    /** The grouped value; absent on `caller` rows, which carry the two key columns instead. */
+    value?: string;
+
+    /** The caller's kind, on `caller` rows. */
+    principal_kind?: string;
+
+    /** The caller's id, on `caller` rows. */
+    principal_id?: string;
+
+    /** The caller's most used client names, on `caller` rows. */
+    client_names?: string[];
+
+    /** When the newest call in the row was recorded. */
+    last_call: string;
 }
 
 /** Error thrown for a report request the service cannot answer. */
@@ -223,6 +319,52 @@ export class McpUsageService {
     }
 
     /**
+     * Total the calls in a window by one column, optionally counting only the
+     * calls that match the query's filters.
+     *
+     * This answers what the group-first reports cannot: which client apps
+     * call the endpoint, why calls are refused, and how traffic moves from day
+     * to day. One row more than the limit is read, so the result can say
+     * whether rows were left out without a second counting query. Callers are
+     * returned by id only and are never labelled with an email address, so
+     * the result holds no personal data.
+     *
+     * @param query - The column to group by, the window, the filters, and the
+     *   row limit. The caller has already checked each value.
+     * @returns The breakdown, with `available: false` when the table cannot be read.
+     */
+    async breakdown(query: IMcpUsageBreakdownQuery): Promise<IMcpUsageBreakdown> {
+        const { windowStart, windowEnd } = windowBounds(query.window);
+        const spec = DIMENSION_SQL[query.dimension];
+        let breakdown: IMcpUsageBreakdown = {
+            dimension: query.dimension, window: query.window, windowStart, windowEnd, available: false, rows: [], truncated: false
+        };
+        const read = await this.readOrExplain(() => this.clickhouse!.query<IBreakdownColumns>(
+            `SELECT ${spec.select}, ${FIGURE_COLUMNS}, max(timestamp) AS last_call
+             FROM ${MCP_CALLS_TABLE}
+             WHERE ${WINDOW_FILTER}
+               AND ${BREAKDOWN_FILTERS}
+               ${spec.where ? `AND ${spec.where}` : ''}
+             GROUP BY ${spec.groupBy} ORDER BY ${spec.orderBy} LIMIT {limit:UInt32}`,
+            {
+                hours: WINDOW_HOURS[query.window],
+                group: query.groupId ?? '',
+                tool: query.toolName ?? '',
+                kind: query.principalKind ?? '',
+                outcome: query.outcome ?? '',
+                limit: query.limit + 1
+            }
+        ));
+        if (read.ok) {
+            const rows = read.value.slice(0, query.limit).map(row => toBreakdownRow(query.dimension, row));
+            breakdown = { ...breakdown, available: true, rows, truncated: read.value.length > query.limit };
+        } else {
+            breakdown = { ...breakdown, unavailableReason: read.reason };
+        }
+        return breakdown;
+    }
+
+    /**
      * Run the ClickHouse reads for a report, turning the two expected failures
      * into a sentence for the page.
      *
@@ -328,6 +470,44 @@ function toFigures(row: IFigureColumns): IMcpUsageFigures {
         p95DurationMs: Number(row.ran) > 0 && Number.isFinite(p95) ? Math.round(p95) : null,
         costUsd: Number(row.cost) || 0
     };
+}
+
+/**
+ * Shape one breakdown row for the caller.
+ *
+ * A `caller` row has no single grouped column, so its value is built from the
+ * caller's kind and id. An `hour` value arrives in ClickHouse's own datetime
+ * form and is rewritten as ISO 8601, so every time in the result reads the
+ * same way; a `day` value is already an ISO date.
+ *
+ * @param dimension - The column the breakdown grouped by.
+ * @param row - One row as ClickHouse returned it.
+ * @returns The row with its figures normalised.
+ */
+function toBreakdownRow(dimension: McpUsageDimension, row: IBreakdownColumns): IMcpUsageBreakdownRow {
+    const figures = toFigures(row);
+    const lastCallAt = parseClickHouseDateTime64Utc(row.last_call).toISOString();
+    let shaped: IMcpUsageBreakdownRow;
+    if (dimension === 'caller') {
+        const principalKind = row.principal_kind ?? '';
+        const principalId = row.principal_id ?? '';
+        shaped = {
+            value: `${principalKind}:${principalId}`,
+            lastCallAt,
+            principalKind,
+            principalId,
+            clientNames: (row.client_names ?? []).filter(name => name.length > 0),
+            ...figures
+        };
+    } else {
+        const value = row.value ?? '';
+        shaped = {
+            value: dimension === 'hour' && value.length > 0 ? parseClickHouseDateTime64Utc(value).toISOString() : value,
+            lastCallAt,
+            ...figures
+        };
+    }
+    return shaped;
 }
 
 /**

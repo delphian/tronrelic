@@ -336,7 +336,7 @@ describe('McpToolExposureService', () => {
     });
 
     describe('anonymous group', () => {
-        /** The audience every public endpoint request has. */
+        /** The audience every request without credentials has. */
         const ANONYMOUS = { groups: [MCP_ANONYMOUS_GROUP_ID], ip: '203.0.113.7' };
 
         it('accepts a grant of a public read tool and serves it to anonymous callers, charged to anonymous', async () => {
