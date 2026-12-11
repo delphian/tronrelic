@@ -97,6 +97,17 @@ interface IDimensionSql {
 const BUSIEST_FIRST = 'calls DESC, value ASC';
 
 /**
+ * A caller's three most used client names, for every query that returns one
+ * row per caller.
+ *
+ * Blank names are skipped. A call with no `User-Agent` is recorded with an
+ * empty client name, and a plain `topK` would let that blank take one of the
+ * three slots each caller row promises to fill. Those calls still count in the
+ * row's figures, because only this one aggregate is filtered.
+ */
+const TOP_CLIENT_NAMES = `topKIf(3)(client_name, client_name != '') AS client_names`;
+
+/**
  * The query fragments for each breakdown dimension.
  *
  * `refusalCause` counts refused calls only. A refused call carries its cause
@@ -105,11 +116,6 @@ const BUSIEST_FIRST = 'calls DESC, value ASC';
  * otherwise only the governor's `status`. The first non-empty one is used, and
  * a limit is prefixed `limit:` so it cannot be mistaken for a reason.
  *
- * `caller` ranks client names with `topKIf` and skips blank ones. A call with
- * no `User-Agent` is recorded with an empty client name, and a plain `topK`
- * would let that blank take one of the three slots the row promises to fill.
- * Those calls still count in the row's figures.
- *
  * `day` and `hour` are UTC with no conversion written here, because the
  * `timestamp` column is declared `DateTime64(3, 'UTC')`.
  */
@@ -117,7 +123,7 @@ const DIMENSION_SQL: Record<McpUsageDimension, IDimensionSql> = {
     tool: { select: 'tool AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
     group: { select: 'charged_group AS value', groupBy: 'value', orderBy: BUSIEST_FIRST },
     caller: {
-        select: `principal_kind, principal_id, topKIf(3)(client_name, client_name != '') AS client_names`,
+        select: `principal_kind, principal_id, ${TOP_CLIENT_NAMES}`,
         groupBy: 'principal_kind, principal_id',
         orderBy: 'calls DESC, principal_id ASC'
     },
@@ -292,7 +298,7 @@ export class McpUsageService {
                 ),
                 this.clickhouse!.query<IFigureColumns & { principal_kind: string; principal_id: string; last_call: string; client_names: string[] }>(
                     `SELECT principal_kind, principal_id, ${FIGURE_COLUMNS},
-                            max(timestamp) AS last_call, topK(3)(client_name) AS client_names
+                            max(timestamp) AS last_call, ${TOP_CLIENT_NAMES}
                      FROM ${MCP_CALLS_TABLE}
                      WHERE charged_group = {group:String} AND ${WINDOW_FILTER}
                        AND ({tool:String} = '' OR tool = {tool:String})

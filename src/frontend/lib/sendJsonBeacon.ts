@@ -7,10 +7,39 @@
  * page unloads, so the event is lost. `navigator.sendBeacon` hands the request
  * to the browser to finish on its own, and a `keepalive` fetch does the same
  * where `sendBeacon` is missing or refuses the payload. Keeping both paths in
- * one helper means every beacon gets the same delivery guarantee.
+ * one helper means every beacon gets the same delivery guarantee. Core's own
+ * beacons call it directly, and plugins reach it through `context.api.beacon`.
  *
  * @module lib/sendJsonBeacon
  */
+
+/**
+ * Hand a JSON body to `navigator.sendBeacon`, reporting whether the browser
+ * accepted it.
+ *
+ * The Blob carries the JSON content type so the backend's body parser reads
+ * it; `sendBeacon` would otherwise send text/plain. A browser can refuse that
+ * Blob by throwing rather than by returning false, because `application/json`
+ * is not one of the content types it lets a beacon send freely, so a throw is
+ * treated as a refusal. Otherwise it would end the caller's attempt before
+ * the `keepalive` fallback ran, and the event would be lost.
+ *
+ * @param url - Absolute endpoint URL.
+ * @param body - The JSON text to send.
+ * @returns True when the browser queued the beacon, false when it has no
+ *   `sendBeacon` or refused the request, so the caller falls back to fetch.
+ */
+function queueBeacon(url: string, body: string): boolean {
+    let queued = false;
+    try {
+        queued = typeof navigator !== 'undefined'
+            && typeof navigator.sendBeacon === 'function'
+            && navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }));
+    } catch {
+        queued = false;
+    }
+    return queued;
+}
 
 /**
  * Post a JSON body to a same-origin endpoint without waiting for, or
@@ -28,11 +57,7 @@
 export function sendJsonBeacon(url: string, payload: unknown): void {
     try {
         const body = JSON.stringify(payload);
-        // The Blob carries the JSON content type so the backend's body parser
-        // reads it; sendBeacon would otherwise send text/plain.
-        const queued = typeof navigator !== 'undefined'
-            && typeof navigator.sendBeacon === 'function'
-            && navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }));
+        const queued = queueBeacon(url, body);
 
         if (!queued) {
             void fetch(url, {

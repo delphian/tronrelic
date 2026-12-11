@@ -1436,6 +1436,31 @@ export interface IApiClient {
      * @returns Promise that resolves with the parsed JSON response
      */
     patch<T = any>(path: string, body?: any): Promise<T>;
+
+    /**
+     * Send a POST that the browser delivers even if the page closes or goes
+     * to the background straight afterwards.
+     *
+     * An analytics event fired as the visitor leaves the page, such as a
+     * click on a link that opens another app, is often lost when sent with
+     * `post`: an unloading page cancels the request, and a phone can suspend
+     * a page in the background before the request goes out. This method
+     * hands the request to the browser with `navigator.sendBeacon`, or a
+     * `keepalive` fetch where that is unavailable, so the browser finishes it
+     * on its own. The visitor's cookies are sent with it, as with `post`, so
+     * the backend sees the same session and analytics cookie.
+     *
+     * The response is never read and a failure is never reported, so use it
+     * only for an event whose occasional loss is acceptable, never for an
+     * action the visitor waits on. Browsers cap a beacon's body at about
+     * 64 KB. It does nothing during server rendering.
+     *
+     * @param path - API path, in the same form `post` takes (e.g.
+     *   '/plugins/my-plugin/clicks')
+     * @param body - Request body, JSON-stringified as `post` does; the route
+     *   reads it as JSON
+     */
+    beacon(path: string, body: unknown): void;
 }
 
 /**

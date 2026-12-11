@@ -65,6 +65,7 @@ import { useAuthSession } from '../modules/user/components/SessionProvider';
 import { useSignInDialog } from '../modules/user/hooks/useSignInDialog';
 import { getSocket } from './socketClient';
 import { getRuntimeConfig } from './runtimeConfig';
+import { sendJsonBeacon } from './sendJsonBeacon';
 import { useFilePicker } from './filePickerRegistry';
 // Imported by file, not through the widgets module barrel, so the admin
 // editor components behind that barrel stay out of this bundle.
@@ -139,9 +140,33 @@ class ApiClient implements IApiClient {
     }
 
     /**
-     * Internal request executor. Centralizes URL composition, header
-     * construction, error-message extraction, and JSON parsing so each
-     * public method is a one-line delegation.
+     * Turn a plugin's API path into the absolute URL to request.
+     *
+     * Shared by `request` and `beacon` so a path a plugin passes to either
+     * reaches the same endpoint. The path is resolved against the runtime
+     * base URL with its leading slash removed, because `new URL` would
+     * otherwise treat `/plugins/...` as relative to the origin and drop the
+     * base URL's own path, such as `/api`.
+     *
+     * @param path - The API path the plugin passed, with or without a leading slash.
+     * @param params - Query parameters to append, for a GET; omitted otherwise.
+     * @returns The absolute URL as a string.
+     */
+    private resolveUrl(path: string, params?: Record<string, unknown>): string {
+        const cleanPath = path.startsWith('/') ? path.slice(1) : path;
+        const url = new URL(cleanPath, this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`);
+        if (params) {
+            Object.entries(params).forEach(([key, value]) => {
+                url.searchParams.append(key, String(value));
+            });
+        }
+        return url.toString();
+    }
+
+    /**
+     * Internal request executor. Centralizes header construction,
+     * error-message extraction, and JSON parsing so each public method is
+     * a one-line delegation; the URL comes from `resolveUrl`.
      *
      * Body is conditionally serialized — GET/DELETE pass `undefined`
      * so the request remains body-less and `Content-Type` is omitted
@@ -158,13 +183,7 @@ class ApiClient implements IApiClient {
         body?: unknown,
         params?: Record<string, unknown>
     ): Promise<T> {
-        const cleanPath = path.startsWith('/') ? path.slice(1) : path;
-        const url = new URL(cleanPath, this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`);
-        if (params) {
-            Object.entries(params).forEach(([key, value]) => {
-                url.searchParams.append(key, String(value));
-            });
-        }
+        const url = this.resolveUrl(path, params);
 
         const init: RequestInit = {
             method,
@@ -175,7 +194,7 @@ class ApiClient implements IApiClient {
             init.body = JSON.stringify(body);
         }
 
-        const response = await fetch(url.toString(), init);
+        const response = await fetch(url, init);
 
         if (!response.ok) {
             let errorMessage = response.statusText;
@@ -227,6 +246,35 @@ class ApiClient implements IApiClient {
 
     async delete<T = any>(path: string): Promise<T> {
         return this.request<T>('DELETE', path);
+    }
+
+    /**
+     * Post an analytics event the browser finishes sending even if the page
+     * closes or is backgrounded straight after, as when a visitor follows a
+     * link into another app.
+     *
+     * Delegates to `sendJsonBeacon`, the helper core's own beacons use, so
+     * plugins get the same delivery: `navigator.sendBeacon`, then a
+     * `keepalive` fetch. Skipped during server rendering, where there is no
+     * browser to hand the request to and the runtime base URL is not readable.
+     *
+     * Building the URL sits inside a catch as well, because a beacon must
+     * never throw into the visitor's action. `resolveUrl` calls `new URL`,
+     * which throws synchronously when the path or the runtime base URL will
+     * not parse, and that throw would skip the rest of the click handler that
+     * sent the event.
+     *
+     * @param path - The API path, in the form `post` takes.
+     * @param body - The value sent as the JSON body.
+     */
+    beacon(path: string, body: unknown): void {
+        if (typeof window !== 'undefined') {
+            try {
+                sendJsonBeacon(this.resolveUrl(path), body);
+            } catch {
+                // A URL that will not parse drops the event, never the interaction.
+            }
+        }
     }
 }
 

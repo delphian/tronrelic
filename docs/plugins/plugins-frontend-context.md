@@ -15,7 +15,7 @@ interface IFrontendPluginContext {
     ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Select, Textarea, Skeleton, StatTile, StatGrid, ClientTime, Tooltip, TronAddress, TronTransactionId, IconPickerModal, ConfirmDialog, AccountPicker, AddressSelector, Table family, Link
     charts: IChartComponents;      // LineChart, BarChart, PriceRail
     system: ISystemComponents;     // SchedulerMonitor, CollectionBrowser, ClickHouseTableBrowser, SystemLogsMonitor, AiToolSchemaView, ContentTranslations, TranslationStatusBadges, PageBootstrapPanel (admin)
-    api: IApiClient;               // get/post/put/patch/delete with runtime base URL
+    api: IApiClient;               // get/post/put/patch/delete with runtime base URL; beacon for events sent as the visitor leaves
     websocket: IWebSocketClient;   // socket + auto-prefixed helpers
     useUser: () => IPluginUserState;
     useSignInDialog: () => (options?: { message?: string }) => void;   // opens the site's sign-in dialog

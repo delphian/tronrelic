@@ -17,6 +17,7 @@ interface IApiClient {
     put<T>(path: string, body?: any): Promise<T>;
     patch<T>(path: string, body?: any): Promise<T>;
     delete<T>(path: string): Promise<T>;
+    beacon(path: string, body: unknown): void;
 }
 ```
 
@@ -29,8 +30,20 @@ interface IApiClient {
 | Base URL | `getRuntimeConfig()` — runtime, not build-time |
 | Body serialization | JSON-stringified for `post`/`put` |
 | Credentials | Cookie sent so the backend resolves the Better Auth session |
-| Errors | Throws on non-2xx with response body in error |
-| Typing | Generic `<T>` parameter on all methods |
+| Errors | Throws on non-2xx with response body in error; `beacon` never throws and never reports |
+| Typing | Generic `<T>` parameter on all methods except `beacon`, which returns nothing |
+
+## Events Sent as the Visitor Leaves
+
+Use `beacon` for an analytics event fired at the moment the visitor leaves the page, such as a click on an outbound link. `post` loses that event too often: a page that unloads cancels its request, and a phone can suspend a page in the background before the request is sent, which is what happens when a link opens another app such as Telegram. `beacon` hands the request to the browser through `navigator.sendBeacon`, or a `keepalive` fetch where that is missing, and the browser finishes it on its own. It goes through `sendJsonBeacon` in `src/frontend/lib/sendJsonBeacon.ts`, the helper core's own beacons use.
+
+The visitor's cookies travel with it, so the route sees the same session and analytics cookie as a `post`. The response is never read, so `beacon` suits only events whose occasional loss is acceptable. Keep the body under the browsers' limit of about 64 KB. It does nothing during server rendering.
+
+```tsx
+<a href={url} target="_blank" rel="noopener" onClick={() => api.beacon('/plugins/my-plugin/clicks', { linkId })}>
+    {label}
+</a>
+```
 
 ## Example
 
