@@ -37,6 +37,7 @@ import type { PriceRail as Impl_PriceRail } from '../components/ui/PriceRail';
 import type { Badge as Impl_Badge } from '../components/ui/Badge';
 import type { Skeleton as Impl_Skeleton } from '../components/ui/Skeleton';
 import type { Spinner as Impl_Spinner } from '../components/ui/Spinner';
+import type { SpriteIcon as Impl_SpriteIcon, IconSpriteScope as Impl_IconSpriteScope } from '../components/ui/SpriteIcon';
 import type { StatTile as Impl_StatTile } from '../components/ui/StatTile';
 import type { StatGrid as Impl_StatGrid } from '../components/ui/StatTile';
 import type { Button as Impl_Button } from '../components/ui/Button';
@@ -110,6 +111,8 @@ type _Conformance_FigureList = AssertConformant<NoPhantomProps<ComponentProps<IU
 type _Conformance_Badge = AssertConformant<NoPhantomProps<ComponentProps<IUIComponents['Badge']>, ComponentProps<typeof Impl_Badge>>>;
 type _Conformance_Skeleton = AssertConformant<NoPhantomProps<ComponentProps<IUIComponents['Skeleton']>, ComponentProps<typeof Impl_Skeleton>>>;
 type _Conformance_Spinner = AssertConformant<NoPhantomProps<ComponentProps<IUIComponents['Spinner']>, ComponentProps<typeof Impl_Spinner>>>;
+type _Conformance_IconSpriteScope = AssertConformant<NoPhantomProps<ComponentProps<IUIComponents['IconSpriteScope']>, ComponentProps<typeof Impl_IconSpriteScope>>>;
+type _Conformance_SpriteIcon = AssertConformant<NoPhantomProps<ComponentProps<IUIComponents['SpriteIcon']>, ComponentProps<typeof Impl_SpriteIcon>>>;
 type _Conformance_StatTile = AssertConformant<NoPhantomProps<ComponentProps<IUIComponents['StatTile']>, ComponentProps<typeof Impl_StatTile>>>;
 type _Conformance_StatGrid = AssertConformant<NoPhantomProps<ComponentProps<IUIComponents['StatGrid']>, ComponentProps<typeof Impl_StatGrid>>>;
 type _Conformance_Button = AssertConformant<NoPhantomProps<ComponentProps<IUIComponents['Button']>, ComponentProps<typeof Impl_Button>>>;

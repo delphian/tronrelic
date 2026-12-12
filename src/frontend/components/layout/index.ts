@@ -44,7 +44,7 @@ export { BlockTicker } from './BlockTicker';
 //
 // MenuNavSSR uses next/headers (server-only). Re-exporting it from a barrel
 // that Client Components
-// also consume (e.g. app/global-error.tsx, modules/user/.../GscSettings.tsx)
+// also consume (e.g. modules/user/.../GscSettings.tsx)
 // drags next/headers into the client bundle and breaks the webpack build —
 // even when the Client Component only imports an unrelated primitive like
 // <Page>, because tree-shaking can't statically prune through a side-effecting

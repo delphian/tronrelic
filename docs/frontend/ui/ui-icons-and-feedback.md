@@ -61,6 +61,39 @@ Always use CSS variables for theme consistency:
 
 Acceptable alternative for subtle icons: `style={{ opacity: 0.6 }}`. Never hardcode hex colors like `color="#999"`.
 
+### An Icon Repeated Many Times on One Page
+
+A Lucide icon is an inline `<svg>`, so its whole drawing is written into the server-rendered HTML every time it appears. That costs nothing for a page's one-off icons. It adds up in a list: the energy markets page drew the same 24 icons 476 times, which came to about 200 KB of identical markup. Google's crawler reads only the first 2 MB of a page's HTML, so that markup counts against the page.
+
+Where a component draws the same icons in every row of a list or table, wrap the list in `<IconSpriteScope>` and draw each repeated icon with `<SpriteIcon>`, both from `components/ui/SpriteIcon` (plugins: `context.ui.IconSpriteScope` and `context.ui.SpriteIcon`). The scope writes each listed icon into the page once, hidden, and each `SpriteIcon` inside it becomes a short reference to that copy.
+
+```tsx
+import { Send, ExternalLink } from 'lucide-react';
+
+/** Declared outside the component, so the scope does not rebuild its definitions on every render. */
+const ROW_ICONS = [Send, ExternalLink];
+
+<IconSpriteScope icons={ROW_ICONS}>
+    {rows.map((row) => (
+        <a key={row.id} href={row.url}>
+            <SpriteIcon icon={Send} size={14} className={styles.link_icon} />
+        </a>
+    ))}
+</IconSpriteScope>
+```
+
+A `SpriteIcon` outside any scope, or one whose icon the scope does not list, draws the icon in full. A component that uses `SpriteIcon` therefore looks the same wherever it is placed, and forgetting to list an icon costs bytes without breaking anything.
+
+Place the scope around the list's outermost element, never inside a `<table>`, `<tbody>`, `<tr>`, `<ul>`, or `<select>`. The scope renders a hidden `<svg>` ahead of its children, and the browser moves an element that is not allowed inside a table out of it while reading the HTML. React then finds markup that differs from what the server sent and renders that part of the page again in the browser.
+
+Three limits apply to an icon drawn by reference:
+
+- It takes its stroke from the shared copy, so `SpriteIcon` has no `color`, `strokeWidth`, or `fill` prop. Set the colour with `className` or `style`, as for any icon. Render the Lucide icon directly where one needs a different stroke width or a fill.
+- A stylesheet rule that reaches inside the icon, such as `.icon path`, does not match it. Style the `<svg>` element.
+- Both components are client components, and a server component cannot pass an icon component to one. Use them from a client component.
+
+Keep rendering Lucide icons directly everywhere else. A referenced icon is smaller in the HTML, but the browser does slightly more style and paint work to draw it than it does for an inline one. On the markets page the trade was about 130 KB of HTML for roughly a tenth more main-thread work while scrolling, with no measurable change in load time. A page's one-off icons would pay that cost and save almost nothing.
+
 ## State Feedback
 
 Always feed state changes back to the user. Most patterns ship as React components — reach for those before utility classes.

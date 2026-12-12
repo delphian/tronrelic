@@ -12,7 +12,7 @@ Direct imports from `src/frontend/` break Next.js module resolution and couple p
 interface IFrontendPluginContext {
     pluginId: string;              // namespacing for events and API routes
     layout: ILayoutComponents;     // Page, PageHeader, AdminPage, Stack, Grid, Section, SubMenu
-    ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Select, Textarea, Skeleton, StatTile, StatGrid, ClientTime, Tooltip, TronAddress, TronTransactionId, IconPickerModal, ConfirmDialog, AccountPicker, AddressSelector, Table family, Link
+    ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Select, Textarea, Skeleton, IconSpriteScope, SpriteIcon, StatTile, StatGrid, ClientTime, Tooltip, TronAddress, TronTransactionId, IconPickerModal, ConfirmDialog, AccountPicker, AddressSelector, Table family, Link
     charts: IChartComponents;      // LineChart, BarChart, PriceRail
     system: ISystemComponents;     // SchedulerMonitor, CollectionBrowser, ClickHouseTableBrowser, SystemLogsMonitor, AiToolSchemaView, ContentTranslations, TranslationStatusBadges, PageBootstrapPanel (admin)
     api: IApiClient;               // get/post/put/patch/delete with runtime base URL; beacon for events sent as the visitor leaves
@@ -68,7 +68,7 @@ the `trp-onchain-typologies` workbench page is the reference implementation.
 | `AiToolSchemaView` | One AI tool's input parameters, read-only | None — pass `schema`, the tool's `inputSchema` |
 | `ContentTranslations` | The translation editor for one managed content item | `typeId` and `contentId` of the item |
 | `TranslationStatusBadges` | One item's translations as a badge row for an admin list | None — pass that item's `statuses` |
-| `PageBootstrapPanel` | The Bootstrap tab: default CMS pages the plugin offers, each address's state, and a Create button | None — pass `rows` from your admin route and an `onCreate` that calls it |
+| `PageBootstrapPanel` | The Bootstrap tab: default CMS pages the plugin offers, each URL's state, and a Create button | None — pass `rows` from your admin route and an `onCreate` that calls it |
 
 `PageBootstrapPanel` is for a plugin that ships a default CMS page, such as a
 page that embeds its dashboard as a widget so admins can write the text around

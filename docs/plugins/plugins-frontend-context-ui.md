@@ -14,7 +14,7 @@ Layout components carry typed props — `<layout.Stack gap="md">` fails compilat
 interface IFrontendPluginContext {
     pluginId: string;              // Used internally for namespacing events and API routes
     layout: ILayoutComponents;     // Page, PageHeader, AdminPage, Stack, Grid, Section, SubMenu
-    ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Field, Skeleton, Spinner, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, IconPickerModal, Table family, Link, Pagination
+    ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Field, Skeleton, Spinner, IconSpriteScope, SpriteIcon, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, IconPickerModal, Table family, Link, Pagination
     charts: IChartComponents;      // LineChart, BarChart, PriceRail
     system: ISystemComponents;     // SchedulerMonitor, CollectionBrowser, ClickHouseTableBrowser, SystemLogsMonitor, AiToolSchemaView (admin)
     api: IApiClient;               // get/post/put/patch/delete
@@ -95,6 +95,8 @@ const [tab, setTab] = useState('query');
 | `Badge` | `tone?: 'neutral'\|'info'\|'success'\|'warning'\|'danger'`, `title?`, `className?`, `children?` |
 | `Skeleton` | `width?`, `height?`, `className?`, `style?` |
 | `Spinner` | `size?` (px, default 18), `label?` (announced to screen readers; omit inside a control that already says it is busy), `className?`. `Button` with `loading` shows one already |
+| `IconSpriteScope` | `icons` (required; the Lucide icon components the children draw many times), `children?` |
+| `SpriteIcon` | `icon` (required; a Lucide icon component such as `Send`), `size?` (px, default 24), `className?`, `style?`, `aria-label?` |
 | `Button` | `variant?: 'primary'\|'secondary'\|'ghost'\|'danger'\|'warning'`, `size?: 'xs'\|'sm'\|'md'\|'lg'`, `loading?`, `icon?: ReactNode`, `disabled?`, `onClick?`, `type?`, `aria-label?`, `className?`, `children?` |
 | `CopyButton` | `value: string` (required), `label?`, `copiedLabel?`, `resetMs?`, `variant?`, `size?`, `disabled?`, `type?`, `aria-label?`, `className?` |
 | `IconButton` | `variant?: 'ghost'\|'primary'\|'danger'\|'success'`, `size?: 'sm'\|'md'\|'lg'`, `onClick?: (event) => void`, `disabled?`, `title?`, `type?`, **`aria-label` (required)**, `className?`, `children?` |
@@ -108,6 +110,8 @@ const [tab, setTab] = useState('query');
 | `TronContractAddress` | `address: string` (required), `label?`, `className?` |
 | `TronTransactionId` | `txId: string` (required), `className?` |
 | `IconPickerModal` | `selectedIcon?`, `onSelect: (iconName) => void`, `onClose: () => void` |
+
+`IconSpriteScope` and `SpriteIcon` are for a list or table that draws the same icons in every row. A Lucide icon writes its whole drawing into the server-rendered HTML each time it appears, so a long list repeats the same markup hundreds of times. Wrap the list in `ui.IconSpriteScope` with the icons it repeats, and draw each of those with `ui.SpriteIcon` instead of rendering the Lucide component. The scope writes each icon into the page once and every `SpriteIcon` inside it refers to that copy. Outside a scope the icon is drawn in full, so a component using `SpriteIcon` looks the same wherever it is placed. Declare the `icons` array outside the component, and place the scope around the whole `ui.Table` or list, never inside it. A `SpriteIcon` takes no stroke width, stroke colour, or fill, so render the Lucide icon directly where one is needed. Their props are declared once as `IIconSpriteScopeProps` and `ISpriteIconProps` in the types package. See [ui-icons-and-feedback.md](../frontend/ui/ui-icons-and-feedback.md#an-icon-repeated-many-times-on-one-page).
 
 `CopyButton` wraps `Button` to copy `value` to the clipboard on click, briefly swapping to a confirmation state (`copiedLabel`) for `resetMs`. Use it instead of hand-rolling `navigator.clipboard` — it owns the async-clipboard call, the non-secure-context fallback, the confirmation timing, and `event.stopPropagation()` so it is safe inside a clickable row. Provide `label` for a text+icon button; omit it for icon-only and set `aria-label` so the action is still announced. Set `type="button"` when placing it inside a `<form>` to avoid submitting the form.
 
@@ -158,9 +162,9 @@ The core pager: previous and next buttons and a window of page numbers, with lon
 
 A plain `<a href>` reloads the whole site on every click: the HTML, the JavaScript start-up, the WebSocket connection, and on a translated page the full translation catalog. `Link` uses Next.js navigation instead, the way core's menus do, so only the new page's content is fetched. Its props are declared once as `ILinkProps` in the types package.
 
-It renders a plain `<a>` in two cases, decided by `canNavigateInPage` in the types package. A link that leaves the site always does. So does a link whose target is in a different language from the current page, because changing language needs a full page load to switch `<html lang>`, the catalog, and the navigation together. That happens more than it sounds: on a Chinese page, `localize()` returns the English address for a page that is not published in Chinese.
+It renders a plain `<a>` in two cases, decided by `canNavigateInPage` in the types package. A link that leaves the site always does. So does a link whose target is in a different language from the current page, because changing language needs a full page load to switch `<html lang>`, the catalog, and the navigation together. That happens more than it sounds: on a Chinese page, `localize()` returns the English URL for a page that is not published in Chinese.
 
-Build the href with `context.useLocalizedHref()` first. `Link` does not add the prefix, because localizing an address that already carries one can double it. Prefetching is off by default because a long list, such as the blog archive, would otherwise send a burst of background requests that the per-visitor rate limit refuses; set `prefetch` only on a few links a visitor is likely to follow. Use it for links to pages, and keep plain `<a>` elements for files, feeds, and API routes.
+Build the href with `context.useLocalizedHref()` first. `Link` does not add the prefix, because localizing a URL that already carries one can double it. Prefetching is off by default because a long list, such as the blog archive, would otherwise send a burst of background requests that the per-visitor rate limit refuses; set `prefetch` only on a few links a visitor is likely to follow. Use it for links to pages, and keep plain `<a>` elements for files, feeds, and API routes.
 
 ```tsx
 const localize = context.useLocalizedHref();

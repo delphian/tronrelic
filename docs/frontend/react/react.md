@@ -16,7 +16,7 @@ The profile page is the working example in core. `app/[lang]/(site)/(core)/profi
 
 ```typescript
 // app/[lang]/(site)/(core)/profile/page.tsx
-/** Server component: fetches through the internal backend address and hands the result down. */
+/** Server component: fetches through the internal backend URL and hands the result down. */
 export default async function ProfilePage() {
     const apiUrl = getServerSideApiUrlWithPath();
     const [initialWallets, initialProgress] = await Promise.all([
@@ -155,7 +155,7 @@ Extract a hook when logic is reused, stateful logic is complex, side effects nee
 
 ## Backend URLs and Configuration
 
-Never read `process.env.*` in a component. A server component fetches from the backend through `getServerSideApiUrlWithPath()` in `lib/api-url`, which builds the internal `SITE_BACKEND` address, and reads the public `siteUrl` from `getServerConfig()`. Client code calls `getRuntimeConfig()`. Do not fetch from `getServerConfig().apiUrl` on the server: it is the public address, so the request leaves the container and comes back in through the public site. See [frontend-architecture-runtime-config.md](../frontend-architecture-runtime-config.md).
+Never read `process.env.*` in a component. A server component fetches from the backend through `getServerSideApiUrlWithPath()` in `lib/api-url`, which builds the internal `SITE_BACKEND` URL, and reads the public `siteUrl` from `getServerConfig()`. Client code calls `getRuntimeConfig()`. Do not fetch from `getServerConfig().apiUrl` on the server: it is the public URL, so the request leaves the container and comes back in through the public site. See [frontend-architecture-runtime-config.md](../frontend-architecture-runtime-config.md).
 
 ## Inline Scripts and the Content-Security-Policy
 

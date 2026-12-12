@@ -52,7 +52,7 @@ serverDataFetcher?: (ctx: IServerDataContext) => Promise<unknown>;
 | `siteUrl` | Public site URL from runtime config |
 | `path` | The concrete URL being rendered (e.g. `/blog/my-post`) — essential for wildcard pages, whose registered path (`/blog/*`) doesn't identify the resource |
 | `translator` | An `ITranslator` for the language the request was routed to, with keys scoped to your plugin id — the same namespace `context.useTranslation()` uses. See [Translating Metadata](#translating-metadata) |
-| `localizeHref` | Turns an on-site link such as `/` into the address of its target in the request's language, but only where that target is published in it, so a link never points at a translated address that returns 404. The server-side counterpart of `context.useLocalizedHref()`. See [Translating Metadata](#translating-metadata) |
+| `localizeHref` | Turns an on-site link such as `/` into the URL of its target in the request's language, but only where that target is published in it, so a link never points at a translated URL that returns 404. The server-side counterpart of `context.useLocalizedHref()`. See [Translating Metadata](#translating-metadata) |
 | `forwardedHeaders` | The visitor's headers: the address chain, the Cloudflare location headers (`cf-ipcountry`, `x-client-region`, `cf-ray`), the user agent, and the other browser headers the frontend forwards. Never cookies. Leave them off a cached fetch, which Next keys by its headers. See [Forwarding the Visitor's Headers](#forwarding-the-visitors-headers) |
 | `fetchBackend` | `fetchBackend(path, init?)` fetches `apiBaseUrl + path` with `forwardedHeaders` attached, so the backend route sees the visitor as if the browser had called it |
 | `structuredData` | Core's JSON-LD builders (`IStructuredDataBuilders`), bound to `siteUrl`, for breadcrumbs, the publisher reference, articles, article lists, and tool pages. See [Building Structured Data](#building-structured-data) |
@@ -89,15 +89,15 @@ The return value carries a contract with teeth: return `null` **only** when the 
 
 ### Redirecting a Moved Resource
 
-A wildcard page's resource can move, as a blog post does when an admin changes its slug. Without a redirect, every search result and shared link to the old address returns 404. A plugin page cannot send a redirect itself, because the catch-all route owns the response, so the fetcher returns `{ redirect: '/blog/new-slug' }` and core sends the visitor there before `serverDataFetcher` runs.
+A wildcard page's resource can move, as a blog post does when an admin changes its slug. Without a redirect, every search result and shared link to the old URL returns 404. A plugin page cannot send a redirect itself, because the catch-all route owns the response, so the fetcher returns `{ redirect: '/blog/new-slug' }` and core sends the visitor there before `serverDataFetcher` runs.
 
-Give the unprefixed English path. Core adds the request's language prefix, so `/zh/blog/old-slug` goes to `/zh/blog/new-slug`. The redirect is temporary (HTTP 307), matching a renamed CMS page, because browsers cache a permanent redirect with no expiry and renaming a resource back to an old address would then send those visitors around a loop. Core ignores and logs a target that is not a path on this site, meaning one that does not start with a single `/`, and a target equal to the page being rendered. The check lives in `src/frontend/lib/resolvePluginRedirectPath.ts`.
+Give the unprefixed English path. Core adds the request's language prefix, so `/zh/blog/old-slug` goes to `/zh/blog/new-slug`. The redirect is temporary (HTTP 307), matching a renamed CMS page, because browsers cache a permanent redirect with no expiry and renaming a resource back to an old URL would then send those visitors around a loop. Core ignores and logs a target that is not a path on this site, meaning one that does not start with a single `/`, and a target equal to the page being rendered. The check lives in `src/frontend/lib/resolvePluginRedirectPath.ts`.
 
-Keep the list of old addresses on the backend and answer the fetcher's read of an old address with the resource's current one. `trp-blog` is the reference: its store records a post's previous slugs when a slug change is approved, and `GET /posts/:slug` answers an old slug with `movedTo`.
+Keep the list of old URLs on the backend and answer the fetcher's read of an old URL with the resource's current one. `trp-blog` is the reference: its store records a post's previous slugs when a slug change is approved, and `GET /posts/:slug` answers an old slug with `movedTo`.
 
 ## Translating Metadata
 
-The static SEO fields on a page declaration are plain strings fixed when the plugin registers its pages, so they are never translated. A page published in another language on `/system/localization` would otherwise send search engines an English `<title>`, description, and JSON-LD from its `/zh/...` address while its body is in Chinese.
+The static SEO fields on a page declaration are plain strings fixed when the plugin registers its pages, so they are never translated. A page published in another language on `/system/localization` would otherwise send search engines an English `<title>`, description, and JSON-LD from its `/zh/...` URL while its body is in Chinese.
 
 A fetcher cannot call `context.useTranslation()`, because it runs outside any React component. It receives the same translator on `ctx.translator` instead. Return the title, description, and `structuredData` from `serverMetadataFetcher`, built with `ctx.translator.t`. Use the same keys the page body uses for any text both show, such as FAQ answers declared as `FAQPage` markup, so the markup matches the visible text in every language. Keys used only in metadata are reported to `/system/localization` like any other key, the first time a server renders them.
 
@@ -117,7 +117,7 @@ A link inside that metadata, such as the Home step of a `BreadcrumbList`, goes t
 
 ## Building Structured Data
 
-Core writes its own JSON-LD through shared builders, so every block names the site's publisher by one `@id`, `<siteUrl>/#organization`, which the root layout declares once, and writes each address the way the canonical link does. A plugin cannot import those builders, because it depends on core only through the types package, so it receives them already bound to the site URL on `ctx.structuredData`. Use them rather than writing these blocks by hand. A block that names its publisher differently is read by search engines as a second organization.
+Core writes its own JSON-LD through shared builders, so every block names the site's publisher by one `@id`, `<siteUrl>/#organization`, which the root layout declares once, and writes each URL the way the canonical link does. A plugin cannot import those builders, because it depends on core only through the types package, so it receives them already bound to the site URL on `ctx.structuredData`. Use them rather than writing these blocks by hand. A block that names its publisher differently is read by search engines as a second organization.
 
 | Builder | Returns |
 |---------|---------|
@@ -127,7 +127,7 @@ Core writes its own JSON-LD through shared builders, so every block names the si
 | `articleList(items)` | An `ItemList` of articles, numbered from one |
 | `webApplication(input)` | A `WebApplication` for a tool page, with the publisher set and no `offers` |
 
-The builders exist only inside a fetcher, so JSON-LD built with them is returned as `structuredData` from `serverMetadataFetcher`, not set in the static `structuredData` field. Pass every address in the request's language: `ctx.path` has no language prefix, so give the page's own address as `ctx.localizeHref(ctx.path)`. Write a block no builder covers, such as `FAQPage` or `DiscussionForumPosting`, yourself, with `publisher()` as its publisher. To add a field a builder leaves out, such as `offers` on a free tool, or to narrow its `@type` to a subtype, such as `BlogPosting` for an `Article`, spread the builder's result. To return several blocks, place them in one `@graph` array, as `trp-blog` does.
+The builders exist only inside a fetcher, so JSON-LD built with them is returned as `structuredData` from `serverMetadataFetcher`, not set in the static `structuredData` field. Pass every URL in the request's language: `ctx.path` has no language prefix, so give the page's own URL as `ctx.localizeHref(ctx.path)`. Write a block no builder covers, such as `FAQPage` or `DiscussionForumPosting`, yourself, with `publisher()` as its publisher. To add a field a builder leaves out, such as `offers` on a free tool, or to narrow its `@type` to a subtype, such as `BlogPosting` for an `Article`, spread the builder's result. To return several blocks, place them in one `@graph` array, as `trp-blog` does.
 
 ```typescript
 serverMetadataFetcher: async (ctx) => {
@@ -245,7 +245,7 @@ Before adding SEO and SSR to a plugin page, verify:
 - [ ] Admin pages have `noindex: true`
 - [ ] Each public page meant to be crawled is declared through the `http.sitemapEntries` hook in the backend `init()`
 - [ ] A page published in other languages returns its title, description, and `structuredData` from `serverMetadataFetcher`, built with `ctx.translator.t`
-- [ ] A wildcard page whose resources can change address returns `redirect` from `serverMetadataFetcher` for an old address, rather than a 404
+- [ ] A wildcard page whose resources can change URL returns `redirect` from `serverMetadataFetcher` for an old URL, rather than a 404
 - [ ] If the page needs pre-fetched data, `serverDataFetcher` returns JSON-serializable values
 - [ ] The plugin component accepts `initialData` and initializes state from it
 - [ ] Client-side `useEffect` only re-fetches when context warrants (timezone, user input, live updates)
