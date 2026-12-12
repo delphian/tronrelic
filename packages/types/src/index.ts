@@ -63,6 +63,9 @@ export type { ICronTriggerCallbacks } from './scheduler/ICronTriggerCallbacks.js
 export type { ICronHandle } from './scheduler/ICronHandle.js';
 export type { ISkeletonProps } from './ui/ISkeletonProps.js';
 export type { ISpinnerProps } from './ui/ISpinnerProps.js';
+export type { ISpriteIconGlyphProps } from './ui/ISpriteIconGlyphProps.js';
+export type { ISpriteIconProps } from './ui/ISpriteIconProps.js';
+export type { IIconSpriteScopeProps } from './ui/IIconSpriteScopeProps.js';
 export type { ICollectionBrowserProps } from './ui/ICollectionBrowserProps.js';
 export type { IClickHouseTableBrowserProps } from './ui/IClickHouseTableBrowserProps.js';
 export type { ISystemLogsMonitorProps } from './ui/ISystemLogsMonitorProps.js';

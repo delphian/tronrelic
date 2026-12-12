@@ -105,7 +105,7 @@ The curation queue records a decision before it asks core to apply it. If applyi
 
 ## Translations
 
-Any managed type can be translated, and core runs the workflow for all of them: who may write a translation, when one is stale, how a proposed one is reviewed, the editor, the AI Suggest request, the localization page's list and counts of every translatable item, and the list of translated addresses. A type opts in by setting `translation` on its `IManagedContentType` to an `ITranslatableContentType`. An item is served in a language only while it has a published, live translation into it, and there is no fallback to English under a translated address.
+Any managed type can be translated, and core runs the workflow for all of them: who may write a translation, when one is stale, how a proposed one is reviewed, the editor, the AI Suggest request, the localization page's list and counts of every translatable item, and the list of translated URLs. A type opts in by setting `translation` on its `IManagedContentType` to an `ITranslatableContentType`. An item is served in a language only while it has a published, live translation into it, and there is no fallback to English under a translated URL.
 
 For what a translatable type supplies, how translated text is stored, custom translations, how every translatable item is listed and counted, and the admin routes and editor, see [system-content-translations.md](./system-content-translations.md).
 

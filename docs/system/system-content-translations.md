@@ -4,7 +4,7 @@ This document is the contract for a managed content type that can be translated:
 
 ## Why This Matters
 
-Any managed type can be translated, and core runs the workflow for all of them, so a content type does not build its own copy of the stale check, the AI Suggest request, the editor, or the list of translated addresses. A type opts in by setting `translation` on its `IManagedContentType` to an `ITranslatableContentType`. An item is served in a language only while it has a published, live translation into it. There is no fallback to English under a translated address, because serving English text under a translated `<html lang>` and `hreflang` links is what translations exist to prevent.
+Any managed type can be translated, and core runs the workflow for all of them, so a content type does not build its own copy of the stale check, the AI Suggest request, the editor, or the list of translated URLs. A type opts in by setting `translation` on its `IManagedContentType` to an `ITranslatableContentType`. An item is served in a language only while it has a published, live translation into it. There is no fallback to English under a translated URL, because serving English text under a translated `<html lang>` and `hreflang` links is what translations exist to prevent.
 
 ## How It Works
 
@@ -22,7 +22,7 @@ A proposed translation follows the same split. Its text waits in the type's own 
 | `extractTranslatable(item)` | The English values of those fields, read from an item. Pages strips the frontmatter from its body here |
 | `listPublicPaths(item)` | The exact paths an item is served at, or an empty list when the type's own rules hide it. Core drops any path containing `:` or `*`, which the localization snapshot would read as a route pattern |
 | `readTranslations`, `writeTranslation` | Load and store translated values, normally by calling the store |
-| `onTranslationChanged(id, language)` | Drop anything the type caches for the translated address, such as a rendered page. Must not throw for a cache failure |
+| `onTranslationChanged(id, language)` | Drop anything the type caches for the translated URL, such as a rendered page. Must not throw for a cache failure |
 | `proposals` (optional) | An `ITranslationProposals`: `validate` (the type's own value rules, run when a proposal is made), and `read`, `write`, `clear` for the held text. A type using the core store builds it with `createValueStoreProposals(store, validate)` from `@/types`; a plugin, which may only import types, binds the store's `readProposed`, `writeProposed`, and `clearProposed` itself. Without it, every proposal for the type is refused with `forbidden` |
 
 ### What core does
@@ -62,7 +62,7 @@ A proposal may also ask for the translation to be marked custom (`custom: true`)
 
 `url` fields are not proposable: the saved translation's values carry over. The proposal is held under its own curation type, `core:content-translation`, registered by core with the provider id `core`. It cannot use the binding generated for the item's type, because that binding keeps one hold per item on the item's row, approves by promoting the English working version, and inherits `publishesToSinks`, which would post an approved blog translation to X or Telegram again. The translation binding never publishes to sinks. Each proposal gets a fresh `holdId`, and at most one is open per item and language: a newer proposal replaces the text and rejects the older queue item as `system:translation-superseded`, so the text a curator approves is always the text the queue showed.
 
-Approval writes the proposed text through the type's `writeTranslation`, records the proposal's English fingerprint, and keeps the translation's `published` state. A language with no saved translation is saved as a draft, so only a curator can publish an item in a language for the first time, which is what adds its translated address, `hreflang` links, and sitemap entries. Approval is refused with `deleted` or `source-changed` when the item or translation was deleted, or the English changed and the approved translation would not be custom, after the proposal was made; the queue has recorded the decision by then, so the proposal is dropped. A rejection drops it too. A curator's direct save or delete of the same translation drops an open proposal and rejects its queue item in the curator's name. An approval fires `content.published` with `typeId` `core:content-translation`, because a translation going live is a publication; a subscriber that should not react to translations filters on it.
+Approval writes the proposed text through the type's `writeTranslation`, records the proposal's English fingerprint, and keeps the translation's `published` state. A language with no saved translation is saved as a draft, so only a curator can publish an item in a language for the first time, which is what adds its translated URL, `hreflang` links, and sitemap entries. Approval is refused with `deleted` or `source-changed` when the item or translation was deleted, or the English changed and the approved translation would not be custom, after the proposal was made; the queue has recorded the decision by then, so the proposal is dropped. A rejection drops it too. A curator's direct save or delete of the same translation drops an open proposal and rejects its queue item in the curator's name. An approval fires `content.published` with `typeId` `core:content-translation`, because a translation going live is a publication; a subscriber that should not react to translations filters on it.
 
 The queue shows the proposed text of the Markdown field as the body, the other fields, the English title, and who proposed it as details, and compares the proposal with the translation visitors read now. A language with no served translation gets the `none` baseline.
 
@@ -117,5 +117,5 @@ The same list, covering every translatable item of every type with its status ba
 
 - [system-content.md](./system-content.md) — managed content itself: review, the two stored versions, the veto hooks that translation writes also fire, and the error codes
 - [system-curation.md](./system-curation.md) — the curation queue a proposed translation waits in
-- [Localization README](../../src/backend/modules/localization/README.md) — languages, per-route publishing, and the snapshot that translated addresses join
+- [Localization README](../../src/backend/modules/localization/README.md) — languages, per-route publishing, and the snapshot that translated URLs join
 - [Pages README](../../src/backend/modules/pages/README.md#translations) — what the first translatable type supplies

@@ -13,6 +13,9 @@
  * page and written as structured data, so visitors see what search engines
  * are told.
  *
+ * Every page goes out with exactly one `<h1>`. A body that has none gets the
+ * page's title as its heading, chosen by `resolvePageHeading`.
+ *
  * It renders no widget zones of its own: the catch-all wraps it in
  * `CorePageZones`.
  */
@@ -24,6 +27,7 @@ import { EmbeddedWidgetContent } from '../../../../components/widgets';
 import { buildArticleStructuredData } from '../../../../lib/seo';
 import { buildBreadcrumbStructuredData } from '../../../../lib/buildBreadcrumbStructuredData';
 import { buildWebApplicationStructuredData } from '../../../../lib/buildWebApplicationStructuredData';
+import { resolvePageHeading } from '../../lib/resolvePageHeading';
 import type { IPageBreadcrumb } from '../../types/IPageBreadcrumb';
 import type { IPublicPageRenderResponse } from '../../types/IPublicPageRenderResponse';
 import type { IPublicPageResponse } from '../../types/IPublicPageResponse';
@@ -86,6 +90,10 @@ export function CmsPageArticle({ render, page, breadcrumbs, breadcrumbLabel, lan
     // Null for a trail too short to say anything, which also keeps the
     // visible trail off the page: the two are shown together or not at all.
     const breadcrumbJsonLd = buildBreadcrumbStructuredData(breadcrumbs);
+    // The page's one <h1> when the author wrote none in the body. The title
+    // is read from the render response, so it is in the body's language and
+    // is still there when the metadata request failed and `page` is null.
+    const heading = resolvePageHeading(render.html, render.metadata.title);
 
     // The title, description, keywords, and crumb names are stored content,
     // so each block is escaped for an inline script rather than written with
@@ -107,6 +115,16 @@ export function CmsPageArticle({ render, page, breadcrumbs, breadcrumbLabel, lan
             <Stack gap="md">
                 {breadcrumbJsonLd && <Breadcrumbs items={breadcrumbs} label={breadcrumbLabel} />}
                 <article>
+                    {/*
+                      * The header carries the body's typography class, so a
+                      * generated heading is styled by the same rule as one an
+                      * author wrote and the two cannot drift apart.
+                      */}
+                    {heading && (
+                        <header className={styles.content}>
+                            <h1>{heading}</h1>
+                        </header>
+                    )}
                     <EmbeddedWidgetContent
                         className={styles.content}
                         html={render.html}

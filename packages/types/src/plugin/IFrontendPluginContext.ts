@@ -3,6 +3,8 @@ import type { Socket } from 'socket.io-client';
 import type { ISchedulerMonitorProps } from '../scheduler/ISchedulerJobStatus.js';
 import type { ISkeletonProps } from '../ui/ISkeletonProps.js';
 import type { ISpinnerProps } from '../ui/ISpinnerProps.js';
+import type { ISpriteIconProps } from '../ui/ISpriteIconProps.js';
+import type { IIconSpriteScopeProps } from '../ui/IIconSpriteScopeProps.js';
 import type { ICollectionBrowserProps } from '../ui/ICollectionBrowserProps.js';
 import type { IClickHouseTableBrowserProps } from '../ui/IClickHouseTableBrowserProps.js';
 import type { ISystemLogsMonitorProps } from '../ui/ISystemLogsMonitorProps.js';
@@ -172,6 +174,22 @@ export interface IUIComponents {
      * visitor's reduced-motion setting.
      */
     Spinner: ComponentType<ISpinnerProps>;
+
+    /**
+     * Wraps content that draws the same few icons many times, such as the
+     * rows of a list, and writes each listed icon into the page once. Every
+     * `SpriteIcon` inside it that asks for a listed icon then refers to that
+     * one copy. Use it where repeated icons would otherwise add many
+     * kilobytes of identical markup to the server-rendered page.
+     */
+    IconSpriteScope: ComponentType<IIconSpriteScopeProps>;
+
+    /**
+     * Draws one icon. Inside an `IconSpriteScope` that lists the icon, it is
+     * a short reference to the scope's copy. Anywhere else it is drawn in
+     * full, so a component using it looks the same wherever it is placed.
+     */
+    SpriteIcon: ComponentType<ISpriteIconProps>;
 
     /** Button component for actions */
     Button: ComponentType<{
@@ -1957,7 +1975,7 @@ export interface IFrontendPluginContext {
     /** Plugin identifier used for namespacing events and API routes */
     pluginId: string;
 
-    /** UI component library (Card, Badge, Button, CopyButton, IconButton, Switch, SegmentedControl, Input, Select, Textarea, Field, Skeleton, Spinner, StatTile, StatGrid, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, AddressSelector, IconPickerModal, ConfirmDialog, Table family, Pagination) */
+    /** UI component library (Card, Badge, Button, CopyButton, IconButton, Switch, SegmentedControl, Input, Select, Textarea, Field, Skeleton, Spinner, IconSpriteScope, SpriteIcon, StatTile, StatGrid, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, AddressSelector, IconPickerModal, ConfirmDialog, Table family, Pagination) */
     ui: IUIComponents;
 
     /** Layout component library (Page, PageHeader, AdminPage, Stack, Grid, Section, SubMenu) */

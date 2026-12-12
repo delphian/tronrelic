@@ -71,7 +71,7 @@ Every provider that cuts across the application, such as Redux, `SessionProvider
 
 ### Never Read `process.env.*` Directly
 
-Server code fetches from the backend through `getServerSideApiUrlWithPath()` in `lib/api-url.ts`, which returns the internal `SITE_BACKEND` address, and reads `siteUrl` from `getServerConfig()` in `lib/serverConfig.ts`. Never fetch through `getServerConfig().apiUrl` on the server, because it is the public address. Client code calls `getRuntimeConfig()` in `lib/runtimeConfig.ts`. `NEXT_PUBLIC_*` variables are forbidden, because Next.js substitutes them into the bundle at build time, which freezes one domain into what is meant to be a single image deployable anywhere. See [frontend-architecture-runtime-config.md](./frontend-architecture-runtime-config.md).
+Server code fetches from the backend through `getServerSideApiUrlWithPath()` in `lib/api-url.ts`, which returns the internal `SITE_BACKEND` URL, and reads `siteUrl` from `getServerConfig()` in `lib/serverConfig.ts`. Never fetch through `getServerConfig().apiUrl` on the server, because it is the public URL. Client code calls `getRuntimeConfig()` in `lib/runtimeConfig.ts`. `NEXT_PUBLIC_*` variables are forbidden, because Next.js substitutes them into the bundle at build time, which freezes one domain into what is meant to be a single image deployable anywhere. See [frontend-architecture-runtime-config.md](./frontend-architecture-runtime-config.md).
 
 ### Timestamps Render Through `<ClientTime>`
 
