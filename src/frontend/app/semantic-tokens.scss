@@ -134,9 +134,9 @@
     --max-width-xl: 1080px;
 
     /* Container Padding (responsive) */
-    --container-padding-mobile: 1.25rem;   /* 20px */
-    --container-padding-tablet: 1.5rem;    /* 24px */
-    --container-padding-desktop: 3rem;     /* 48px */
+    --container-padding-mobile: 1.25rem;   /* 18.75px at the 15px root */
+    --container-padding-tablet: 1.5rem;    /* 22.5px */
+    --container-padding-desktop: 3rem;     /* 45px */
 
     /* Chart Color Palette — a series colour encodes data identity, not brand,
        so charts use these directly rather than through use-case aliases. */
@@ -160,8 +160,15 @@
      * where the component fits; these cover one-off blocks and plugin pages.
      * ======================================================================== */
 
+    /* Typography — root size, applied to <html> in globals.scss. Every rem in
+       the token files resolves against it, so it sets the size of all text
+       and all spacing at once. It is a percentage of the browser's own
+       default rather than a px value, so a visitor who enlarges their browser
+       font still gets larger text: 93.75% is 15px at the usual 16px default. */
+    --font-size-root: 93.75%;
+
     /* Typography — purpose-named font sizes */
-    --font-size-caption:    var(--font-size-xs);    /* 0.72rem - labels, table headers, footnotes */
+    --font-size-caption:   var(--font-size-xs);    /* 0.72rem - labels, table headers, footnotes */
     --font-size-body-xs:    var(--font-size-xs);    /* 0.72rem - dense secondary body, widget snippets */
     --font-size-body-sm:    var(--font-size-sm);    /* 0.85rem - secondary body */
     --font-size-body:       var(--font-size-base);  /* 0.9375rem - default body, buttons */
@@ -609,8 +616,8 @@
        Several toasts overlap as a deck (newest in front, older ones peeking
        and scaled back); hover or focus fans it out so every title and dismiss
        control is reachable. Used by ToastProvider.module.scss. */
-    --toast-stack-offset-collapsed: var(--spacing-4);  /* 8px peek per card */
-    --toast-stack-offset-expanded: var(--spacing-15);  /* 48px fan gap on hover/focus */
+    --toast-stack-offset-collapsed: var(--spacing-4);  /* 0.5rem peek per card */
+    --toast-stack-offset-expanded: var(--spacing-15);  /* 3rem fan gap on hover/focus */
     --toast-stack-scale-step: 0.05;                    /* each deeper card shrinks 5% */
     --toast-stack-opacity-step: 0.16;                  /* each deeper card dims 16% */
     --toast-stack-transition:
@@ -986,7 +993,7 @@
     --gap-2xs: calc(var(--spacing-1)  * var(--density));   /* base 0.25rem */
     --gap-xs:  calc(var(--spacing-2)  * var(--density));   /* base 0.25rem */
     --gap-sm:  calc(var(--spacing-4)  * var(--density));   /* base 0.5rem  */
-    /* The 12px step, for gaps no use-case token describes, such as figures
+    /* The 0.75rem step, for gaps no use-case token describes, such as figures
        in an admin stats bar. */
     --gap-sm-md: calc(var(--spacing-5) * var(--density));  /* base 0.75rem */
     --gap-md:  calc(var(--spacing-7)  * var(--density));   /* base 1rem    */
@@ -997,7 +1004,7 @@
     --padding-2xs: calc(var(--spacing-1)  * var(--density));   /* base 0.25rem */
     --padding-xs:  calc(var(--spacing-2)  * var(--density));   /* base 0.25rem */
     --padding-sm:  calc(var(--spacing-4)  * var(--density));   /* base 0.5rem  */
-    /* The 12px step, for compact non-Card blocks such as inline alerts. */
+    /* The 0.75rem step, for compact non-Card blocks such as inline alerts. */
     --padding-sm-md: calc(var(--spacing-5) * var(--density));  /* base 0.75rem */
     --padding-md:  calc(var(--spacing-7)  * var(--density));   /* base 1rem    */
     --padding-lg:  calc(var(--spacing-10) * var(--density));   /* base 1.5rem  */
@@ -1174,7 +1181,8 @@
  * Named multipliers, applied with `data-density` on <html> (site-wide) or any
  * wrapper (local). These MUST stay after the token blocks: `:root` and
  * `[data-density="…"]` have equal (0,1,0) specificity, so source order
- * decides. Multipliers put values off the 4px grid (0.75 x 8px = 6px).
+ * decides. Multipliers put values off the quarter-rem grid
+ * (0.75 x 0.5rem = 0.375rem).
  *
  * `compact` also reselects the default control size, page title size,
  * paragraph margin, stacked label width, and pagination frame (see the
