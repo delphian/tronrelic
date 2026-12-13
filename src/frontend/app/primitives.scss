@@ -24,46 +24,50 @@
      * Typography Scale — raw sizes composed into --font-size-body-* and
      * --font-size-heading-* in semantic-tokens.scss. Component code picks a
      * purpose (body / caption / heading), never a rung off this ladder.
+     *
+     * The px notes here and on the spacing scale assume the 15px root that
+     * --font-size-root in semantic-tokens.scss sets at the browser default.
      */
-    --font-size-xxs: 0.5rem;     /* 8px */
-    --font-size-xs: 0.72rem;     /* 11.52px */
-    --font-size-sm: 0.85rem;     /* 13.6px */
-    --font-size-base: 0.9375rem; /* 15px */
-    --font-size-md: 1rem;        /* 16px */
-    --font-size-lg: 1.05rem;     /* 16.8px */
-    --font-size-xl: 1.6rem;      /* 25.6px */
-    --font-size-2xl: 1.8rem;     /* 28.8px */
-    --font-size-3xl: 2.6rem;     /* 41.6px */
+    --font-size-xxs: 0.5rem;     /* 7.5px */
+    --font-size-xs: 0.72rem;     /* 10.8px */
+    --font-size-sm: 0.85rem;     /* 12.75px */
+    --font-size-base: 0.9375rem; /* 14.06px */
+    --font-size-md: 1rem;        /* 15px */
+    --font-size-lg: 1.05rem;     /* 15.75px */
+    --font-size-xl: 1.6rem;      /* 24px */
+    --font-size-2xl: 1.8rem;     /* 27px */
+    --font-size-3xl: 2.6rem;     /* 39px */
 
     /*
-     * Spacing Scale — 4px grid, hybrid progression. Composed into --gap-*,
-     * --padding-*, --card-padding-* and the rest of the density-scaled block.
+     * Spacing Scale — quarter-rem grid, hybrid progression. Composed into
+     * --gap-*, --padding-*, --card-padding-* and the rest of the
+     * density-scaled block.
      *
-     * Linear 4px steps through the dense range (4–16px), where interface
-     * density needs fine control, then a x1.5 ratio above it. A constant-ratio
-     * scale from a 4px base produces fractional values that fall off the grid
-     * (4, 6, 9, 13.5, 20.25), so the ascent is deliberately hybrid rather than
-     * strictly geometric.
+     * Linear quarter-rem steps through the dense range (0.25–1rem), where
+     * interface density needs fine control, then a x1.5 ratio above it. A
+     * constant-ratio scale from a quarter-rem base produces fractional values
+     * that fall off the grid (0.25, 0.375, 0.5625, 0.84375rem), so the ascent
+     * is deliberately hybrid rather than strictly geometric.
      *
-     * Eight distinct rungs: 4, 8, 12, 16, 24, 32, 48, 64. Seven names are
-     * aliases of an adjacent rung, retained so existing references keep
+     * Eight distinct rungs: 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4rem. Seven names
+     * are aliases of an adjacent rung, retained so existing references keep
      * resolving; collapse call sites onto the canonical rung before removing.
      */
-    --spacing-1: 0.25rem;   /* 4px */
-    --spacing-2: 0.25rem;   /* 4px */
-    --spacing-3: 0.5rem;    /* 8px */
-    --spacing-4: 0.5rem;    /* 8px */
-    --spacing-5: 0.75rem;   /* 12px */
-    --spacing-6: 0.75rem;   /* 12px */
-    --spacing-7: 1rem;      /* 16px */
-    --spacing-8: 1rem;      /* 16px */
-    --spacing-9: 1.5rem;    /* 24px */
-    --spacing-10: 1.5rem;   /* 24px */
-    --spacing-11: 1.5rem;   /* 24px */
-    --spacing-12: 2rem;     /* 32px */
-    --spacing-14: 3rem;     /* 48px */
-    --spacing-15: 3rem;     /* 48px */
-    --spacing-16: 4rem;     /* 64px */
+    --spacing-1: 0.25rem;   /* 3.75px */
+    --spacing-2: 0.25rem;   /* 3.75px */
+    --spacing-3: 0.5rem;    /* 7.5px */
+    --spacing-4: 0.5rem;    /* 7.5px */
+    --spacing-5: 0.75rem;   /* 11.25px */
+    --spacing-6: 0.75rem;   /* 11.25px */
+    --spacing-7: 1rem;      /* 15px */
+    --spacing-8: 1rem;      /* 15px */
+    --spacing-9: 1.5rem;    /* 22.5px */
+    --spacing-10: 1.5rem;   /* 22.5px */
+    --spacing-11: 1.5rem;   /* 22.5px */
+    --spacing-12: 2rem;     /* 30px */
+    --spacing-14: 3rem;     /* 45px */
+    --spacing-15: 3rem;     /* 45px */
+    --spacing-16: 4rem;     /* 60px */
 
     /*
      * Radius Scale — composed into --radius-xs/sm/md/lg/xl/full, which carry
