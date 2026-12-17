@@ -26,6 +26,13 @@ export const COUNTERPARTY_CHECK_ACCOUNT_ID = 'counterparty-check';
 export const FEES_PAID_ACCOUNT_ID = 'fees-paid';
 
 /**
+ * Id of the managed account the resource markets plugin's flash rental watcher
+ * job reads chain data through. The plugin names the account by this text,
+ * because a plugin may not import core's source.
+ */
+export const FLASH_RENTAL_WATCHER_ACCOUNT_ID = 'flash-rental-watcher';
+
+/**
  * Build the list of declared accounts.
  *
  * The `default` account takes its ClickHouse user name from the running
@@ -58,6 +65,22 @@ export const FEES_PAID_ACCOUNT_ID = 'fees-paid';
  * signed-out caller's quota key is a hash of their network range, which many
  * visitors can share, so its hourly query limit starts at twice the other
  * accounts'. The concurrency limit is still what bounds its total load.
+ *
+ * The `flash-rental-watcher` account serves one scheduled job in the resource
+ * markets plugin, which pairs TRX and USDT payments with energy delegations
+ * across the whole chain every ten minutes. It is a separate account so a
+ * chain-wide scan runs under limits of its own and cannot take a visitor's or
+ * an agent's slots or quota. Its per-query limits are larger than the other
+ * accounts', because each query reads a full day of the delegation tables and
+ * of one payment table. Measured on 2026-12-17 over the trailing 24 hours, on
+ * two threads: the TRX query read 18.9 million rows and 1.71 GiB, used 1.14
+ * GiB of memory, and took 8.1 seconds; the USDT query read 28.8 million rows
+ * and 3.49 GiB, used 1.00 GiB of memory, and took 11.5 seconds. The memory
+ * limit starts at 3 GB so a busier day still fits, and its ceiling stays at
+ * 4 GB because the production server had about 8 GiB of memory available that
+ * day. Its hourly limits are smaller, because the job makes three queries
+ * every ten minutes, about 310 million rows an hour, and no caller chooses
+ * its quota key.
  *
  * @param rootUser - The ClickHouse user the shared connection authenticates as.
  * @returns Every declared account, in the order the admin page lists them.
@@ -216,6 +239,44 @@ export function buildAccountDefinitions(rootUser: string): IClickHouseAccountDef
                     maxResultRows: 100_000,
                     maxConcurrentQueries: 8,
                     hourlyQueries: 5_000,
+                    hourlyReadRows: 20_000_000_000,
+                    hourlyExecutionSeconds: 3_600
+                }
+            }
+        },
+        {
+            id: FLASH_RENTAL_WATCHER_ACCOUNT_ID,
+            label: 'Flash rental watcher',
+            description:
+                'Read-only access to the tron chain database for the resource markets plugin\'s flash rental ' +
+                'watcher job, which pairs TRX and USDT payments with energy delegations chain-wide every ten minutes. ' +
+                'Its limits keep that scan from taking resources block sync needs.',
+            clickhouseUser: 'tronrelic_flash_rental_watcher',
+            policy: {
+                grants: ['tron.*'],
+                defaultDatabase: 'tron',
+                poolSize: 2,
+                defaultLimits: {
+                    maxExecutionSeconds: 60,
+                    maxRowsToRead: 100_000_000,
+                    maxBytesToRead: 10_000_000_000,
+                    maxMemoryBytes: 3_000_000_000,
+                    maxThreads: 2,
+                    maxResultRows: 20_000,
+                    maxConcurrentQueries: 2,
+                    hourlyQueries: 120,
+                    hourlyReadRows: 1_000_000_000,
+                    hourlyExecutionSeconds: 600
+                },
+                ceilings: {
+                    maxExecutionSeconds: 300,
+                    maxRowsToRead: 1_000_000_000,
+                    maxBytesToRead: 50_000_000_000,
+                    maxMemoryBytes: 4_000_000_000,
+                    maxThreads: 4,
+                    maxResultRows: 100_000,
+                    maxConcurrentQueries: 4,
+                    hourlyQueries: 1_000,
                     hourlyReadRows: 20_000_000_000,
                     hourlyExecutionSeconds: 3_600
                 }
