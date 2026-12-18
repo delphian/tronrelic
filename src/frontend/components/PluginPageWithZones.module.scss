@@ -1,0 +1,33 @@
+/**
+ * Spacing between a plugin page and the two widget zones around it.
+ *
+ * The zones are siblings of the page, not children of it, so the page's own
+ * grid gap never reaches them. Without a gap here a widget placed in
+ * `plugin-content:after` touches the last section of the page above it.
+ */
+
+@use '../app/breakpoints' as *;
+
+/*
+ * A flex column, like `main` and `.core-layout` in globals.scss, and it grows
+ * the same way they do, so a plugin page that stretches to fill the window
+ * still can. The gap is the one `Page` puts between its own sections, so a
+ * zone reads as one more section of the page.
+ */
+.layout {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--page-gap);
+}
+
+/*
+ * A viewport query, at the same width `Page` selects its smaller gap, so the
+ * space above a zone always matches the space between the page's sections.
+ * A container query would switch at a different width from `Page`.
+ */
+@media (max-width: $breakpoint-mobile-lg) {
+    .layout {
+        gap: var(--page-gap-sm);
+    }
+}
