@@ -41,6 +41,7 @@
 
 import { WidgetZone, fetchWidgetsForRoute } from './widgets';
 import { PluginPageHandler } from './PluginPageHandler';
+import styles from './PluginPageWithZones.module.scss';
 
 interface PluginPageWithZonesProps {
     slug: string;
@@ -72,6 +73,13 @@ interface PluginPageWithZonesProps {
  * at src/frontend/app/[lang]/(site)/[...slug]/page.tsx), and any explanatory copy all belong
  * to the plugin itself, so core never has to know what one plugin's page says.
  *
+ * The page and its two zones share one wrapper that spaces them a page gap
+ * apart. The zones are siblings of the page, so the page's own gap does not
+ * reach them, and a widget in either zone would otherwise touch the page. An
+ * empty zone renders nothing and so adds no gap, and `WidgetZone` hides a
+ * zone whose placements are all hidden at the current screen width, so that
+ * zone adds none either.
+ *
  * @param slug - The URL path for the plugin page (e.g., '/whales', '/memo-tracker')
  * @param pluginId - The plugin the route resolved the request to, forwarded to
  *   PluginPageHandler for the component lookup
@@ -87,10 +95,10 @@ export async function PluginPageWithZones({ slug, pluginId, pagePath, initialDat
     const { widgets, zones } = await fetchWidgetsForRoute(route, params);
 
     return (
-        <>
+        <div className={styles.layout}>
             <WidgetZone name="plugin-content:before" widgets={widgets} layout={zones['plugin-content:before']} route={route} params={params} />
             <PluginPageHandler pluginId={pluginId} pagePath={pagePath} initialData={initialData} />
             <WidgetZone name="plugin-content:after" widgets={widgets} layout={zones['plugin-content:after']} route={route} params={params} />
-        </>
+        </div>
     );
 }

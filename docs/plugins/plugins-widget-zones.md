@@ -26,8 +26,8 @@ Every operation — register, list, mutate, resolve — flows through one named 
 | `mobile-tab-bar` | `site` | Root layout, fixed to the bottom of the screen on pages 768px wide or narrower; renders nothing, and reserves no space, while empty | The core Tab bar widget, for phone navigation |
 | `main-before` | `core` | Above page content via `CorePageZones`, on pages in the `(core)` route group and on the menu category and markdown pages the catch-all route serves. The home page (`app/[lang]/(site)/page.tsx`) draws it itself, as the first of its two zones | Banners, alerts on front-of-house pages |
 | `main-after` | `core` | Below page content via `CorePageZones`, on the same pages as `main-before`, the home page included | Feeds, summaries on front-of-house pages |
-| `plugin-content:before` | `plugin` | Above each plugin page via `PluginPageWithZones` | Cross-plugin injection above plugin pages |
-| `plugin-content:after` | `plugin` | Below each plugin page via `PluginPageWithZones` | Cross-plugin injection below plugin pages |
+| `plugin-content:before` | `plugin` | Above each plugin page via `PluginPageWithZones`, one page gap (`--page-gap`) from the page | Cross-plugin injection above plugin pages |
+| `plugin-content:after` | `plugin` | Below each plugin page via `PluginPageWithZones`, one page gap from the page | Cross-plugin injection below plugin pages |
 
 Source of truth: `src/backend/modules/widgets/zones/descriptors.ts`. Adding a zone requires editing that file *and* adding a matching `<WidgetZone>` call site in a layout — the two must move together. Unknown zone ids in plugin or operator placements are rejected at write time by the admin API; the SSR resolver simply skips placements pointing at zones that no longer exist.
 

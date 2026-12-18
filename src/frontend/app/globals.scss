@@ -245,14 +245,21 @@ main {
   color: var(--color-text-subtle);
 }
 
-/* Inline text link - use in prose/descriptions where links need visual distinction */
-.link {
+/* Inline text link - use in prose/descriptions where links need visual distinction.
+ * An anchor with no class inside `.alert` gets the same style. A notice written
+ * as raw HTML, such as an admin's raw HTML widget, has no component to add
+ * `.link` for it, and the base `a` rule above would draw its link exactly like
+ * the text around it. An anchor that carries any class is left alone, so a
+ * component's own link or button inside a notice keeps its styling. */
+.link,
+.alert a:not([class]) {
   color: var(--color-primary);
   text-decoration: underline;
   transition: color var(--transition-base);
 }
 
-.link:hover {
+.link:hover,
+.alert a:not([class]):hover {
   color: var(--color-secondary);
 }
 

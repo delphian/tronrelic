@@ -349,12 +349,26 @@ export function WidgetZone({
 
     const effectiveLayout = layout ?? DEFAULT_LAYOUT;
 
+    // When every placement in the zone is limited to the same class of screen,
+    // the zone as a whole is limited to it too, so the wrapper carries the same
+    // class. Hiding only the items would leave the wrapper in the layout as a
+    // zero-height flex item, and a parent that spaces its children with a flex
+    // `gap`, such as PluginPageWithZones, still reserves that gap beside it,
+    // which shows as a blank band where the operator hid everything. A zone
+    // with mixed limits always has something visible, so it gets no limit.
+    let zoneShowOn: WidgetData['showOn'];
+    if (zoneWidgets.every(w => w.showOn === 'mobile')) {
+        zoneShowOn = 'mobile';
+    } else if (zoneWidgets.every(w => w.showOn === 'desktop')) {
+        zoneShowOn = 'desktop';
+    }
+
     // Outer wrapper carries the container-query context so the zone's flex
     // container collapses based on its OWN rendered width (an element cannot
     // query itself). The inner `.zone` keeps the flex styling and the
     // `data-zone` hook unchanged.
     return (
-        <div className={styles.zone_container}>
+        <div className={cn(styles.zone_container, zoneShowOn && SHOW_ON_CLASS[zoneShowOn])}>
             <ScopedStyle selector={`[data-zone="${name}"]`} css={effectiveLayout.customCss} />
             <div
                 className={cn(styles.zone, collapseClassFor(effectiveLayout.collapseBelow))}

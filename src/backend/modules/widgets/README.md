@@ -211,7 +211,7 @@ Like the menu widget, the payload carries only these settings. The fetcher check
 
 ### Screen-class limits
 
-A placement's `showOn` hides it on one class of screen: `mobile` shows the row only on pages 768px wide or narrower, `desktop` only on wider pages. `WidgetZone` applies it as a class on the item, so the server sends the same HTML to every device and nothing re-renders on a resize.
+A placement's `showOn` hides it on one class of screen: `mobile` shows the row only on pages 768px wide or narrower, `desktop` only on wider pages. `WidgetZone` applies it as a class on the item, so the server sends the same HTML to every device and nothing re-renders on a resize. When every top-level placement in a zone has the same `showOn`, `WidgetZone` puts the same class on the zone's own wrapper, so a zone with nothing to show takes no place in the layout around it. Without that, a parent that spaces its children with a flex `gap`, as `PluginPageWithZones` does, would leave a blank band beside the empty wrapper.
 
 The threshold is measured with `@container body`, against the `body` size container `globals.scss` declares, rather than against the zone the widget sits in. The `mobile-tab-bar` zone shows itself with the same query at the same width, so the header menu hides at exactly the width the tab bar appears. Measuring the zone instead would hide the menu at a slightly different width from where the bar appears, and leave a band of window widths showing neither.
 

@@ -21,7 +21,7 @@ New components compose existing ones internally, as the [complete example](#comp
 
 ## Two-Layer SCSS Architecture
 
-`globals.scss` is shared by every component, and each `.module.scss` file belongs to one. The global utility classes in general use are `.text-muted`, `.text-subtle`, `.link` for an inline link in prose, and `.alert` for a notice box, which has no component. Buttons and badges are not global classes; use the `<Button>` and `<Badge>` components.
+`globals.scss` is shared by every component, and each `.module.scss` file belongs to one. The global utility classes in general use are `.text-muted`, `.text-subtle`, `.link` for an inline link in prose, and `.alert` for a notice box, which has no component. An anchor with no class inside `.alert` is drawn like `.link`, so a notice written as raw HTML, such as a raw HTML widget, shows its links without adding the class. Buttons and badges are not global classes; use the `<Button>` and `<Badge>` components.
 
 | Belongs in `globals.scss` | Belongs in SCSS Modules |
 |--------------------------|------------------------|
