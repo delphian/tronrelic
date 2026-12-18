@@ -613,12 +613,16 @@ export interface IUIComponents {
      * address, as `TronAddress` is for a wallet.
      *
      * The same chip as `TronAddress`, with the same props: truncated monospace
-     * address, tag underline and warning marker, and one wrench whose menu
-     * copies the address and holds the tag editor for admins. It differs where
-     * a contract differs from a wallet. The menu's Tronscan entry opens the
-     * contract page, which shows the code and calls, and the menu offers only
-     * tool pages that accept a contract, leaving out wallet-only tools such as
-     * the Signature Verifier.
+     * address, tag underline, and one wrench whose menu copies the address and
+     * holds the tag editor for admins. It differs where a contract differs
+     * from a wallet. The menu's Tronscan entry opens the contract page, which
+     * shows the code and calls, and the menu offers only tool pages that
+     * accept a contract, leaving out wallet-only tools such as the Signature
+     * Verifier. It shows no sanctions or freeze warning marker, because it
+     * names a contract rather than a party funds are sent to; the USDT
+     * contract is itself on Tether's blacklist. When a contract is a party to
+     * the transfer or action shown, render it with `TronAddress`, which keeps
+     * the marker.
      *
      * Use it for a token contract, a DEX router, or any other contract, such as
      * an observer's `contract_address`. Renders synchronously from `address`,

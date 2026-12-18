@@ -12,10 +12,16 @@
  * offered them tools that come back empty.
  *
  * This component is the contract counterpart. It is a thin configuration of
- * the shared `AddressChip`, so the truncation, the tag underline and warning
- * marker, and the portaled tools menu with its copy entry and admin tag editor
- * behave exactly as they do on a wallet chip. Tags are keyed by address, so a
- * contract tagged here shows the same tags wherever it appears.
+ * the shared `AddressChip`, so the truncation, the tag underline, and the
+ * portaled tools menu with its copy entry and admin tag editor behave exactly
+ * as they do on a wallet chip. Tags are keyed by address, so a contract tagged
+ * here shows the same tags wherever it appears.
+ *
+ * It does not show the sanctions and freeze warning marker. This chip names a
+ * contract, most often a token, rather than a party funds are sent to, and
+ * the USDT contract is itself on Tether's blacklist, so the marker would sit
+ * beside every mention of USDT. When a contract is a party to the transfer or
+ * action being shown, render it through `TronAddress`, which keeps the marker.
  */
 'use client';
 
@@ -28,8 +34,9 @@ import {
 
 /**
  * Contract configuration for the shared chip. The explorer points at
- * Tronscan's contract page rather than its address page, and the tools menu
- * offers only the tool pages that accept a contract.
+ * Tronscan's contract page rather than its address page, the tools menu
+ * offers only the tool pages that accept a contract, and the warning marker is
+ * off for the reason given in the file overview.
  */
 const CONTRACT_CHIP: IAddressChipKind = {
     explorerBaseUrl: 'https://tronscan.org/#/contract/',
@@ -38,7 +45,8 @@ const CONTRACT_CHIP: IAddressChipKind = {
     copyLabel: 'Copy contract address',
     copiedLabel: 'Contract address copied',
     toolsLabel: 'Contract tools',
-    forwardTools: CONTRACT_FORWARDABLE_TOOLS
+    forwardTools: CONTRACT_FORWARDABLE_TOOLS,
+    showTagWarnings: false
 };
 
 /**
