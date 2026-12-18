@@ -26,7 +26,8 @@ import { AddressChip, FORWARDABLE_TOOLS, type IAddressChipDisplayProps, type IAd
  * site's own address page rather than Tronscan, so a reader stays on the site;
  * that page carries the Tronscan link. It opens in the current tab like any
  * other link on the site. Keeping the path in one constant means a future
- * change touches one line rather than every caller.
+ * change touches one line rather than every caller. A wallet chip shows a
+ * party to a transfer or action, so it shows the sanctions and freeze warning.
  */
 const WALLET_CHIP: IAddressChipKind = {
     explorerBaseUrl: '/a/',
@@ -35,7 +36,8 @@ const WALLET_CHIP: IAddressChipKind = {
     copyLabel: 'Copy address',
     copiedLabel: 'Address copied',
     toolsLabel: 'Forward address to a tool',
-    forwardTools: FORWARDABLE_TOOLS
+    forwardTools: FORWARDABLE_TOOLS,
+    showTagWarnings: true
 };
 
 /**

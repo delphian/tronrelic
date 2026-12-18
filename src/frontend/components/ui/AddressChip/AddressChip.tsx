@@ -2,13 +2,14 @@
  * @fileoverview Shared address chip behind TronAddress and TronContractAddress.
  *
  * A wallet address and a smart contract address are the same base58 string, so
- * they share one chip: the truncated display, the tag underline and warning
- * marker, and the wrench menu. What differs between them is configuration —
- * which page the explorer entry opens (the site's own address page for a
- * wallet, Tronscan's contract page for a contract), which tool pages the menu
- * offers, and the wording of the menu entries. Each public component passes an
- * {@link IAddressChipKind} describing that, so a fix to the chip lands in both
- * at once instead of drifting between two copies.
+ * they share one chip: the truncated display, the tag underline, and the
+ * wrench menu. What differs between them is configuration — which page the
+ * explorer entry opens (the site's own address page for a wallet, Tronscan's
+ * contract page for a contract), which tool pages the menu offers, the wording
+ * of the menu entries, and whether a sanctions or freeze tag shows a warning
+ * marker. Each public component passes an {@link IAddressChipKind} describing
+ * that, so a fix to the chip lands in both at once instead of drifting between
+ * two copies.
  *
  * Every chip shows exactly one icon after the address: the wrench from the
  * shared `ChipToolsMenu`. Copying the address and opening its page are the
@@ -80,6 +81,16 @@ export interface IAddressChipKind {
     toolsLabel: string;
     /** Tool pages the menu offers below copy and explorer, in menu order. May be empty. */
     forwardTools: readonly IForwardableTool[];
+    /**
+     * Show the warning marker when the address carries a sanctions or freeze
+     * tag. The marker warns a reader against sending funds to the address, so
+     * it belongs on a chip that shows a party to a transfer or action. A chip
+     * that names a contract, such as a token, turns it off: the USDT contract
+     * is itself on Tether's blacklist, and a marker keyed on the contract's
+     * tags would sit beside every mention of the token. The tags still show in
+     * the tooltip and the dotted underline either way.
+     */
+    showTagWarnings: boolean;
 }
 
 /**
@@ -198,10 +209,14 @@ export function AddressChip({
 
     const display = label ?? truncateAddress(address);
     const isTagged = tags.length > 0;
-    // Which of this address's tags are sanctions or freeze assertions. Memoized
-    // on the resolved tag array rather than recomputed each render: the chip
-    // re-renders on menu opens and tooltip hovers, none of which change the tags.
-    const warnings = useMemo(() => getAddressTagWarnings(tags), [tags]);
+    // Which of this address's tags are sanctions or freeze assertions, or none
+    // when this kind of chip shows no warning marker. Memoized on the resolved
+    // tag array rather than recomputed each render: the chip re-renders on menu
+    // opens and tooltip hovers, none of which change the tags.
+    const warnings = useMemo(
+        () => (kind.showTagWarnings ? getAddressTagWarnings(tags) : []),
+        [kind.showTagWarnings, tags]
+    );
     // Tags ride in the tooltip rather than beside the chip: they are context for
     // "which address is this", and a chip that grew inline chips would reflow
     // every dense table it sits in. A tagged address instead advertises itself
