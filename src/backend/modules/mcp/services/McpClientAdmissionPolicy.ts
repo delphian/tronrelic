@@ -27,12 +27,25 @@ import { WindowedLogLimiter } from '../../../lib/WindowedLogLimiter.js';
 /**
  * Hosts whose metadata documents the OAuth server accepts.
  *
- * `claude.ai` serves the documents for Claude and for Claude Code. To admit
- * another app, find the address it presented in the refusal entries on the
- * Logs tab of `/system/mcp`, confirm the host belongs to the app's vendor,
- * and add that host here.
+ * Each host serves the documents for these apps:
+ * - `claude.ai`: Claude, at `https://claude.ai/oauth/mcp-oauth-client-metadata`,
+ *   and Claude Code, at `https://claude.ai/oauth/claude-code-client-metadata`.
+ * - `chatgpt.com`: OpenAI's Codex CLI, at
+ *   `https://chatgpt.com/oauth/codex/client.json`.
+ * - `opencode.ai`: OpenCode, at
+ *   `https://opencode.ai/oauth/opencode/client.json`.
+ * - `antigravity.google`: Google's Antigravity CLI, app, and IDE (2.6.0 or
+ *   later), at `https://antigravity.google/oauth/client-metadata.json`.
+ *   Antigravity's Remote Agents send no document and cannot connect.
+ *
+ * A host is admitted whole, so every document its vendor publishes there is
+ * accepted, not only the one named here.
+ *
+ * To admit another app, find the address it presented in the refusal entries
+ * on the Logs tab of `/system/mcp`, confirm the host belongs to the app's
+ * vendor, and add that host here.
  */
-export const MCP_ALLOWED_CLIENT_HOSTS: readonly string[] = ['claude.ai'];
+export const MCP_ALLOWED_CLIENT_HOSTS: readonly string[] = ['claude.ai', 'chatgpt.com', 'opencode.ai', 'antigravity.google'];
 
 /** Length of one refusal-log window. Each address is logged once per window. */
 export const REFUSAL_LOG_WINDOW_MS = 60 * 60 * 1000;
