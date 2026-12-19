@@ -3,8 +3,10 @@
  *
  * Every section is a core Panel and every list of figures is a core table,
  * figure list, or stat tile, so this file only covers what those components do
- * not: the directional value colours, the monospace address, a few cell
- * wrapping rules, the one-line notices, and the flow chart's filter controls.
+ * not: the directional value colours, a token amount beside its contract chip,
+ * a few cell wrapping rules, the one-line notices and scope captions, and the
+ * flow chart's filter controls. Addresses, tokens, and transaction ids are the
+ * core chips, which style themselves.
  * Tokens only.
  */
 
@@ -56,6 +58,17 @@
     line-height: var(--line-height-normal);
 }
 
+/* Names the counterparty the activity calendar is scoped to, on its own line
+   above the heatmap. A block container rather than the panel's meta paragraph,
+   because the address chip's tools menu is a <div> and a <div> inside a <p> is
+   invalid markup. The chip is inline-flex, so it follows the lead-in word. */
+.calendar_scope {
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    color: var(--color-text-muted);
+    line-height: var(--line-height-normal);
+}
+
 /* Asset symbol in the holdings table. */
 .asset {
     font-weight: var(--font-weight-semibold);
@@ -93,16 +106,11 @@
     font-weight: var(--font-weight-semibold);
 }
 
-.address {
-    font-family: var(--font-mono);
-    font-size: var(--font-size-body-sm);
-}
-
-/* Resolved address label — a human name (exchange, pool), so regular type
-   rather than the monospace address treatment. */
-.address_label {
-    font-size: var(--font-size-body-sm);
-    font-weight: var(--font-weight-medium);
+/* A token amount in the feed: the figure, then the token's contract chip. */
+.token_amount {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-2xs);
 }
 
 /* Feed data columns (amount / counterparty / when / status). On non-mobile

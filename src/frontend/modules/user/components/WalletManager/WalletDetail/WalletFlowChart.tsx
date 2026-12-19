@@ -11,7 +11,8 @@
  * A counterparty dropdown — populated from the wallet's top counterparties (the
  * same ranked-by-frequency list the counterparties table shows) — scopes the flow
  * to money moved with a single address, so "how much do I move with this exchange"
- * reads off the same green-up/red-down chart.
+ * reads off the same green-up/red-down chart. The parent holds that choice, because
+ * the activity calendar below the chart is scoped to the same counterparty.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -74,6 +75,14 @@ interface IWalletFlowChartProps {
      * truncated address on a miss) that the table does.
      */
     labels?: Record<string, string>;
+    /**
+     * The chosen counterparty; empty means all counterparties. Held by the
+     * parent rather than here, because the activity calendar follows the same
+     * choice.
+     */
+    counterparty: string;
+    /** Notified with the newly chosen counterparty address, or '' for all. */
+    onCounterpartyChange: (counterparty: string) => void;
 }
 
 /**
@@ -386,10 +395,9 @@ function FlowFiltersDialog({ counterparties, labels, initialCounterparty, initia
  * @param props - {@link IWalletFlowChartProps}.
  * @returns The flow chart section.
  */
-export function WalletFlowChart({ address, flow, counterparties, labels }: IWalletFlowChartProps) {
+export function WalletFlowChart({ address, flow, counterparties, labels, counterparty, onCounterpartyChange }: IWalletFlowChartProps) {
     const [denomination, setDenomination] = useState<FlowDenomination>('trx');
     const [granularity, setGranularity] = useState<FlowGranularity>('month');
-    const [counterparty, setCounterparty] = useState<string>('');
     const [buckets, setBuckets] = useState<IWalletFlowBucket[]>(flow);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -509,7 +517,7 @@ export function WalletFlowChart({ address, flow, counterparties, labels }: IWall
                     initialMax={rangeMax}
                     unit={unit}
                     onApply={(nextCounterparty, min, max) => {
-                        setCounterparty(nextCounterparty);
+                        onCounterpartyChange(nextCounterparty);
                         setRangeMin(min);
                         setRangeMax(max);
                     }}
@@ -540,7 +548,7 @@ export function WalletFlowChart({ address, flow, counterparties, labels }: IWall
                     labels={labels}
                     value={counterparty}
                     disabled={loading}
-                    onChange={setCounterparty}
+                    onChange={onCounterpartyChange}
                 />
                 <AxisRangeFields
                     min={rangeMin}

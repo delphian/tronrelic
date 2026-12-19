@@ -13,7 +13,9 @@
  *
  * The holdings panel is a positions table with right-aligned tabular figures,
  * including each asset's share of net worth, which states the allocation
- * exactly in a fraction of the space a donut chart would take.
+ * exactly in a fraction of the space a donut chart would take. A TRC-20 asset
+ * is named by its contract chip labelled with the symbol, because a symbol
+ * alone proves nothing: anyone can deploy a contract that calls itself USDT.
  *
  * The chart panel plots net worth over time with a 1M/3M/1Y/All range selector
  * that filters the returned series client-side — an honest zoom over data
@@ -28,7 +30,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import type { IPortfolioSummary, IPortfolioBalancePoint } from '@/types';
+import { PRICE_ASSET_TRX, type IPortfolioSummary, type IPortfolioBalancePoint } from '@/types';
 import { TrendingUp, TrendingDown, Hourglass } from 'lucide-react';
 import { LineChart } from '../../../../../features/charts';
 import { Panel } from '../../../../../components/ui/Panel';
@@ -36,6 +38,7 @@ import { StatGrid, StatTile, type StatTileTone } from '../../../../../components
 import { SegmentedControl } from '../../../../../components/ui/SegmentedControl';
 import { ClientTime } from '../../../../../components/ui/ClientTime';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../../../../components/ui/Table';
+import { TronContractAddress } from '../../../../../components/ui/TronContractAddress';
 import { Stack } from '../../../../../components/layout';
 import styles from './WalletDetail.module.scss';
 
@@ -348,7 +351,11 @@ export function PortfolioHero({ summary }: IPortfolioHeroProps) {
                                 const fraction = allocationByAsset.get(holding.asset);
                                 return (
                                     <Tr key={holding.asset}>
-                                        <Td className={styles.asset}>{holding.symbol}</Td>
+                                        <Td className={styles.asset}>
+                                            {holding.asset === PRICE_ASSET_TRX
+                                                ? holding.symbol
+                                                : <TronContractAddress address={holding.asset} label={holding.symbol} />}
+                                        </Td>
                                         <Td numeric>{formatQty(holding.quantity)}</Td>
                                         <Td numeric muted>{holding.priceUsd !== null ? formatPrice(holding.priceUsd) : '—'}</Td>
                                         <Td numeric>{priced ? formatUsd(holding.valueUsd) : '—'}</Td>

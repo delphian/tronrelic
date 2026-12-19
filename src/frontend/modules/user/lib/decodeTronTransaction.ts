@@ -21,6 +21,18 @@ import { formatTokenAmount, formatTrxFromSun } from './walletFormat';
 export type TransactionDirection = 'in' | 'out' | 'self' | 'none';
 
 /**
+ * The TRC-20 token a decoded transfer moved. Kept apart from the amount so the
+ * feed can name the token with the contract chip: the symbol alone proves
+ * nothing, because anyone can deploy a contract that calls itself USDT.
+ */
+export interface IDecodedToken {
+    /** Base58 address of the token contract. */
+    contractAddress: string;
+    /** The symbol the contract reports, shown as the chip's label. */
+    symbol: string;
+}
+
+/**
  * The decoded, render-ready view of one transaction.
  */
 export interface IDecodedTransaction {
@@ -28,8 +40,14 @@ export interface IDecodedTransaction {
     label: string;
     /** Value movement relative to the viewed wallet, for colour/iconography. */
     direction: TransactionDirection;
-    /** Formatted primary amount (`"250 USDT"`, `"1,000 TRX"`), or empty when the type carries none. */
+    /**
+     * Formatted primary amount, or empty when the type carries none. A TRX
+     * amount carries its unit (`"1,000 TRX"`); a token amount is the figure
+     * alone (`"250"`), and {@link token} names its unit.
+     */
     amount: string;
+    /** The token a TRC-20 transfer moved; absent for every other type. */
+    token?: IDecodedToken;
 }
 
 /**
@@ -82,10 +100,16 @@ export function decodeTronTransaction(tx: IBlockTransaction, wallet: string): ID
             // (swap, approval, mint) we cannot name precisely.
             const symbol = typeof token?.symbol === 'string' ? token.symbol : undefined;
             const rawValue = token?.value;
-            if (symbol && rawValue !== undefined) {
+            const contractAddress = tx.contract?.address;
+            if (symbol && rawValue !== undefined && contractAddress) {
                 const decimals = typeof token?.decimals === 'number' ? token.decimals : 0;
-                const amount = formatTokenAmount(Number(rawValue), decimals, symbol);
-                return { label: sent ? `Sent ${symbol}` : `Received ${symbol}`, direction, amount };
+                const amount = formatTokenAmount(Number(rawValue), decimals);
+                return {
+                    label: sent ? `Sent ${symbol}` : `Received ${symbol}`,
+                    direction,
+                    amount,
+                    token: { contractAddress, symbol }
+                };
             }
             return { label: 'Contract call', direction, amount: '' };
         }

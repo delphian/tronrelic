@@ -171,6 +171,44 @@ export class AccountHistoryUserController {
     };
 
     /**
+     * GET /me/wallets/:address/calendar — activity-calendar buckets for ONE wallet
+     * the caller owns, optionally scoped by `?counterparty=` to the transactions
+     * with one address. Backs the profile calendar when the flow chart's
+     * counterparty dropdown is set, so both panels describe the same
+     * counterparty. Same ownership gate as the summary route: an unowned
+     * `:address` returns 404. The service ignores a malformed counterparty, so it
+     * is forwarded as-is.
+     *
+     * @param req - Express request; `req.userId` from `requireLogin`, `:address` the wallet, `counterparty` query param.
+     * @param res - Express response; emits `{ calendar }`.
+     */
+    getMyWalletCalendar = async (req: Request, res: Response): Promise<void> => {
+        try {
+            const userId = req.userId;
+            if (!userId) {
+                res.status(401).json({ error: 'Authentication required' });
+                return;
+            }
+
+            const address = String(req.params.address ?? '').trim();
+            if (!(await this.ownsWallet(userId, address))) {
+                res.status(404).json({ error: 'Wallet not found' });
+                return;
+            }
+
+            const counterparty = String(req.query.counterparty ?? '').trim() || undefined;
+            const calendar = await this.service.getWalletCalendar(address, counterparty);
+            res.json({ calendar });
+        } catch (error) {
+            this.logger.error({ error }, 'Failed to read wallet calendar');
+            res.status(500).json({
+                error: 'Failed to read wallet calendar',
+                message: error instanceof Error ? error.message : 'Unknown error'
+            });
+        }
+    };
+
+    /**
      * GET /me/wallets/:address/transactions — a page of the decoded transaction
      * feed for ONE wallet the caller owns. Same ownership gate as the summary:
      * unowned addresses 404. `limit`/`offset` come from the query string and are
