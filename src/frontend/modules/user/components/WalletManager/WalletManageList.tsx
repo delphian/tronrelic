@@ -18,11 +18,9 @@ import { Wallet, Star, Unlink, ChevronDown, ChevronUp } from 'lucide-react';
 import type { IAccountIngestionProgress, ILinkedWallet } from '@/types';
 import { Panel } from '../../../../components/ui/Panel';
 import { Button } from '../../../../components/ui/Button';
-import { CopyButton } from '../../../../components/ui/CopyButton';
-import { Tooltip } from '../../../../components/ui/Tooltip';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../../../components/ui/Table';
 import { ClientTime } from '../../../../components/ui/ClientTime';
-import { truncateAddress } from '../../lib/walletFormat';
+import { TronAddress } from '../../../../components/ui/TronAddress';
 import { describeHistoryStatus } from '../../lib/walletHistoryStatus';
 import styles from './WalletManager.module.scss';
 
@@ -121,14 +119,7 @@ export function WalletManageList({
                                             {wallet.isPrimary && (
                                                 <Star size={12} aria-label="Primary wallet" style={{ color: 'var(--color-warning)' }} />
                                             )}
-                                            <Tooltip content={wallet.address}>
-                                                <span className={styles.address}>{truncateAddress(wallet.address)}</span>
-                                            </Tooltip>
-                                            <CopyButton
-                                                value={wallet.address}
-                                                size="xs"
-                                                aria-label="Copy wallet address"
-                                            />
+                                            <TronAddress address={wallet.address} />
                                         </span>
                                     </Td>
                                     <Td muted className={styles.nowrap}>

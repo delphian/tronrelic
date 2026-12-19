@@ -10,7 +10,7 @@
 import type { IWalletCounterparty } from '@/types';
 import { Panel } from '../../../../../components/ui/Panel';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../../../../../components/ui/Table';
-import { AddressDisplay } from './WalletDetailPrimitives';
+import { TronAddress } from '../../../../../components/ui/TronAddress';
 import { formatCount, formatTrxFromSun } from '../../../lib/walletFormat';
 import styles from './WalletDetail.module.scss';
 
@@ -49,7 +49,7 @@ export function WalletCounterparties({ counterparties, labels }: IWalletCounterp
                         {counterparties.map((counterparty) => (
                             <Tr key={counterparty.address}>
                                 <Td>
-                                    <AddressDisplay
+                                    <TronAddress
                                         address={counterparty.address}
                                         label={labels?.[counterparty.address]}
                                     />

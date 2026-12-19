@@ -784,6 +784,34 @@ export class AccountHistoryService implements IAccountHistoryService {
     }
 
     /**
+     * Read only the activity-calendar buckets, optionally scoped to one
+     * counterparty, backing the profile calendar when the flow chart's
+     * counterparty dropdown is set. The summary still carries the unfiltered
+     * calendar for the first render; this serves the redraw. Mirrors
+     * {@link getWalletFlow}'s guards: the address is validated, a ClickHouse-less
+     * deploy returns an empty calendar, and a counterparty that is not itself a
+     * base58 address is dropped, so the calendar falls back to unfiltered rather
+     * than erroring. Authorization is the caller's responsibility.
+     *
+     * @param address - Base58 account whose activity to count.
+     * @param counterparty - Optional base58 address to scope the counts to; omit for all counterparties.
+     * @returns Day buckets over the calendar window, oldest first.
+     */
+    public async getWalletCalendar(address: string, counterparty?: string): Promise<IActivityCalendarBucket[]> {
+        const normalized = String(address ?? '').trim();
+        if (!TRON_ADDRESS_PATTERN.test(normalized)) {
+            throw new Error('address must be a base58 TRON address (T...)');
+        }
+        if (!this.clickhouse) {
+            return [];
+        }
+        const normalizedCounterparty = String(counterparty ?? '').trim();
+        const scopedCounterparty = TRON_ADDRESS_PATTERN.test(normalizedCounterparty) ? normalizedCounterparty : undefined;
+        const calendar = await this.queryActivityCalendar(normalized, scopedCounterparty);
+        return calendar;
+    }
+
+    /**
      * The shared outbound-TRC20 dedup predicate, a SQL boolean fragment true for
      * rows to keep. An outbound TRC20 transfer is stored twice (a native `'tx'` row
      * and a decoded `'trc20'` row with the same `tx_id`); every summary aggregate
@@ -798,22 +826,45 @@ export class AccountHistoryService implements IAccountHistoryService {
     }
 
     /**
+     * The other side of a transaction row as a SQL expression: `to_address` when
+     * the wallet sent, `from_address` when it received. The top-counterparties
+     * table and the counterparty-scoped calendar both use it, so a calendar scoped
+     * to a counterparty from that table counts exactly the rows the table counted
+     * for it. The fragment references the `{address:String}` bind param.
+     */
+    private static counterpartyExpr(): string {
+        return 'if(from_address = {address:String}, to_address, from_address)';
+    }
+
+    /**
      * Per-day deduped transaction counts over the recent window, feeding the
      * heatmap. `toDate` buckets in UTC so the day labels match the all-time stats
      * and never drift with the server timezone.
      *
+     * An optional `counterparty` keeps only rows whose other side, by
+     * {@link counterpartyExpr}, is that address. It is passed as a bind param, and
+     * the caller only forwards a value it has already validated as a base58
+     * address.
+     *
      * @param address - Base58 account to summarize.
+     * @param counterparty - Optional base58 address to scope the counts to; omit for all counterparties.
      * @returns Day buckets ordered oldest first.
      */
-    private async queryActivityCalendar(address: string): Promise<IActivityCalendarBucket[]> {
+    private async queryActivityCalendar(address: string, counterparty?: string): Promise<IActivityCalendarBucket[]> {
+        const counterpartyFilter = counterparty
+            ? ` AND ${AccountHistoryService.counterpartyExpr()} = {counterparty:String}`
+            : '';
+        const params: Record<string, string | number> = counterparty
+            ? { address, windowDays: CALENDAR_WINDOW_DAYS, counterparty }
+            : { address, windowDays: CALENDAR_WINDOW_DAYS };
         const rows = await this.clickhouse!.query<{ day: string; count: string | number }>(
             `SELECT toString(toDate(timestamp)) AS day, count() AS count
              FROM ${TRANSACTIONS_TABLE} FINAL
              WHERE account = {address:String} AND ${AccountHistoryService.dedupeFilter()}
-                   AND timestamp >= now() - toIntervalDay({windowDays:UInt32})
+                   AND timestamp >= now() - toIntervalDay({windowDays:UInt32})${counterpartyFilter}
              GROUP BY day
              ORDER BY day ASC`,
-            { address, windowDays: CALENDAR_WINDOW_DAYS }
+            params
         );
         const calendar = rows.map((row) => ({ day: String(row.day), count: Number(row.count ?? 0) }));
         return calendar;
@@ -975,17 +1026,16 @@ export class AccountHistoryService implements IAccountHistoryService {
 
     /**
      * The top counterparties by transaction count. The counterparty is the other
-     * side of each row — `to_address` when the wallet sent, `from_address` when it
-     * received — so the `if(...)` expression is repeated in the WHERE clause to
-     * drop self-transfers and empty addresses (referencing a SELECT alias in WHERE
-     * is not portable). This ranked table is the consumer-friendly stand-in for a
-     * force-directed address graph.
+     * side of each row, by {@link counterpartyExpr}, so that expression is repeated
+     * in the WHERE clause to drop self-transfers and empty addresses (referencing a
+     * SELECT alias in WHERE is not portable). This ranked table is the
+     * consumer-friendly stand-in for a force-directed address graph.
      *
      * @param address - Base58 account to summarize.
      * @returns Up to {@link TOP_COUNTERPARTIES} counterparties, most-frequent first.
      */
     private async queryTopCounterparties(address: string): Promise<IWalletCounterparty[]> {
-        const counterparty = `if(from_address = {address:String}, to_address, from_address)`;
+        const counterparty = AccountHistoryService.counterpartyExpr();
         const rows = await this.clickhouse!.query<Record<string, string | number>>(
             `SELECT ${counterparty} AS counterparty,
                     count() AS tx_count,

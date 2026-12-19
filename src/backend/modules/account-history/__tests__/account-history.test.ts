@@ -342,6 +342,39 @@ describe('AccountHistoryService', () => {
         );
     });
 
+    /**
+     * The calendar scoped by the flow chart's counterparty dropdown must count the
+     * same rows the top-counterparties table counted for that address, so both
+     * reads have to use the one "other side of the row" expression. A malformed
+     * counterparty must fall back to the unfiltered calendar, not reach SQL.
+     */
+    it('getWalletCalendar scopes by counterparty with the top-counterparties expression', async () => {
+        expect(await buildService(null).getWalletCalendar(VALID_ADDRESS, VALID_ADDRESS)).toEqual([]);
+
+        AccountHistoryService.resetForTests();
+        const clickhouse = {
+            query: vi.fn().mockResolvedValue([{ day: '2024-01-02', count: '3' }]),
+            insert: vi.fn()
+        } as unknown as IClickHouseService;
+        AccountHistoryService.setDependencies({ database: createMockDatabaseService(), clickhouse, provider: null, emitter: undefined, logger: createSilentLogger() });
+        const service = AccountHistoryService.getInstance();
+        const counterparty = 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7';
+
+        const calendar = await service.getWalletCalendar(VALID_ADDRESS, counterparty);
+
+        expect(calendar).toEqual([{ day: '2024-01-02', count: 3 }]);
+        expect(clickhouse.query).toHaveBeenLastCalledWith(
+            expect.stringContaining('if(from_address = {address:String}, to_address, from_address) = {counterparty:String}'),
+            expect.objectContaining({ address: VALID_ADDRESS, counterparty })
+        );
+
+        await service.getWalletCalendar(VALID_ADDRESS, 'not-an-address');
+        expect(clickhouse.query).toHaveBeenLastCalledWith(
+            expect.not.stringContaining('{counterparty:String}'),
+            expect.not.objectContaining({ counterparty: expect.anything() })
+        );
+    });
+
     it('runIngestionTick is a no-op without ClickHouse and never calls the provider', async () => {
         const provider: IAccountHistoryProvider = { id: 'test', fetchPage: vi.fn(), fetchAccountSnapshot: vi.fn(), fetchInternalTransfersPage: vi.fn(async () => ({ transfers: [], nextFingerprint: undefined })), fetchTokenTransferLegs: vi.fn(async () => []) };
         const service = buildService(provider);

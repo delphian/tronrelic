@@ -10,7 +10,13 @@
  * from hand-rolling fetches.
  */
 
-import type { FlowGranularity, IAccountTransactionPage, IWalletActivitySummary, IWalletFlowBucket } from '@/types';
+import type {
+    FlowGranularity,
+    IAccountTransactionPage,
+    IActivityCalendarBucket,
+    IWalletActivitySummary,
+    IWalletFlowBucket
+} from '@/types';
 import { parseJsonResponse } from './http';
 
 /**
@@ -85,6 +91,30 @@ export async function fetchWalletFlow(
         })
     );
     return body.flow;
+}
+
+/**
+ * Fetch the activity-calendar buckets for one wallet the caller owns, scoped to
+ * one counterparty. Backs the calendar when the flow chart's counterparty
+ * dropdown is set: the summary's `calendar` is always unfiltered, so a scoped
+ * calendar has to come from here.
+ *
+ * @param address - The base58 wallet whose activity to count.
+ * @param counterparty - Optional base58 address to scope the counts to; omit for all counterparties.
+ * @returns Per-day transaction counts over the calendar window, oldest first.
+ */
+export async function fetchWalletCalendar(address: string, counterparty?: string): Promise<IActivityCalendarBucket[]> {
+    const params = new URLSearchParams();
+    if (counterparty) {
+        params.set('counterparty', counterparty);
+    }
+    const query = params.toString();
+    const body = await parseJsonResponse<{ calendar: IActivityCalendarBucket[] }>(
+        await fetch(`/api/account-history/me/wallets/${encodeURIComponent(address)}/calendar${query ? `?${query}` : ''}`, {
+            cache: 'no-store'
+        })
+    );
+    return body.calendar;
 }
 
 /**

@@ -772,6 +772,25 @@ export interface IAccountHistoryService {
     getWalletFlow(address: string, granularity: FlowGranularity, counterparty?: string): Promise<IWalletFlowBucket[]>;
 
     /**
+     * Read only the activity-calendar buckets for one account, optionally scoped
+     * to one counterparty. Split out from {@link getWalletSummary} so that picking
+     * a counterparty in the profile's flow chart can redraw the calendar for the
+     * same address without re-running the whole summary, which always carries the
+     * unfiltered calendar for the first render.
+     *
+     * A counterparty is the other side of a transaction, worked out the same way
+     * the summary's top counterparties are, so a calendar scoped to one of them
+     * counts the same transactions that counterparty's `txCount` does, within the
+     * calendar's window. An absent, empty, or malformed value leaves the calendar
+     * unfiltered. Authorization is the caller's responsibility.
+     *
+     * @param address - Base58 address whose activity to count.
+     * @param counterparty - Optional base58 address to scope the counts to; omit for all counterparties.
+     * @returns Per-day transaction counts over the calendar window, oldest first.
+     */
+    getWalletCalendar(address: string, counterparty?: string): Promise<IActivityCalendarBucket[]>;
+
+    /**
      * Read the most recent on-chain balance/resource snapshot for an account,
      * including per-token balances. Returns null when none has been captured yet.
      * Backs current-holdings valuation and anchors the balance-over-time series.

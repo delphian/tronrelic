@@ -46,17 +46,18 @@ export function formatTrxFromSun(sun: number): string {
 }
 
 /**
- * Format a raw integer token amount (decimals unapplied) as a human string with
- * its symbol, applying the token's decimal places.
+ * Format a raw integer token amount (decimals unapplied) as a human figure,
+ * applying the token's decimal places. The symbol is left off because the
+ * caller names the token with the contract chip, which shows the symbol as its
+ * label.
  *
  * @param raw - The raw integer token amount.
  * @param decimals - The token's decimal places.
- * @param symbol - The token symbol to append (e.g. `USDT`).
- * @returns A grouped token string, e.g. `"250 USDT"`.
+ * @returns A grouped figure, e.g. `"250"`.
  */
-export function formatTokenAmount(raw: number, decimals: number, symbol: string): string {
+export function formatTokenAmount(raw: number, decimals: number): string {
     const value = raw / Math.pow(10, decimals);
-    return `${formatNumber(value, WALLET_FIGURE_LANGUAGE, { maximumFractionDigits: decimals })} ${symbol}`;
+    return formatNumber(value, WALLET_FIGURE_LANGUAGE, { maximumFractionDigits: decimals });
 }
 
 /**
@@ -82,9 +83,12 @@ export function usdtFromRaw(raw: number): number {
 }
 
 /**
- * Abbreviate a long base58 address to a glanceable `head…tail` form, so a
- * counterparty table or feed row stays scannable without losing the ends users
- * recognise an address by.
+ * Abbreviate a long base58 address to a glanceable `head…tail` form for places
+ * that can hold only plain text. Anywhere else an address renders through the
+ * core `TronAddress` chip. Two places in the wallet view cannot: a native
+ * `<option>`, which holds text only, and the scope switcher's wallet buttons,
+ * because the chip carries its own menu button and a button cannot sit inside
+ * another.
  *
  * @param address - The full base58 address.
  * @returns The abbreviated address, or the original when already short.

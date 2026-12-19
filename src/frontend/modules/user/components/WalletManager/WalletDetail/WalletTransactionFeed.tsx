@@ -4,7 +4,12 @@
  * @fileoverview The decoded transaction feed — the workhorse panel.
  *
  * Turns the raw ledger into human-readable rows ("Sent 250 USDT", "Delegated
- * resources") rather than dumping hashes and contract types. Rows are grouped
+ * resources") rather than leading with hashes and contract types. Every
+ * identifier in a row renders through its core chip — the counterparty as a
+ * `TronAddress`, a TRC-20 token as a `TronContractAddress` labelled with its
+ * symbol, and the transaction as a `TronTransactionId` — so each one can be
+ * copied, checked on an explorer, and looks the same as on every other page.
+ * Rows are grouped
  * under day headers so the feed reads as a scannable timeline (a transaction
  * list is an audit surface, so it paginates rather than infinite-scrolls — the
  * user can find, compare, and return to a position). It fetches its own page on
@@ -21,14 +26,19 @@ import { Badge } from '../../../../../components/ui/Badge';
 import { Skeleton } from '../../../../../components/ui/Skeleton';
 import { Pagination } from '../../../../../components/ui/Pagination';
 import { ClientTime } from '../../../../../components/ui/ClientTime';
-import { AddressDisplay } from './WalletDetailPrimitives';
+import { TronAddress } from '../../../../../components/ui/TronAddress';
+import { TronContractAddress } from '../../../../../components/ui/TronContractAddress';
+import { TronTransactionId } from '../../../../../components/ui/TronTransactionId';
 import { fetchWalletTransactions, type IWalletTransactionPage } from '../../../api/account-history-user.api';
-import { decodeTronTransaction } from '../../../lib/decodeTronTransaction';
+import { decodeTronTransaction, type IDecodedToken } from '../../../lib/decodeTronTransaction';
 import { formatCount } from '../../../lib/walletFormat';
 import styles from './WalletDetail.module.scss';
 
 /** Rows per page in the feed. */
 const PAGE_SIZE = 25;
+
+/** Number of columns in a transaction row, so the day header spans all of them. */
+const FEED_COLUMNS = 6;
 
 /** Locale-independent month abbreviations, for hydration-safe day headers (UTC). */
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -167,6 +177,7 @@ export function WalletTransactionFeed({ address }: IWalletTransactionFeedProps) 
                             <Th width="expand">Action</Th>
                             <Th numeric>Amount</Th>
                             <Th>Counterparty</Th>
+                            <Th>Transaction</Th>
                             <Th>When</Th>
                             <Th>Status</Th>
                         </Tr>
@@ -189,9 +200,11 @@ export function WalletTransactionFeed({ address }: IWalletTransactionFeedProps) 
                                     dayHeader={showDayHeader ? day.label : null}
                                     label={decoded.label}
                                     amount={decoded.amount || '—'}
+                                    token={decoded.token}
                                     amountClass={amountClass}
                                     counterparty={counterparty}
                                     counterpartyLabel={counterparty ? labels[counterparty] : undefined}
+                                    txId={tx.txId}
                                     timestamp={tx.timestamp}
                                     status={tx.status}
                                 />
@@ -214,12 +227,16 @@ interface ITransactionRowsProps {
     label: string;
     /** Formatted amount, or an em dash placeholder. */
     amount: string;
+    /** The TRC-20 token the amount is counted in, rendered as its contract chip; absent for TRX and non-transfers. */
+    token?: IDecodedToken;
     /** Directional colour class for the amount cell, if any. */
     amountClass?: string;
     /** Counterparty base58 address, or empty. */
     counterparty: string;
     /** Human-friendly label for the counterparty, when the label service knows it. */
     counterpartyLabel?: string;
+    /** The transaction id, rendered as the core transaction chip. */
+    txId: string;
     /** Row timestamp. */
     timestamp: IBlockTransaction['timestamp'];
     /** Transaction status. */
@@ -234,23 +251,33 @@ interface ITransactionRowsProps {
  * @param props - {@link ITransactionRowsProps}.
  * @returns The (optional header +) transaction row.
  */
-function TransactionRows({ dayHeader, label, amount, amountClass, counterparty, counterpartyLabel, timestamp, status }: ITransactionRowsProps) {
+function TransactionRows({ dayHeader, label, amount, token, amountClass, counterparty, counterpartyLabel, txId, timestamp, status }: ITransactionRowsProps) {
     return (
         <>
             {dayHeader && (
                 <Tr>
-                    <Td colSpan={5}>
+                    <Td colSpan={FEED_COLUMNS}>
                         <span className={styles.day_header}>{dayHeader}</span>
                     </Td>
                 </Tr>
             )}
             <Tr>
                 <Td>{label}</Td>
-                <Td numeric className={amountClass ? `${amountClass} ${styles.feed_cell}` : styles.feed_cell}>{amount}</Td>
+                <Td numeric className={amountClass ? `${amountClass} ${styles.feed_cell}` : styles.feed_cell}>
+                    {token ? (
+                        <span className={styles.token_amount}>
+                            {amount}
+                            <TronContractAddress address={token.contractAddress} label={token.symbol} />
+                        </span>
+                    ) : amount}
+                </Td>
                 <Td className={styles.feed_cell}>
                     {counterparty ? (
-                        <AddressDisplay address={counterparty} label={counterpartyLabel} />
+                        <TronAddress address={counterparty} label={counterpartyLabel} />
                     ) : '—'}
+                </Td>
+                <Td className={styles.feed_cell}>
+                    <TronTransactionId txId={txId} />
                 </Td>
                 <Td muted className={styles.feed_cell}><ClientTime date={timestamp} format="datetime" /></Td>
                 <Td className={styles.feed_cell}>

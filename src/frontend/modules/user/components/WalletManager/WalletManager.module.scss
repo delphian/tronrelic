@@ -4,7 +4,9 @@
  * The scope switcher scrolls sideways rather than wrapping when there are more
  * wallet chips than fit. The linked-wallets section is a core Panel holding a
  * compact table, so the rules below only cover what sits inside its cells: the
- * monospace address with its copy button, and the row's action buttons.
+ * primary star beside the core address chip, and the row's action buttons.
+ * The switcher's wallet buttons draw the address as plain text, because the
+ * chip carries its own button and a button cannot sit inside another.
  * Tokens only.
  */
 
@@ -44,17 +46,11 @@
     flex-shrink: 0;
 }
 
-/* Primary star, address, and copy button kept on one line in the address cell. */
+/* Primary star and the address chip kept on one line in the address cell. */
 .address_row {
     display: inline-flex;
     align-items: center;
     gap: var(--gap-2xs);
-}
-
-.address {
-    font-family: var(--font-mono);
-    font-size: var(--font-size-body-sm);
-    color: var(--color-text);
 }
 
 /* Date and status cells stay on one line so each wallet is one row tall. */

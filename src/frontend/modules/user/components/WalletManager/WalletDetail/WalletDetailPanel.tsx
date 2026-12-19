@@ -118,9 +118,13 @@ export function WalletDetailPanel({ address, progress }: IWalletDetailPanelProps
     const [summaryLabels, setSummaryLabels] = useState<IAddressLabelMap>({});
     const [summaryLoading, setSummaryLoading] = useState(false);
     const [summaryError, setSummaryError] = useState<string | null>(null);
+    // The counterparty chosen in the flow chart, held here because the activity
+    // calendar follows the same choice. Empty means all counterparties.
+    const [counterparty, setCounterparty] = useState('');
 
-    // Reset to Overview and drop the cached activity summary whenever the wallet
-    // changes, so a switch never shows one wallet's activity under another. Doing
+    // Reset to Overview and drop the cached activity summary and counterparty
+    // whenever the wallet changes, so a switch never shows one wallet's activity
+    // under another, or scopes it to the previous wallet's counterparty. Doing
     // this during render (not in an effect) lands the reset before children render
     // and before the lazy-fetch effect runs, so switching wallets while the
     // Activity tab is open can neither flash the prior wallet's data nor fire a
@@ -132,6 +136,7 @@ export function WalletDetailPanel({ address, progress }: IWalletDetailPanelProps
         setSummary(null);
         setSummaryLabels({});
         setSummaryError(null);
+        setCounterparty('');
     }
 
     const isComplete = progress ? describeHistoryStatus(progress).complete : false;
@@ -198,12 +203,19 @@ export function WalletDetailPanel({ address, progress }: IWalletDetailPanelProps
                     ) : (
                         <>
                             <WalletActivityStats stats={summary.stats} resources={summary.resources} />
-                            <WalletActivityCalendar calendar={summary.calendar} />
                             <WalletFlowChart
                                 address={address}
                                 flow={summary.flow}
                                 counterparties={summary.counterparties}
                                 labels={summaryLabels}
+                                counterparty={counterparty}
+                                onCounterpartyChange={setCounterparty}
+                            />
+                            <WalletActivityCalendar
+                                address={address}
+                                calendar={summary.calendar}
+                                counterparty={counterparty}
+                                counterpartyLabel={counterparty ? summaryLabels[counterparty] : undefined}
                             />
                             <WalletCounterparties counterparties={summary.counterparties} labels={summaryLabels} />
                         </>
