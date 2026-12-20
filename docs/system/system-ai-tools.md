@@ -33,7 +33,7 @@ A tool is an [`IAiTool`](../../packages/types/src/ai-tools/IAiTool.ts). Its fiel
 
 | Field | Purpose |
 |---|---|
-| `name` | Unique; matches `^[a-zA-Z0-9_-]{1,64}$`. Lead with the first word of the owning module's or plugin's id (`blockchain-get-transaction`, `blog-propose-post`). Use `tronrelic-` only for a core tool that belongs to the platform rather than one feature. |
+| `name` | Unique; matches `^[a-zA-Z0-9_-]{1,64}$`. Lead with the first word of the owning module's or plugin's id (`blockchain-node-get-transaction`, `blog-propose-post`). Use `tronrelic-` only for a core tool that belongs to the platform rather than one feature. |
 | `title` | The short display name people see in place of `name`: in an MCP client's tool list and permission prompts, and in Anthropic's connector directory, whose review requires one. Sentence case, starting with a verb, two to six plain words that make sense without knowing the codebase (`Compare energy rental prices`, not `Resource Markets Get Prices`), no "TronRelic" prefix, at most 60 characters. This follows the MCP specification's definition of a title as readable "even by those unfamiliar with domain-specific terminology" and the style of GitHub's official MCP server. The model picks tools by `description`, not by title. Optional in the type, but registration logs a warning without one, and clients then see a title generated from the name. |
 | `description` | The dominant factor in selection accuracy. State what it does, when to use and not use it, every parameter, the return shape, and limits. Vague descriptions misfire. |
 | `inputSchema` | JSON Schema, top-level `type: 'object'`. Every property needs a `type` and `description`; set `additionalProperties: false`; list genuinely required params. |
@@ -126,7 +126,7 @@ const tool: IAiTool = {
 
 | Tool | Class | What to copy |
 |---|---|---|
-| `blockchain-get-transaction` (blockchain) | read / internal | Input regex; global rate limiter (`TransactionToolGuard`) + usage stats |
+| `blockchain-node-*` node tools (blockchain) | read / internal / untrusted | The service validates input and throws an error class whose message the tool returns for the model to correct from, while other failures are logged and hidden; page caps kept below the list cap so a page is never cut; rows fitted to a size budget; rate limiting and usage stats left to the governor. See the [blockchain README](../../src/backend/modules/blockchain/README.md#blockchain-node-service-and-tools) |
 | `blockchain-*` chain query tools | read / internal / untrusted | Per-run quota key from the handler `context`; a response envelope with cost, coverage, truncation, and notes; errors written for the model. See [system-chain-query-tools.md](./system-chain-query-tools.md) |
 | logs `tronrelic-query-system-logs` | read / secret | Cursor paging; list view drops the bulky field and points to a detail tool for it |
 | `propose-blog-post` (`trp-blog`) | external / irreversible / forces-curator-review | Writes through `IContentService`; `curationTypeId` binding to a managed type; `publishesToSinks` fan-out to curator-selected sinks |

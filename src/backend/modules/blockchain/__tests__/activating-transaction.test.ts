@@ -297,6 +297,19 @@ describe('TronGridClient.getActivatingTransaction', () => {
         expect(edge?.callerAddress).toBeUndefined();
     });
 
+    it('leaves the signer absent when reading the parent transaction fails', async () => {
+        topLevel.mockResolvedValue({ data: [] });
+        internal.mockResolvedValue({ data: [internalRow()] });
+        transaction.mockRejectedValue(new Error('connect ECONNREFUSED'));
+
+        const edge = await client.getActivatingTransaction(SUBJECT);
+
+        // getTransactionById throws on a transport failure, and that must cost
+        // only the signer, the same as an unreadable transaction does.
+        expect(edge?.activatorAddress).toBe(CONTRACT);
+        expect(edge?.callerAddress).toBeUndefined();
+    });
+
     it('reports co-controllers of the subject and excludes the subject itself', async () => {
         account.mockResolvedValue({
             create_time: CREATE_TIME,
