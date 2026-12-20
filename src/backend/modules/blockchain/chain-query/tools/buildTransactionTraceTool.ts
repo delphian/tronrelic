@@ -40,7 +40,9 @@ import { parseFlag, retentionStart, type ChainAssetType, type IChainTokenFilter,
 import { buildChainResponse, runChainQueryTool } from '../chainQueryResponse.js';
 import type { ChainQuerySession } from '../ChainQuerySession.js';
 import type { IChainQueryToolkit } from '../ChainQueryToolkit.js';
-import { decodeKnownEvent, eventSignature, methodSelector, methodSignature } from '../chainSignatures.js';
+import { methodSelector, methodSignature } from '../chainSignatures.js';
+import { cutText } from '../cutText.js';
+import { describeEventLog } from '../describeEventLog.js';
 import { fromClickHouseTime, utcDay } from '../clickHouseTime.js';
 import { toChainAmount, tokenKey, type IChainTokenInfo } from '../TokenCatalog.js';
 import { priceKey, toUsdValue } from '../UsdPricer.js';
@@ -60,9 +62,6 @@ const MOVEMENT_LIMIT = 200;
 
 /** Most event logs returned when events are asked for. */
 const EVENT_LIMIT = 100;
-
-/** Longest text field returned as is; longer ones are cut, because memos and parameters are written by third parties. */
-const MAX_TEXT = 500;
 
 /** How long one block's window is for the coverage check: one block time. */
 const BLOCK_MS = 3_000;
@@ -407,16 +406,7 @@ LIMIT {limit:UInt32}`,
                         total: eventTotal,
                         returned: events.length,
                         truncated: eventTotal > events.length,
-                        logs: events.map(row => {
-                            const decoded = decodeKnownEvent(row.topics, row.data);
-                            return {
-                                index: Number(row.log_index),
-                                emitter: row.address,
-                                event: row.topics[0] ? eventSignature(row.topics[0]) : null,
-                                fields: decoded?.fields ?? null,
-                                ...(decoded ? {} : { topics: row.topics, data: cut(row.data) })
-                            };
-                        })
+                        logs: events.map(row => describeEventLog(Number(row.log_index), row.address, row.topics, row.data))
                     }
                 }
                 : {})
@@ -477,7 +467,7 @@ function describeCall(type: string, parameter: string, trx: IChainTokenInfo | un
         const created = (typeof value.new_contract === 'object' && value.new_contract !== null ? value.new_contract : {}) as Record<string, unknown>;
         summary = {
             account,
-            name: cut(String(created.name ?? '')) || null,
+            name: cutText(String(created.name ?? '')) || null,
             callValue: toChainAmount(String(created.call_value ?? '0'), trx),
             bytecodeBytes: Math.floor(String(created.bytecode ?? '').length / 2),
             consumeUserResourcePercent: created.consume_user_resource_percent ?? null,
@@ -505,9 +495,9 @@ function describeCall(type: string, parameter: string, trx: IChainTokenInfo | un
 function summarizeField(field: unknown): unknown {
     let result: unknown = field;
     if (typeof field === 'string') {
-        result = HEX_ADDRESS.test(field) ? toAddress(field) : cut(field);
+        result = HEX_ADDRESS.test(field) ? toAddress(field) : cutText(field);
     } else if (typeof field === 'object' && field !== null) {
-        result = cut(JSON.stringify(field));
+        result = cutText(JSON.stringify(field));
     }
     return result;
 }
@@ -526,12 +516,7 @@ function toAddress(value: unknown): string | null {
  */
 function decodeText(hex: string): string | null {
     const text = /^([0-9a-fA-F]{2})+$/.test(hex) ? Buffer.from(hex, 'hex').toString('utf8') : '';
-    return text ? cut(text) : null;
-}
-
-/** Cut a long string so a third party's text cannot fill the response. */
-function cut(text: string): string {
-    return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}… (${text.length} characters)` : text;
+    return text ? cutText(text) : null;
 }
 
 /**

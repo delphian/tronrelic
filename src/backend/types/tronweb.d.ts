@@ -12,6 +12,20 @@ type TronWebUtils = {
     /** Generates a random keypair locally, with no network call. */
     generateAccount: () => { privateKey: string; publicKey: string; address: { base58: string; hex: string } };
   };
+  abi: {
+    /**
+     * ABI-encodes values by their Solidity types, returning `0x`-prefixed hex.
+     * A top-level `address` value may be base58, but an address inside an
+     * array or tuple must already be `0x` hex. Throws when a value does not fit its type.
+     */
+    encodeParams: (types: string[], values: unknown[]) => string;
+    /**
+     * Decodes ABI-encoded `output` (`0x`-prefixed hex) by `types`. Integers
+     * come back as BigNumber objects and addresses as `41`-prefixed hex.
+     * Throws when the data does not decode.
+     */
+    decodeParams: (names: string[], types: string[], output: string, ignoreMethodHash?: boolean) => unknown[];
+  };
 };
 
 declare module 'tronweb' {

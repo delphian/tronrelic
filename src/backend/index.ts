@@ -72,7 +72,8 @@ import { ChainParametersFetcher } from './modules/chain-parameters/chain-paramet
 import { ChainParametersService } from './modules/chain-parameters/chain-parameters.service.js';
 import { BlockchainService } from './modules/blockchain/blockchain.service.js';
 import { TransactionDetailService } from './modules/blockchain/transaction-detail.service.js';
-import { registerTransactionAiTools } from './modules/blockchain/transaction-ai-tools.js';
+import { BlockchainNodeService } from './modules/blockchain/node/BlockchainNodeService.js';
+import { registerNodeAiTools } from './modules/blockchain/node/registerNodeAiTools.js';
 import { registerChainQueryAiTools } from './modules/blockchain/chain-query/registerChainQueryAiTools.js';
 import { createAddressActivityReader } from './modules/blockchain/chain-query/AddressActivityReader.js';
 import { createCounterpartyChainReader } from './modules/blockchain/chain-query/CounterpartyChainReader.js';
@@ -491,10 +492,17 @@ async function bootstrapInit(): Promise<BootstrapContext> {
     await transactionDetailService.ensureIndexes();
     serviceRegistry.register('transaction-details', transactionDetailService);
 
-    // Expose the transaction-detail lookup to the AI assistant as a read-only,
-    // rate-limited core tool. Watches for the assistant service rather than
-    // resolving it once, since it is a runtime-toggleable plugin.
-    registerTransactionAiTools(serviceRegistry, transactionDetailService);
+    // Live node reads: accounts, delegations, full history, old blocks,
+    // contract events, contracts, and read-only calls, through the same
+    // TronGrid client, so they share its keys, queue, and retries.
+    BlockchainNodeService.setDependencies(TronGridClient.getInstance());
+    const blockchainNodeService = BlockchainNodeService.getInstance();
+    serviceRegistry.register('blockchain-node', blockchainNodeService);
+
+    // Expose the node reads and the transaction lookup to AI agents as
+    // read-only, rate-limited core tools. Watches for the 'ai-tools' registry
+    // rather than resolving it once, since it is published later in startup.
+    registerNodeAiTools(serviceRegistry, blockchainNodeService, transactionDetailService);
 
     // The chain query tools read the ClickHouse `tron` database as the
     // `ai-agent` account. They resolve that account, address tags, and price

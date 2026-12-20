@@ -936,27 +936,29 @@ export class TronGridClient {
      * Returns the transaction's `raw_data` (contract, memo, type) and `ret`
      * (contractRet status). This is the complement to `getTransactionInfo`,
      * which carries the receipt, fee, and block number but not `raw_data`.
-     * Returns null on any error or when the id is unknown so callers can treat
-     * a miss as "not resolvable" rather than throwing.
+     *
+     * Returns null only when the node answers that it has no transaction with
+     * that id. A transport failure throws once the retries are spent, so a
+     * caller can tell a failed request from a missing transaction; reporting a
+     * TronGrid outage as "no such transaction" would be a wrong answer.
+     *
+     * The reply is parsed with exact integers, because a TRC-10 amount in the
+     * parameter can exceed 2^53, and the transaction detail cache stores the
+     * reply as it is.
      *
      * @param txId - Transaction hash to fetch.
-     * @returns The raw transaction, or null.
+     * @returns The raw transaction, or null when the node has none with that id.
      */
     async getTransactionById(txId: string): Promise<TronGridTransaction | null> {
-        try {
-            const tx = await retry(
-                () => this.post<TronGridTransaction>('/wallet/gettransactionbyid', { value: txId }),
-                {
-                    ...blockchainConfig.retry,
-                    onRetry: (attempt, error) => logger.warn({ attempt, error, txId }, 'Retrying TronGrid getTransactionById')
-                }
-            );
-            // An unknown id returns an empty object `{}` (no txID), not an error.
-            return tx?.txID ? tx : null;
-        } catch (error) {
-            logger.error({ error, txId }, 'Failed to fetch transaction by id');
-            return null;
-        }
+        const tx = await retry(
+            () => this.post<TronGridTransaction>('/wallet/gettransactionbyid', { value: txId }, { exactIntegers: true }),
+            {
+                ...blockchainConfig.retry,
+                onRetry: (attempt, error) => logger.warn({ attempt, error, txId }, 'Retrying TronGrid getTransactionById')
+            }
+        );
+        // An unknown id returns an empty object `{}` (no txID), not an error.
+        return tx?.txID ? tx : null;
     }
 
     /**
@@ -1087,19 +1089,36 @@ export class TronGridClient {
         return infos;
     }
 
+    /**
+     * Fetch a single transaction's receipt by id via `/wallet/gettransactioninfobyid`.
+     *
+     * The receipt is written when a block runs the transaction, so it carries
+     * what the signed transaction cannot: the block number and time, the fee,
+     * and the energy and bandwidth used. It does not carry `raw_data`, which is
+     * why `getTransactionById` is the complement.
+     *
+     * A node answers HTTP 200 with an empty object `{}` both for an unknown id
+     * and for a receipt it has not served yet. The second case happens for a
+     * transaction a few seconds old, because TronGrid spreads requests across
+     * nodes that can be a few seconds apart. That reply has no `id` and is
+     * returned as null, because every field a caller reads from a receipt
+     * would be missing from it. A transport failure throws once the retries
+     * are spent, so a caller can tell a failed request from a missing receipt.
+     * The reply is parsed with exact integers, because exchange and internal
+     * transaction amounts can exceed 2^53.
+     *
+     * @param txId - Transaction hash whose receipt to fetch.
+     * @returns The receipt, or null when the node has no receipt for that id.
+     */
     async getTransactionInfo(txId: string): Promise<TronGridTransactionInfo | null> {
-        try {
-            return await retry(
-                () => this.post<TronGridTransactionInfo>('/wallet/gettransactioninfobyid', { value: txId }),
-                {
-                    ...blockchainConfig.retry,
-                    onRetry: (attempt, error) => logger.warn({ attempt, error, txId }, 'Retrying TronGrid getTransactionInfo')
-                }
-            );
-        } catch (error) {
-            logger.error({ error, txId }, 'Failed to fetch transaction info');
-            return null;
-        }
+        const info = await retry(
+            () => this.post<TronGridTransactionInfo>('/wallet/gettransactioninfobyid', { value: txId }, { exactIntegers: true }),
+            {
+                ...blockchainConfig.retry,
+                onRetry: (attempt, error) => logger.warn({ attempt, error, txId }, 'Retrying TronGrid getTransactionInfo')
+            }
+        );
+        return info?.id ? info : null;
     }
 
     async getAccountResource(address: string, visible = true): Promise<TronGridAccountResourceResponse> {
@@ -1607,6 +1626,64 @@ export class TronGridClient {
     }
 
     /**
+     * Send one read request to a java-tron HTTP endpoint, for the blockchain
+     * node service.
+     *
+     * The service reads many endpoints and returns everything each replies,
+     * so it names the endpoint rather than this client growing a method per
+     * endpoint. The request shares the queue, keys, and retries of every other
+     * call. The reply is parsed with exact integers, because an amount in it
+     * can exceed 2^53, and a failure is thrown rather than returned as null,
+     * so an outage never reads as "nothing there".
+     *
+     * @param path - The endpoint, such as `/wallet/getaccount`.
+     * @param payload - The request body.
+     * @returns The reply as the node sent it.
+     * @throws The request's error once the retries are spent.
+     */
+    async nodePost<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+        return retry(
+            () => this.post<T>(path, payload, { exactIntegers: true }),
+            {
+                ...blockchainConfig.retry,
+                onRetry: (attempt, error) => logger.warn({ attempt, error, path }, 'Retrying TronGrid node read')
+            }
+        );
+    }
+
+    /**
+     * Send one read request to TronGrid's indexed `/v1` API, for the
+     * blockchain node service.
+     *
+     * The `/v1` endpoints list an account's history and a contract's events,
+     * which a node alone does not index. Same queue, keys, retries, and exact
+     * integer parsing as {@link nodePost}. A 4xx reply is the index's final
+     * answer about the request, such as a bad cursor, so it is not retried.
+     *
+     * @param path - The endpoint, such as `/v1/accounts/<address>/transactions`.
+     * @param params - The query string parameters.
+     * @returns The reply as the index sent it.
+     * @throws The request's error once the retries are spent.
+     */
+    async indexGet<T>(path: string, params: Record<string, string | number | boolean>): Promise<T> {
+        return retry(
+            () => enqueueRequest(async () => {
+                const response = await httpClient.get<T>(`${BASE_URL}${path}`, {
+                    params,
+                    headers: buildHeaders(),
+                    timeout: 15000,
+                    ...EXACT_INTEGER_RESPONSE
+                });
+                return response.data;
+            }),
+            {
+                ...blockchainConfig.retry,
+                onRetry: (attempt, error) => logger.warn({ attempt, error, path }, 'Retrying TronGrid index read')
+            }
+        );
+    }
+
+    /**
      * Resolve the account that activated `base58Address`, guarding against the
      * top-level feed's blind spot for internally-activated accounts.
      *
@@ -1911,6 +1988,8 @@ export class TronGridClient {
      * A failure returns undefined rather than throwing: the activation edge itself
      * is already resolved and useful, so losing the signer should cost the extra
      * lead, not the hop. The climb then falls back to the contract.
+     * `getTransactionById` throws on a transport failure, so that failure is
+     * caught and logged here.
      *
      * @param txId - Enclosing transaction hash, taken from the internal row.
      * @returns The signer in base58, or undefined when the transaction could not
@@ -1919,9 +1998,13 @@ export class TronGridClient {
     private async resolveTransactionSigner(txId: string | undefined): Promise<string | undefined> {
         let signer: string | undefined;
         if (txId) {
-            const transaction = await this.getTransactionById(txId);
-            const owner = transaction?.raw_data?.contract?.[0]?.parameter?.value?.owner_address;
-            signer = TronGridClient.toBase58Address(typeof owner === 'string' ? owner : null) ?? undefined;
+            try {
+                const transaction = await this.getTransactionById(txId);
+                const owner = transaction?.raw_data?.contract?.[0]?.parameter?.value?.owner_address;
+                signer = TronGridClient.toBase58Address(typeof owner === 'string' ? owner : null) ?? undefined;
+            } catch (error) {
+                logger.warn({ error, txId }, 'Could not read the parent transaction, so the activation edge has no signer');
+            }
         }
         return signer;
     }

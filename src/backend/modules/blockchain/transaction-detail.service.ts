@@ -1,21 +1,28 @@
 /**
  * Read-through cache of full transaction detail, keyed by transaction id.
  *
- * A confirmed TRON transaction is immutable, so its detail is cached
- * permanently in `core_transaction_details`: a hit is an indexed local read; a
- * miss fetches the transaction from the provider (two calls — raw transaction
- * plus receipt), persists it in the clean `IBlockTransaction` shape, and
- * returns it. The cache shape *is* the contract, so there is no legacy-shape
- * mapping and no retention gap.
+ * A confirmed TRON transaction is immutable, so it is cached permanently in
+ * `core_transaction_details`. The cache keeps the provider's two replies, the
+ * signed transaction and its receipt, exactly as they arrived, and
+ * `buildTransactionDetail` decodes them on every read. Keeping the replies
+ * rather than a decoded record means nothing the chain recorded is lost, and
+ * a field the decoder learns later reaches every transaction already cached.
+ *
+ * Only a complete pair is cached. When the provider returns one part and not
+ * the other, the lookup throws `TransactionNotYetAvailableError` and stores
+ * nothing. A provider failure propagates as an error rather than as null, so
+ * no caller mistakes an outage for a missing transaction. A cached document
+ * without both replies, which is the shape older versions stored, is treated
+ * as a miss and replaced.
  *
  * Published on the service registry as `'transaction-details'`. Singleton with
- * injected resources (database + provider), matching the registry convention
- * for `IXxxService` implementations.
+ * injected resources (database + provider).
  */
-import type { IDatabaseService, IBlockTransaction, IResourceUsage, ITransactionDetailService } from '@/types';
+import type { IDatabaseService, ITransactionDetail, ITransactionDetailService } from '@/types';
 import { logger } from './logger.js';
 import { TronGridClient, type TronGridTransaction, type TronGridTransactionInfo } from './tron-grid.client.js';
-import { normalizeContractType, resolveOwnerAddress, resolveRecipient, resolveAmounts, describeContract } from './transaction-parse.js';
+import { buildTransactionDetail } from './buildTransactionDetail.js';
+import { TransactionNotYetAvailableError } from './TransactionNotYetAvailableError.js';
 
 /** Permanent cache collection for resolved transaction detail. */
 const COLLECTION = 'core_transaction_details';
@@ -30,8 +37,36 @@ const TXID_PATTERN = /^[0-9a-fA-F]{64}$/;
  */
 const FILL_CHUNK_SIZE = 25;
 
-/** Stored cache document — the contract shape plus Mongo's id. */
-type CachedTransaction = IBlockTransaction & { _id?: unknown };
+/**
+ * Stored cache document: the provider's two replies as they arrived. Both are
+ * optional on read, because a document written by an older version holds a
+ * decoded summary instead and must be recognised as incomplete.
+ */
+interface ICachedTransaction {
+    txId: string;
+    /** The `/wallet/gettransactionbyid` reply. */
+    transaction?: TronGridTransaction;
+    /** The `/wallet/gettransactioninfobyid` reply. */
+    receipt?: TronGridTransactionInfo;
+    /** When the pair was cached, for an operator reading the collection. */
+    cachedAt?: Date;
+}
+
+/**
+ * What one provider fetch found. A missing transaction and a half-served one
+ * call for different answers, so they are kept apart rather than both
+ * collapsing into null.
+ */
+type FetchOutcome =
+    | { status: 'found'; transaction: ITransactionDetail }
+    | { status: 'not-found' }
+    | { status: 'incomplete' };
+
+/** The transactions a lookup resolved, plus the ids the provider served only part of. */
+interface IResolvedTransactions {
+    transactions: ITransactionDetail[];
+    incomplete: string[];
+}
 
 /**
  * Lazily-populated, permanent transaction-detail lookup service.
@@ -72,8 +107,9 @@ export class TransactionDetailService implements ITransactionDetailService {
 
     /**
      * Create the cache indexes. Idempotent — safe to call once at bootstrap.
-     * The address indexes back per-account retrieval; `txId` is the unique
-     * lookup and dedup key.
+     * `txId` is the unique lookup and dedup key. The two address indexes cover
+     * the summary fields of documents older versions stored; the reply pairs
+     * stored now carry no such fields, so nothing reads them.
      */
     public async ensureIndexes(): Promise<void> {
         await this.database.createIndex(COLLECTION, { txId: 1 }, { unique: true });
@@ -85,163 +121,142 @@ export class TransactionDetailService implements ITransactionDetailService {
      * Resolve a single transaction, cache-first.
      *
      * @param txId - Transaction hash.
-     * @returns The transaction, or null if it cannot be resolved.
+     * @returns The transaction, or null when the provider has no transaction
+     *   with that id.
+     * @throws TransactionNotYetAvailableError when the provider returned only
+     *   part of the transaction, which clears up within seconds.
+     * @throws The provider's error when a request failed, so a caller never
+     *   reads an outage as a missing transaction.
      */
-    public async getTransactionById(txId: string): Promise<IBlockTransaction | null> {
-        const [tx] = await this.getTransactionsByIds([txId]);
-        return tx ?? null;
+    public async getTransactionById(txId: string): Promise<ITransactionDetail | null> {
+        const { transactions, incomplete } = await this.resolve([txId]);
+        if (incomplete.length > 0) {
+            throw new TransactionNotYetAvailableError(txId);
+        }
+        return transactions[0] ?? null;
     }
 
     /**
-     * Resolve many transactions, cache-first. Reads all cache hits in one
-     * indexed `$in` query, then fills only the misses from the provider
-     * concurrently. Returns the transactions that resolved, in no guaranteed
-     * order — map by `txId` if alignment matters.
+     * Resolve many transactions, cache-first. Returns the transactions that
+     * resolved, in no guaranteed order — map by `txId` if alignment matters.
+     * An id the provider served only part of is left out and not cached. A
+     * provider failure rejects the whole call rather than returning a shorter
+     * list that would hide it.
      *
      * @param txIds - Transaction hashes (duplicates are de-duplicated).
      * @returns Resolved transactions.
      */
-    public async getTransactionsByIds(txIds: string[]): Promise<IBlockTransaction[]> {
-        const unique = [...new Set(txIds)].filter(id => id && TXID_PATTERN.test(id));
-        if (unique.length === 0) {
-            return [];
-        }
-
-        const cached = await this.database.find<CachedTransaction>(COLLECTION, { txId: { $in: unique } });
-        const hits = cached.map(stripId);
-        const found = new Set(hits.map(tx => tx.txId));
-
-        const missing = unique.filter(id => !found.has(id));
-
-        // Fill misses in bounded chunks. Each miss issues two provider requests
-        // against a shared, capped queue, so an unbounded fan-out would overflow
-        // it (and starve the sync pipeline) on large batches.
-        const filled: IBlockTransaction[] = [];
-        for (let i = 0; i < missing.length; i += FILL_CHUNK_SIZE) {
-            const chunk = missing.slice(i, i + FILL_CHUNK_SIZE);
-            const results = await Promise.all(chunk.map(id => this.fetchAndCache(id)));
-            for (const tx of results) {
-                if (tx !== null) {
-                    filled.push(tx);
-                }
-            }
-        }
-
-        return [...hits, ...filled];
+    public async getTransactionsByIds(txIds: string[]): Promise<ITransactionDetail[]> {
+        const { transactions } = await this.resolve(txIds);
+        return transactions;
     }
 
     /**
-     * Fetch a transaction's raw data and receipt from the provider, assemble
-     * the clean record, persist it, and return it. Returns null when either
-     * provider call fails to resolve the transaction.
+     * Shared lookup behind both public methods. Reads all cache hits in one
+     * indexed `$in` query and decodes them, then fills only the misses from
+     * the provider concurrently, and reports the half-served ids separately so
+     * the single-id method can say so instead of returning null.
+     *
+     * @param txIds - Transaction hashes; malformed ids are dropped and
+     *   duplicates collapsed.
+     * @returns The resolved transactions and the ids the provider served only
+     *   part of.
      */
-    private async fetchAndCache(txId: string): Promise<IBlockTransaction | null> {
+    private async resolve(txIds: string[]): Promise<IResolvedTransactions> {
+        const resolved: IResolvedTransactions = { transactions: [], incomplete: [] };
+        const unique = [...new Set(txIds)].filter(id => id && TXID_PATTERN.test(id));
+
+        if (unique.length > 0) {
+            const cached = await this.database.find<ICachedTransaction>(COLLECTION, { txId: { $in: unique } });
+            const found = new Set<string>();
+            const stale: string[] = [];
+            for (const doc of cached) {
+                const detail = doc.transaction && doc.receipt ? buildTransactionDetail(doc.transaction, doc.receipt) : null;
+                if (detail) {
+                    resolved.transactions.push(detail);
+                    found.add(doc.txId);
+                } else {
+                    stale.push(doc.txId);
+                }
+            }
+
+            // A document without both replies was written by an older version
+            // and holds only a summary. Remove it so the fill below can store
+            // the complete pair under the unique txId index.
+            if (stale.length > 0) {
+                await this.database.deleteMany(COLLECTION, { txId: { $in: stale } });
+            }
+
+            // Fill misses in bounded chunks. Each miss issues two provider requests
+            // against a shared, capped queue, so an unbounded fan-out would overflow
+            // it (and starve the sync pipeline) on large batches.
+            const missing = unique.filter(id => !found.has(id));
+            for (let i = 0; i < missing.length; i += FILL_CHUNK_SIZE) {
+                const chunk = missing.slice(i, i + FILL_CHUNK_SIZE);
+                const outcomes = await Promise.all(chunk.map(id => this.fetchAndCache(id)));
+                outcomes.forEach((outcome, index) => {
+                    if (outcome.status === 'found') {
+                        resolved.transactions.push(outcome.transaction);
+                    } else if (outcome.status === 'incomplete') {
+                        resolved.incomplete.push(chunk[index]);
+                    }
+                });
+            }
+        }
+
+        return resolved;
+    }
+
+    /**
+     * Fetch a transaction's signed form and receipt from the provider, cache
+     * the pair, and report what was found.
+     *
+     * Only a pair holding both parts is cached, because the cache is permanent
+     * and a transaction missing its receipt would be served without a block
+     * number, fee, or time on every later lookup. A provider failure is not
+     * caught here; it propagates to the caller.
+     *
+     * @param txId - Transaction hash missing from the cache.
+     * @returns `found` with the decoded detail, `not-found` when the provider
+     *   has neither part, or `incomplete` when it returned only one of them.
+     */
+    private async fetchAndCache(txId: string): Promise<FetchOutcome> {
         const [rawTx, info] = await Promise.all([
             this.provider.getTransactionById(txId),
             this.provider.getTransactionInfo(txId)
         ]);
 
-        const tx = this.assemble(rawTx, info);
-        if (!tx) {
-            return null;
+        let outcome: FetchOutcome = { status: 'not-found' };
+        if (rawTx && info) {
+            const detail = buildTransactionDetail(rawTx, info);
+            if (detail) {
+                await this.persist({ txId: rawTx.txID, transaction: rawTx, receipt: info, cachedAt: new Date() });
+                outcome = { status: 'found', transaction: detail };
+            }
+        } else if (rawTx || info) {
+            this.logger.info(
+                { txId, hasTransaction: Boolean(rawTx), hasReceipt: Boolean(info) },
+                'Provider served only part of a transaction; not caching it'
+            );
+            outcome = { status: 'incomplete' };
         }
-
-        await this.persist(tx);
-        return tx;
+        return outcome;
     }
 
     /**
-     * Persist a resolved transaction. Write-once: a duplicate-key race (two
+     * Cache a transaction's two replies. Write-once: a duplicate-key race (two
      * concurrent fills of the same id) is expected and ignored. Other write
      * failures are logged but not thrown — the lookup still returns its data.
+     *
+     * @param doc - The pair to store.
      */
-    private async persist(tx: IBlockTransaction): Promise<void> {
+    private async persist(doc: ICachedTransaction): Promise<void> {
         try {
-            await this.database.insertOne(COLLECTION, { ...tx });
+            await this.database.insertOne(COLLECTION, { ...doc });
         } catch (error) {
-            if ((error as { code?: number }).code === 11000) {
-                return;
+            if ((error as { code?: number }).code !== 11000) {
+                this.logger.warn({ error, txId: doc.txId }, 'Failed to cache transaction detail');
             }
-            this.logger.warn({ error, txId: tx.txId }, 'Failed to cache transaction detail');
         }
     }
-
-    /**
-     * Assemble an `IBlockTransaction` from a raw transaction and its receipt.
-     * Both are required: `raw_data` carries type/parties/amount/memo/status,
-     * the receipt carries the only source of block number, fee, and resource
-     * accounting. Returns null if either is absent or the transaction has no
-     * contract.
-     */
-    private assemble(rawTx: TronGridTransaction | null, info: TronGridTransactionInfo | null): IBlockTransaction | null {
-        if (!rawTx || !info) {
-            return null;
-        }
-
-        const contract = rawTx.raw_data?.contract?.[0];
-        if (!contract) {
-            return null;
-        }
-
-        const contractType = normalizeContractType(contract.type);
-        const value = (contract.parameter?.value ?? {}) as Record<string, unknown>;
-        const ownerAddress = resolveOwnerAddress(value);
-        const recipientAddress = resolveRecipient(contractType, value, ownerAddress);
-        const { rawAmountSun } = resolveAmounts(contractType, value);
-        const isContractCall = contractType === 'TriggerSmartContract' || contractType === 'CreateSmartContract';
-
-        const tx: IBlockTransaction = {
-            txId: rawTx.txID,
-            blockNumber: info.blockNumber,
-            timestamp: new Date(info.blockTimeStamp),
-            type: contractType,
-            status: rawTx.ret?.[0]?.contractRet || info.receipt?.result || 'UNKNOWN',
-            from: { address: ownerAddress },
-            to: { address: recipientAddress },
-            feeSun: info.fee,
-            memo: TronGridClient.decodeMemo(rawTx.raw_data?.data)
-        };
-
-        if (rawAmountSun > 0) {
-            tx.amountSun = rawAmountSun;
-        }
-
-        const energy = toResourceUsage(info.receipt?.energy_usage_total, info.receipt?.energy_fee);
-        if (energy) {
-            tx.energy = energy;
-        }
-
-        const bandwidth = toResourceUsage(info.receipt?.net_usage, info.receipt?.net_fee);
-        if (bandwidth) {
-            tx.bandwidth = bandwidth;
-        }
-
-        if (isContractCall) {
-            tx.contract = describeContract(contractType, value);
-        }
-
-        return tx;
-    }
-}
-
-/** Drop Mongo's `_id` from a cached document so callers receive the clean `IBlockTransaction` contract. */
-function stripId(doc: CachedTransaction): IBlockTransaction {
-    const { _id, ...tx } = doc;
-    return tx;
-}
-
-/**
- * Project chain receipt usage/fee into the clean `IResourceUsage` shape, or
- * undefined when the resource was neither consumed nor charged.
- *
- * @param consumed - Units drawn (`energy_usage_total` or `net_usage`).
- * @param feeSun - TRX burned in sun (`energy_fee` or `net_fee`).
- */
-function toResourceUsage(consumed?: number, feeSun?: number): IResourceUsage | undefined {
-    const units = consumed ?? 0;
-    const fee = feeSun ?? 0;
-    if (!units && !fee) {
-        return undefined;
-    }
-    return { consumed: units, feeSun: fee };
 }

@@ -34,6 +34,7 @@ import { buildChainResponse, runChainQueryTool } from '../chainQueryResponse.js'
 import type { ChainQuerySession } from '../ChainQuerySession.js';
 import type { IChainQueryToolkit } from '../ChainQueryToolkit.js';
 import { fromClickHouseTime } from '../clickHouseTime.js';
+import { cutText } from '../cutText.js';
 import { toChainAmount, tokenKey, type IChainTokenInfo } from '../TokenCatalog.js';
 import { AI_TOOL_NAMES, CHAIN_QUERY_CAPABILITY, SHARED_DESCRIPTION, TRX_TOKEN, windowParams } from './chainQueryToolShared.js';
 
@@ -45,9 +46,6 @@ const MAX_LIMIT = 200;
 
 /** Most ingest gap records returned for one height. */
 const GAP_LIMIT = 5;
-
-/** Longest gap reason returned as is. */
-const MAX_TEXT = 500;
 
 /** How long one block's window is for the coverage check: one block time. */
 const BLOCK_MS = 3_000;
@@ -529,7 +527,7 @@ function describeGaps(gaps: IGapRow[], lastWrittenAt: string | null): IIngestGap
     return gaps.map(row => {
         const recordedAt = fromClickHouseTime(row.recorded_at);
         return {
-            reason: row.reason.length > MAX_TEXT ? `${row.reason.slice(0, MAX_TEXT)}… (${row.reason.length} characters)` : row.reason,
+            reason: cutText(row.reason),
             recordedAt,
             // A comparison with NaN is false, so an unreadable time on either
             // side reads as "not written since" rather than as replaced.

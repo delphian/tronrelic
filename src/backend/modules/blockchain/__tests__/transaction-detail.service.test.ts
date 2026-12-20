@@ -1,13 +1,25 @@
 /**
  * Tests for TransactionDetailService — the read-through, permanently-cached
  * transaction lookup. Covers the orchestration that matters: cache hits avoid
- * the provider, misses fetch-assemble-persist, repeat lookups serve from cache,
- * batches fill only their misses, ids are de-duplicated, and an unresolvable
- * transaction returns null.
+ * the provider, misses fetch both replies and cache them as they arrived,
+ * repeat lookups serve from cache, batches fill only their misses, ids are
+ * de-duplicated, and a transaction the provider has no part of returns null.
+ * The decoding itself is tested in `buildTransactionDetail.test.ts`.
+ *
+ * The failure cases pin the two ways the lookup used to give wrong answers.
+ * A transaction served without its receipt was cached for good with no block
+ * number, fee, or time; it must now throw and cache nothing. A provider
+ * failure was reported as null, which reads as "no such transaction"; it must
+ * now reject.
+ *
+ * A document holding a decoded summary instead of the two replies is the shape
+ * older versions cached. It must be treated as a miss and replaced, or the
+ * transactions cached before the change would never gain their full detail.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { IDatabaseService } from '@/types';
 import { TransactionDetailService } from '../transaction-detail.service.js';
+import { TransactionNotYetAvailableError } from '../TransactionNotYetAvailableError.js';
 import type { TronGridClient, TronGridTransaction, TronGridTransactionInfo } from '../tron-grid.client.js';
 import { createMockDatabaseService } from '../../../tests/vitest/mocks/database-service.js';
 
@@ -29,6 +41,9 @@ function rawTransfer(txId: string): TronGridTransaction {
     return {
         txID: txId,
         raw_data: {
+            ref_block_bytes: '0000',
+            ref_block_hash: '0000000000000000',
+            timestamp: 1_700_000_000_000,
             contract: [{
                 type: 'TransferContract',
                 parameter: { value: { owner_address: HEX_ADDRESS, to_address: HEX_ADDRESS, amount: 1_000_000 } }
@@ -39,14 +54,19 @@ function rawTransfer(txId: string): TronGridTransaction {
 }
 
 /** Build the matching receipt for the given id. */
-function infoFor(txId: string): TronGridTransactionInfo {
+function infoFor(txId: string, blockNumber = 555): TronGridTransactionInfo {
     return {
         id: txId,
         fee: 1100,
-        blockNumber: 555,
+        blockNumber,
         blockTimeStamp: 1_700_000_000_000,
         receipt: { energy_usage_total: 0, energy_fee: 0, net_usage: 268, net_fee: 1100, result: 'SUCCESS' }
     } as TronGridTransactionInfo;
+}
+
+/** Build a cache document in the shape the service stores: both replies as they arrived. */
+function cachedPair(txId: string, blockNumber: number): Record<string, unknown> {
+    return { txId, transaction: rawTransfer(txId), receipt: infoFor(txId, blockNumber), cachedAt: new Date() };
 }
 
 interface MockProvider {
@@ -72,21 +92,12 @@ describe('TransactionDetailService', () => {
     });
 
     it('serves a cache hit without calling the provider', async () => {
-        await database.insertOne(COLLECTION, {
-            txId: TX_CACHED,
-            blockNumber: 999,
-            timestamp: new Date(),
-            type: 'TransferContract',
-            status: 'SUCCESS',
-            from: { address: 'Tfrom' },
-            to: { address: 'Tto' },
-            feeSun: 0,
-            memo: null
-        });
+        await database.insertOne(COLLECTION, cachedPair(TX_CACHED, 999));
 
         const tx = await service.getTransactionById(TX_CACHED);
 
         expect(tx?.blockNumber).toBe(999);
+        expect(tx?.receipt.bandwidth).toEqual({ used: 268, feeSun: 1100 });
         expect(provider.getTransactionById).not.toHaveBeenCalled();
         expect(provider.getTransactionInfo).not.toHaveBeenCalled();
     });
@@ -113,6 +124,19 @@ describe('TransactionDetailService', () => {
         expect(tx?.memo).toBeNull();
     });
 
+    it('caches both replies exactly as the provider sent them', async () => {
+        const rawTx = rawTransfer(TX_MISS);
+        const info = infoFor(TX_MISS);
+        provider.getTransactionById.mockResolvedValue(rawTx);
+        provider.getTransactionInfo.mockResolvedValue(info);
+
+        await service.getTransactionById(TX_MISS);
+
+        const stored = await database.find<Record<string, unknown>>(COLLECTION, { txId: TX_MISS });
+        expect(stored).toHaveLength(1);
+        expect(stored[0]).toMatchObject({ txId: TX_MISS, transaction: rawTx, receipt: info });
+    });
+
     it('persists a miss so the next lookup is a cache hit', async () => {
         provider.getTransactionById.mockResolvedValue(rawTransfer(TX_PERSIST));
         provider.getTransactionInfo.mockResolvedValue(infoFor(TX_PERSIST));
@@ -124,11 +148,26 @@ describe('TransactionDetailService', () => {
         expect(provider.getTransactionInfo).toHaveBeenCalledTimes(1);
     });
 
-    it('fills only the misses in a batch', async () => {
+    it('replaces a document in the older summary shape with the two replies', async () => {
         await database.insertOne(COLLECTION, {
-            txId: TX_BATCH_HIT, blockNumber: 1, timestamp: new Date(), type: 'TransferContract',
+            txId: TX_CACHED, blockNumber: 1, timestamp: new Date(), type: 'TransferContract',
             status: 'SUCCESS', from: { address: 'a' }, to: { address: 'b' }, feeSun: 0, memo: null
         });
+        provider.getTransactionById.mockResolvedValue(rawTransfer(TX_CACHED));
+        provider.getTransactionInfo.mockResolvedValue(infoFor(TX_CACHED));
+
+        const tx = await service.getTransactionById(TX_CACHED);
+
+        expect(tx?.blockNumber).toBe(555);
+        expect(provider.getTransactionById).toHaveBeenCalledTimes(1);
+        const stored = await database.find<Record<string, unknown>>(COLLECTION, { txId: TX_CACHED });
+        expect(stored).toHaveLength(1);
+        expect(stored[0].receipt).toBeDefined();
+        expect(stored[0].from).toBeUndefined();
+    });
+
+    it('fills only the misses in a batch', async () => {
+        await database.insertOne(COLLECTION, cachedPair(TX_BATCH_HIT, 1));
         provider.getTransactionById.mockResolvedValue(rawTransfer(TX_BATCH_MISS));
         provider.getTransactionInfo.mockResolvedValue(infoFor(TX_BATCH_MISS));
 
@@ -149,10 +188,49 @@ describe('TransactionDetailService', () => {
         expect(provider.getTransactionById).toHaveBeenCalledTimes(1);
     });
 
-    it('returns null when the receipt cannot be resolved', async () => {
-        provider.getTransactionById.mockResolvedValue(rawTransfer(TX_GONE));
+    it('returns null when the provider has neither part of the transaction', async () => {
+        provider.getTransactionById.mockResolvedValue(null);
         provider.getTransactionInfo.mockResolvedValue(null);
 
         expect(await service.getTransactionById(TX_GONE)).toBeNull();
+    });
+
+    it('throws and caches nothing when the transaction arrives without its receipt', async () => {
+        provider.getTransactionById.mockResolvedValue(rawTransfer(TX_MISS));
+        provider.getTransactionInfo.mockResolvedValueOnce(null).mockResolvedValueOnce(infoFor(TX_MISS));
+
+        await expect(service.getTransactionById(TX_MISS)).rejects.toBeInstanceOf(TransactionNotYetAvailableError);
+        expect(await database.find(COLLECTION, {})).toHaveLength(0);
+
+        // Nothing was cached, so the next lookup asks the provider again and
+        // gets the complete record once the receipt is served.
+        const tx = await service.getTransactionById(TX_MISS);
+        expect(tx?.blockNumber).toBe(555);
+        expect(provider.getTransactionInfo).toHaveBeenCalledTimes(2);
+    });
+
+    it('throws when the receipt arrives without the transaction', async () => {
+        provider.getTransactionById.mockResolvedValue(null);
+        provider.getTransactionInfo.mockResolvedValue(infoFor(TX_MISS));
+
+        await expect(service.getTransactionById(TX_MISS)).rejects.toBeInstanceOf(TransactionNotYetAvailableError);
+        expect(await database.find(COLLECTION, {})).toHaveLength(0);
+    });
+
+    it('rejects rather than returning null when a provider request fails', async () => {
+        provider.getTransactionById.mockResolvedValue(rawTransfer(TX_MISS));
+        provider.getTransactionInfo.mockRejectedValue(new Error('connect ECONNREFUSED'));
+
+        await expect(service.getTransactionById(TX_MISS)).rejects.toThrow('connect ECONNREFUSED');
+        expect(await database.find(COLLECTION, {})).toHaveLength(0);
+    });
+
+    it('leaves a half-served transaction out of a batch', async () => {
+        provider.getTransactionById.mockImplementation(async (id: string) => rawTransfer(id));
+        provider.getTransactionInfo.mockImplementation(async (id: string) => (id === TX_BATCH_MISS ? infoFor(id) : null));
+
+        const txs = await service.getTransactionsByIds([TX_BATCH_MISS, TX_MISS]);
+
+        expect(txs.map(t => t.txId)).toEqual([TX_BATCH_MISS]);
     });
 });
