@@ -13,6 +13,7 @@ import type { RequestHandler } from 'express';
 import type { AddressTagsUserController } from './address-tags-user.controller.js';
 import type { AddressTagsAdminController } from './address-tags-admin.controller.js';
 import type { AddressTagsSourcesController } from './address-tags-sources.controller.js';
+import type { AddressTagsJudgementsController } from './AddressTagsJudgementsController.js';
 
 /**
  * Build the read-only router mounted at `/api/address-tags`.
@@ -45,16 +46,19 @@ export function createAddressTagsUserRouter(
 
 /**
  * Build the admin router mounted at `/api/admin/system/address-tags` for the
- * mutating surface, the management-table search, and the source-operations
- * routes (status, manual runs, screening, settings).
+ * mutating surface, the management-table search, the source-operations
+ * routes (status, manual runs, screening, settings), and the judgement ledger
+ * (read and append only).
  *
  * @param controller - The admin controller backing the tag routes.
  * @param sourcesController - The controller backing the source-operations routes.
+ * @param judgementsController - The controller backing the judgement ledger routes.
  * @returns The configured router.
  */
 export function createAddressTagsAdminRouter(
     controller: AddressTagsAdminController,
-    sourcesController: AddressTagsSourcesController
+    sourcesController: AddressTagsSourcesController,
+    judgementsController: AddressTagsJudgementsController
 ): Router {
     const router = Router();
     router.get('/tags', controller.searchTags);
@@ -69,5 +73,7 @@ export function createAddressTagsAdminRouter(
     router.post('/screen', sourcesController.screen);
     router.get('/settings', sourcesController.getSettings);
     router.put('/settings', sourcesController.putSettings);
+    router.get('/judgements', judgementsController.getJudgements);
+    router.post('/judgements', judgementsController.appendJudgement);
     return router;
 }

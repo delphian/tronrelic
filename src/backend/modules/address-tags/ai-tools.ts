@@ -33,6 +33,7 @@ import type {
     ServiceWatchDisposer
 } from '@/types';
 import { toVerifiedBase58 } from '../../lib/tron-address.js';
+import { AddressTagJudgementInputError } from './services/AddressTagJudgementLedger.js';
 
 /** Provider id passed to `registerTool`, so the admin page groups these under this module. */
 const PROVIDER_ID = 'address-tags';
@@ -52,8 +53,8 @@ export const AI_TOOL_NAMES = {
 /**
  * The classification all three tools declare.
  *
- * Read-only and free. `internal` because tags are operator-curated data that
- * the HTTP surface shows only to registered users. `surfacesUntrustedContent`
+ * Read-only and free. `internal` because tags are operator-curated data, even
+ * though the per-address HTTP reads are public. `surfacesUntrustedContent`
  * because a machine source's `ref` is text copied from an external feed, such
  * as an OFAC entry, so the governor wraps every result as data.
  */
@@ -263,14 +264,16 @@ function readLimit(value: unknown, field: string, fallback: number, max: number)
 
 /**
  * Run one tool call, turning an input refusal into an answer the model can act
- * on and any other failure into a generic one that is logged in full.
+ * on and any other failure into a generic one that is logged in full. Shared
+ * with the judgement tools, whose refusals come from the ledger's own
+ * validation as `AddressTagJudgementInputError`.
  *
  * @param logger - Where unexpected failures are recorded.
  * @param toolName - The tool's name, for the log line.
  * @param body - The tool's work.
  * @returns `{ success: true, ... }`, or `{ success: false, error, errorKind }`.
  */
-async function runTagTool(
+export async function runTagTool(
     logger: ISystemLogService,
     toolName: string,
     body: () => Promise<Record<string, unknown>>
@@ -279,11 +282,11 @@ async function runTagTool(
     try {
         response = { success: true, ...(await body()) };
     } catch (error) {
-        if (error instanceof AddressTagToolInputError) {
+        if (error instanceof AddressTagToolInputError || error instanceof AddressTagJudgementInputError) {
             response = { success: false, error: error.message, errorKind: 'input' };
         } else {
             logger.error({ error, tool: toolName }, 'Address tag AI tool failed unexpectedly');
-            response = { success: false, error: 'The address tag lookup failed. This is not caused by your input; retrying later may work.', errorKind: 'failed' };
+            response = { success: false, error: 'The address tag tool failed. This is not caused by your input; retrying later may work.', errorKind: 'failed' };
         }
     }
     return response;
@@ -462,14 +465,18 @@ export function buildAddressTagAiTools(service: IAddressTagService, logger: ISys
  * @param serviceRegistry - The registry to watch for `'ai-tools'`.
  * @param service - The address-tags service the tools read through.
  * @param logger - Module-scoped logger.
+ * @param extraTools - The module's other tools, such as the judgement ledger
+ *        tools, registered through the same watch so they appear and
+ *        reappear together.
  * @returns Disposer that removes the watch subscription.
  */
 export function registerAddressTagAiTools(
     serviceRegistry: IServiceRegistry,
     service: IAddressTagService,
-    logger: ISystemLogService
+    logger: ISystemLogService,
+    extraTools: IAiTool[] = []
 ): ServiceWatchDisposer {
-    const tools = buildAddressTagAiTools(service, logger);
+    const tools = [...buildAddressTagAiTools(service, logger), ...extraTools];
 
     return serviceRegistry.watch<IAiToolRegistry>('ai-tools', {
         onAvailable: (registry) => {

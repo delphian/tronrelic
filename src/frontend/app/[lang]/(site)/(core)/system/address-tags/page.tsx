@@ -14,6 +14,7 @@
 import { cookies } from 'next/headers';
 import type { MenuNodeSerialized } from '@/shared';
 import { getServerSideApiUrl } from '../../../../../../lib/api-url';
+import { isValidTronAddress } from '../../../../../../lib/tronAddress';
 import { AddressTagsAdminClient } from './AddressTagsAdminClient';
 
 /** Namespace holding the page's tab nodes; registered by AddressTagsModule. */
@@ -52,17 +53,26 @@ async function fetchSubmenu(): Promise<{ roots: MenuNodeSerialized[]; generatedA
  * Address-tags admin page (server entry).
  *
  * @param props - Next.js route props.
- * @param props.searchParams - The `?tab=` deep link (a Promise in Next.js 15+),
- *   read SSR-first to seed the initially active panel so a refreshed,
- *   bookmarked, or shared link opens on the selected tab.
+ * @param props.searchParams - The `?tab=` and `?address=` deep link (a Promise
+ *   in Next.js 15+), read SSR-first to seed the initially active panel, and the
+ *   Judgements tab's address, so a refreshed, bookmarked, or shared link opens
+ *   on what was selected. An address that is not a valid TRON address is ignored.
  * @returns The client shell seeded with the SSR-fetched submenu tree.
  */
 export default async function AddressTagsAdminPage({
     searchParams
 }: {
-    searchParams: Promise<{ tab?: string }>;
+    searchParams: Promise<{ tab?: string; address?: string }>;
 }) {
     const { roots, generatedAt } = await fetchSubmenu();
-    const { tab } = await searchParams;
-    return <AddressTagsAdminClient submenuTree={roots} submenuGeneratedAt={generatedAt} initialTab={tab} />;
+    const { tab, address } = await searchParams;
+    const initialAddress = typeof address === 'string' && isValidTronAddress(address) ? address : null;
+    return (
+        <AddressTagsAdminClient
+            submenuTree={roots}
+            submenuGeneratedAt={generatedAt}
+            initialTab={tab}
+            initialAddress={initialAddress}
+        />
+    );
 }

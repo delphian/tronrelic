@@ -1,0 +1,150 @@
+/* Styles for the Judgements tab: the ledger list in JudgementEntry and the
+   append form in JudgementForm. Declared as a container so the form rows
+   follow the tab's own width when the page renders inside a slideout. */
+
+@use '../../../../../breakpoints' as *;
+
+.entry_list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-sm);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.entry {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-xs);
+    padding: var(--padding-sm);
+    border: var(--border-width-thin) solid var(--color-border);
+    border-radius: var(--radius-sm);
+}
+
+/* A superseded entry is history. It is dimmed and its border dashed, so the
+   difference does not rest on colour alone, but it stays readable because the
+   reasoning that was revised is part of the record. */
+.entry--superseded {
+    border-style: dashed;
+    color: var(--color-text-muted);
+}
+
+.entry__header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-sm);
+    align-items: center;
+    justify-content: space-between;
+}
+
+.entry__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-sm);
+    font-size: var(--font-size-caption);
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+}
+
+/* Reasoning keeps the author's line breaks, because an agent's reasoning is
+   often a short list of observations. */
+.entry__reasoning {
+    margin: 0;
+    font-size: var(--font-size-body-sm);
+    line-height: var(--line-height-normal);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.badge_row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-2xs);
+    align-items: center;
+}
+
+.evidence_list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-2xs);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.evidence_item {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-xs);
+    align-items: center;
+    font-size: var(--font-size-body-sm);
+    overflow-wrap: anywhere;
+}
+
+/* A transaction hash is one 64-character token, so it may break anywhere
+   rather than push the row past the panel's edge. */
+.evidence_ref {
+    word-break: break-all;
+}
+
+.evidence_note {
+    color: var(--color-text-muted);
+}
+
+/* Form: decision, confidence, and tags on one line where they fit. */
+.form_row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-sm);
+    align-items: flex-start;
+    container-type: inline-size;
+    container-name: judgement-form;
+}
+
+.form_field {
+    flex: 0 1 var(--max-width-xs);
+    min-width: 0;
+}
+
+.form_field_wide {
+    flex: 1 1 var(--max-width-xs);
+    min-width: 0;
+}
+
+.evidence_row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-xs);
+    align-items: center;
+}
+
+.evidence_kind {
+    flex: 0 0 auto;
+}
+
+.evidence_input {
+    flex: 1 1 var(--max-width-xs);
+    min-width: 0;
+}
+
+.form_actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-sm);
+    align-items: center;
+    justify-content: space-between;
+}
+
+.form_note {
+    font-size: var(--font-size-caption);
+    color: var(--color-text-muted);
+}
+
+/* On a narrow tab each field takes the whole line. */
+@container judgement-form (max-width: #{$breakpoint-mobile-md}) {
+    .form_field,
+    .form_field_wide {
+        flex-basis: 100%;
+    }
+}

@@ -13,7 +13,14 @@
  * affordance gates it on admin group membership.
  */
 
-import type { IAddressTagDeleteByTagResult, IAddressTagPair, IAddressTagRename, IAddressTagSummary } from '@/types';
+import type {
+    IAddressTagDeleteByTagResult,
+    IAddressTagJudgement,
+    IAddressTagJudgementInput,
+    IAddressTagPair,
+    IAddressTagRename,
+    IAddressTagSummary
+} from '@/types';
 
 const BASE = '/api/admin/system/address-tags';
 const USER_BASE = '/api/address-tags';
@@ -381,6 +388,67 @@ export async function getAddressTagsSettings(): Promise<IAddressTagsSettingsView
         'load address-tags settings'
     );
     return data.settings;
+}
+
+export type { IAddressTagJudgementInput, IAddressTagJudgementEvidence } from '@/types';
+
+/**
+ * Wire shape of one judgement — `IAddressTagJudgement` with its time as the
+ * ISO string JSON delivers it in.
+ */
+export interface IAddressTagJudgementView extends Omit<IAddressTagJudgement, 'createdAt'> {
+    /** ISO timestamp of when the entry was written. */
+    createdAt: string;
+}
+
+/** Wire shape of one page of an address's judgement ledger. */
+export interface IAddressTagJudgementPageView {
+    /** The address read, in base58. */
+    address: string;
+    /** The entries on this page, newest first. */
+    judgements: IAddressTagJudgementView[];
+    /** Every entry matching the query. */
+    total: number;
+    /** For each entry on the page that a later one revised, the ids of the revising entries. */
+    supersededBy: Record<string, string[]>;
+}
+
+/**
+ * Read one page of an address's judgement ledger, newest first, for the
+ * Judgements tab. Admin only.
+ *
+ * @param query - The address, an optional exact-tag filter, and the page window.
+ * @returns The page, its total, and which of its entries were revised.
+ */
+export async function getAddressJudgements(query: { address: string; tag?: string; limit?: number; skip?: number }): Promise<IAddressTagJudgementPageView> {
+    const params = new URLSearchParams({ address: query.address });
+    if (query.tag) params.set('tag', query.tag);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    if (query.skip !== undefined) params.set('skip', String(query.skip));
+    const data = await parse<{ page: IAddressTagJudgementPageView }>(
+        await fetch(`${BASE}/judgements?${params.toString()}`),
+        'load address judgements'
+    );
+    return data.page;
+}
+
+/**
+ * Append a judgement written by the signed-in admin. Entries are permanent;
+ * revise one by appending another that lists it in `supersedes`.
+ *
+ * @param input - The judgement to record.
+ * @returns The stored entry with its id, author, and time.
+ */
+export async function appendAddressJudgement(input: IAddressTagJudgementInput): Promise<IAddressTagJudgementView> {
+    const data = await parse<{ judgement: IAddressTagJudgementView }>(
+        await fetch(`${BASE}/judgements`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(input)
+        }),
+        'record address judgement'
+    );
+    return data.judgement;
 }
 
 /**

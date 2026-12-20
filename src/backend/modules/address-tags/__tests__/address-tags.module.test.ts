@@ -156,11 +156,12 @@ describe('AddressTagsModule', () => {
         // by hand.
         //
         // The order is asserted, not just the membership. Settings must stay
-        // last, after the five tabs that report what the module is doing, so
+        // last, after the six tabs that report what the module is doing, so
         // moving it back between them is a visible failure rather than a silent
         // reshuffle of the row.
         expect(tabCalls.map((node: { url: string }) => node.url)).toEqual([
             '/system/address-tags?tab=tags',
+            '/system/address-tags?tab=judgements',
             '/system/address-tags?tab=sources',
             '/system/address-tags?tab=schedules',
             '/system/address-tags?tab=database',
@@ -170,6 +171,61 @@ describe('AddressTagsModule', () => {
         // Outside the System container the non-bypassable admin force does not
         // reach these nodes, so each must carry its own gate.
         expect(tabCalls.every((node: { requiresAdmin?: boolean }) => node.requiresAdmin === true)).toBe(true);
+    });
+
+    it('run() registers the tag-change curation type once the curation service appears', async () => {
+        // The propose tool holds proposals under this type id. If the type
+        // were never registered, every held proposal would sit in the queue
+        // with no way to render or decide it.
+        const module = new AddressTagsModule();
+        const deps = createDeps();
+        await module.init(deps);
+        await module.run();
+
+        const curationWatch = deps.serviceRegistry.watch.mock.calls.find((call: unknown[]) => call[0] === 'curation');
+        expect(curationWatch).toBeDefined();
+        const curation = { registerType: vi.fn() };
+        curationWatch[1].onAvailable(curation);
+        expect(curation.registerType).toHaveBeenCalledWith(
+            expect.objectContaining({ typeId: 'address-tags:tag-change' }),
+            'address-tags'
+        );
+    });
+
+    it('run() registers the judgement tools alongside the tag tools when the AI tool registry appears', async () => {
+        const module = new AddressTagsModule();
+        const deps = createDeps();
+        await module.init(deps);
+        await module.run();
+
+        const toolsWatch = deps.serviceRegistry.watch.mock.calls.find((call: unknown[]) => call[0] === 'ai-tools');
+        const registry = { registerTool: vi.fn(), unregisterTool: vi.fn() };
+        toolsWatch[1].onAvailable(registry);
+        const names = registry.registerTool.mock.calls.map((call: unknown[]) => (call[0] as { name: string }).name);
+        expect(names).toEqual(expect.arrayContaining([
+            'address-tags-get-judgements',
+            'address-tags-record-judgement',
+            'address-tags-propose-change'
+        ]));
+    });
+
+    it('run() mounts the judgement routes on the admin router only', async () => {
+        // The ledger is admin-only. A judgement route on the public router
+        // would hand it to any visitor.
+        const module = new AddressTagsModule();
+        const deps = createDeps();
+        await module.init(deps);
+        await module.run();
+
+        const routerAt = (path: string) => {
+            const mount = deps.app.use.mock.calls.find((call: unknown[]) => call[0] === path) ?? [];
+            return mount[mount.length - 1] as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> };
+        };
+        const judgementRoutes = (path: string) => routerAt(path).stack
+            .filter((layer) => layer.route?.path === '/judgements')
+            .flatMap((layer) => Object.keys(layer.route?.methods ?? {}));
+        expect(judgementRoutes('/api/admin/system/address-tags').sort()).toEqual(['get', 'post']);
+        expect(judgementRoutes('/api/address-tags')).toEqual([]);
     });
 
     it('run() registers the three ingestion jobs and the expiry sweep when a scheduler is present, none otherwise', async () => {

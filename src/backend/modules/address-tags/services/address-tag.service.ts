@@ -2,13 +2,14 @@
  * @fileoverview The address-tag service — the single authority over text tags
  * on TRON wallet addresses.
  *
- * Every surface (REST, admin UI, future AI tools and sinks) is a thin wrapper
- * around this service; business logic (validation, normalization, idempotent
- * batch semantics, rename collision collapse) lives only here so all wrappers
- * behave identically. Published on the service registry as `'address-tags'`.
- * Authorization is the caller's responsibility — the HTTP layer gates reads to
- * registered users and mutations to admins; this service trusts its inputs'
- * provenance but still validates their shape.
+ * Every surface (REST, admin UI, AI tools) is a thin wrapper around this
+ * service; business logic (validation, normalization, idempotent batch
+ * semantics, rename collision collapse) lives only here so all wrappers behave
+ * identically. Published on the service registry as `'address-tags'`.
+ * Authorization is the caller's responsibility — the HTTP layer leaves the
+ * per-address reads public, puts a login on the reverse lookup, and gates
+ * mutations to admins; this service trusts its inputs' provenance but still
+ * validates their shape.
  *
  * Storage is MongoDB (`module_address-tags_tags`), one document per
  * `(address, tag)` assignment, unique-indexed on the pair. Mongo is chosen
@@ -40,34 +41,16 @@ import type {
 } from '@/types';
 import { ADDRESS_TAG_BATCH_LIMIT } from '@/types';
 import { AddressTagDefinitionStore } from './AddressTagDefinitionStore.js';
+import { RESERVED_TAG_PREFIXES, requireTagText } from './requireTagText.js';
 
 /** Physical collection name, following the `module_{id}_{collection}` convention. */
 export const ADDRESS_TAGS_COLLECTION = 'module_address-tags_tags';
 
-/**
- * Tag-text prefixes reserved for machine ingestion sources. A human write
- * whose tag starts with one of these is rejected so an operator cannot forge
- * a source's assertion (an `ofac:sdn` tag with no OFAC provenance behind it);
- * only `syncSource` writes them. Matching is case-insensitive because tags are
- * stored as typed, and `OFAC:sdn` would otherwise slip past the guard while
- * reading identically to the reserved form.
- *
- * `market:` belongs to the `trp-resource-markets` plugin, which publishes
- * `market:<slug>:<role>` on the addresses its rental market examiners
- * watch, under the source id `rental-markets`. It is a
- * label rather than a risk marker, so unlike the other three it earns no
- * warning on the address chip; it is reserved so a hand-written tag cannot
- * claim an address takes part in a market the pipeline never found it in.
- * The tag records that observed association only, never who owns the
- * address.
- */
-export const RESERVED_TAG_PREFIXES: readonly string[] = ['ofac:', 'usdt:', 'chainalysis:', 'market:'];
+// Re-exported so existing importers of the reserved list keep one import path.
+export { RESERVED_TAG_PREFIXES };
 
 /** Base58 TRON address shape: 'T' followed by 33 base58 characters. */
 const TRON_ADDRESS_PATTERN = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
-
-/** Longest tag text accepted; keeps the vocabulary index-friendly and displayable. */
-const MAX_TAG_LENGTH = 64;
 
 /**
  * Recorded as the actor on a mutation log line when the caller named no one,
@@ -1415,41 +1398,18 @@ export class AddressTagService implements IAddressTagService {
     }
 
     /**
-     * Enforce tag shape: non-empty trimmed text within the length ceiling,
-     * comma-free, and — unless the caller is the ingestion path — free of the
-     * reserved machine-source prefixes. This method stays the single
-     * validation authority every path flows through; the ingestion exemption
-     * is an internal flag rather than a second validator precisely so there
-     * remains exactly one place where tag text is checked.
-     *
-     * The comma rule exists because the read surface (`parseList` in the user
-     * controller) treats commas as the array delimiter in `?tags=x,y`, so a
-     * stored comma-bearing tag would be unretrievable by `/by-tag`. The
-     * reserved-prefix rule exists because a human typing `ofac:sdn` would
-     * manufacture a sanctions claim with no provenance behind it.
+     * Enforce tag shape through the module's one tag-text rule, which the
+     * judgement ledger shares, so every write and read path here checks tag
+     * text the same way.
      *
      * @param tag - Raw caller input.
      * @param options - `allowReserved` is set by `syncSource`'s validation and
-     *                  by tag-value *reads*, the two paths for which reserved
-     *                  prefixes are legitimate input.
+     *                  by tag-value *reads*, the two paths here for which
+     *                  reserved prefixes are legitimate input.
      * @returns The trimmed, validated tag.
      */
-    private requireTag(tag: string, options?: { allowReserved?: boolean }): string {
-        const trimmed = String(tag ?? '').trim();
-        if (trimmed.length === 0 || trimmed.length > MAX_TAG_LENGTH) {
-            throw new Error(`Invalid tag: must be 1-${MAX_TAG_LENGTH} characters`);
-        }
-        if (trimmed.includes(',')) {
-            throw new Error('Invalid tag: commas are not allowed');
-        }
-        if (!options?.allowReserved) {
-            const lowered = trimmed.toLowerCase();
-            const reserved = RESERVED_TAG_PREFIXES.find((prefix) => lowered.startsWith(prefix));
-            if (reserved) {
-                throw new Error(`Invalid tag: the '${reserved}' prefix is reserved for machine sources`);
-            }
-        }
-        return trimmed;
+    private requireTag(tag: string | undefined, options?: { allowReserved?: boolean }): string {
+        return requireTagText(tag, options);
     }
 
     /**
