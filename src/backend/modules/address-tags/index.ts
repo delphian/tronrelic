@@ -22,3 +22,8 @@ export type { ILookupTagSource, ITagSource, ITagSourceResult, IVerifiableTagSour
 export { AddressTagsUserController } from './api/address-tags-user.controller.js';
 export { AddressTagsAdminController } from './api/address-tags-admin.controller.js';
 export { AddressTagsSourcesController } from './api/address-tags-sources.controller.js';
+export { AddressTagsJudgementsController } from './api/AddressTagsJudgementsController.js';
+export { AddressTagJudgementLedger, AddressTagJudgementInputError } from './services/AddressTagJudgementLedger.js';
+export { ADDRESS_TAG_JUDGEMENTS_COLLECTION } from './services/AddressTagJudgementStore.js';
+export { AddressTagChangeProposalStore, ADDRESS_TAG_CHANGE_PROPOSALS_COLLECTION } from './services/AddressTagChangeProposalStore.js';
+export { TAG_CHANGE_CURATION_TYPE_ID } from './services/createTagChangeCurationType.js';

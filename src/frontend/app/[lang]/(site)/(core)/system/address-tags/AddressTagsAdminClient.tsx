@@ -3,10 +3,10 @@
 /**
  * @fileoverview Client shell for /system/address-tags.
  *
- * Holds the in-page tab row and its six tab panels: the tag management table,
- * the ingestion source status panel, the ingestion settings form, this
- * module's scheduler jobs, this module's MongoDB storage, and this module's
- * log entries. The tab row is the menu module's Submenu Pattern — a namespaced
+ * Holds the in-page tab row and its seven tab panels: the tag management table,
+ * the judgement ledger, the ingestion source status panel, the ingestion
+ * settings form, this module's scheduler jobs, this module's MongoDB storage,
+ * and this module's log entries. The tab row is the menu module's Submenu Pattern — a namespaced
  * menu rendered with `MenuNavClient`, not a hand-rolled button array — so it
  * inherits per-user gating, ordering, and live `menu:update` refresh. The
  * server entry (`page.tsx`) fetches that namespace tree SSR-first and passes it
@@ -31,11 +31,12 @@ import { CollectionBrowser } from '../../../../../../modules/database';
 import { SystemLogsMonitor } from '../../../../../../modules/logs';
 import { SchedulerMonitor, type SchedulerJob } from '../../../../../../modules/scheduler';
 import { AddressTagsManager } from './AddressTagsManager';
+import { JudgementsTab } from './JudgementsTab';
 import { SourcesTab } from './SourcesTab';
 import { SettingsTab } from './SettingsTab';
 
-/** The page's six tab ids; the `?tab=` value carried by each submenu node. */
-type TabId = 'tags' | 'sources' | 'settings' | 'schedules' | 'database' | 'logs';
+/** The page's seven tab ids; the `?tab=` value carried by each submenu node. */
+type TabId = 'tags' | 'judgements' | 'sources' | 'settings' | 'schedules' | 'database' | 'logs';
 
 /** The menu namespace the module registers the tab nodes under. */
 const SUBMENU_NAMESPACE = 'address-tags';
@@ -85,6 +86,7 @@ const LOG_SERVICE = 'tronrelic:address-tags';
  */
 function isTabId(tab: string | undefined): tab is TabId {
     return tab === 'tags'
+        || tab === 'judgements'
         || tab === 'sources'
         || tab === 'settings'
         || tab === 'schedules'
@@ -128,16 +130,25 @@ interface IAddressTagsAdminClientProps {
      * unknown or absent value resolves to `tags`.
      */
     initialTab?: string;
+    /**
+     * The `?address=` value from the request URL when it is a valid TRON
+     * address, read in `page.tsx` so a link to one address's judgement ledger
+     * opens on it. Null otherwise.
+     */
+    initialAddress?: string | null;
 }
 
 /**
  * Address-tags admin client shell: header, tab row, and the active panel.
  *
- * @param props - SSR submenu tree, its timestamp, and the deep-linked initial tab.
+ * @param props - SSR submenu tree, its timestamp, and the deep-linked initial tab and address.
  * @returns The page.
  */
-export function AddressTagsAdminClient({ submenuTree, submenuGeneratedAt, initialTab }: IAddressTagsAdminClientProps) {
+export function AddressTagsAdminClient({ submenuTree, submenuGeneratedAt, initialTab, initialAddress = null }: IAddressTagsAdminClientProps) {
     const [activeTab, setActiveTab] = useState<TabId>(isTabId(initialTab) ? initialTab : 'tags');
+    // Held here rather than in the Judgements tab, so the chosen address
+    // survives a visit to another tab and goes back into the URL on return.
+    const [judgementAddress, setJudgementAddress] = useState<string | null>(initialAddress);
 
     /**
      * Activate the clicked tab and keep its URL a real deep link.
@@ -152,8 +163,9 @@ export function AddressTagsAdminClient({ submenuTree, submenuGeneratedAt, initia
     const handleTabSelect = useCallback((item: MenuNodeSerialized) => {
         const tab = tabFromUrl(item.url);
         setActiveTab(tab);
-        window.history.replaceState(null, '', `/system/address-tags?tab=${tab}`);
-    }, []);
+        const addressParam = tab === 'judgements' && judgementAddress ? `&address=${encodeURIComponent(judgementAddress)}` : '';
+        window.history.replaceState(null, '', `/system/address-tags?tab=${tab}${addressParam}`);
+    }, [judgementAddress]);
 
     /**
      * Open the Settings tab from inside another panel, the same way a click on
@@ -181,6 +193,9 @@ export function AddressTagsAdminClient({ submenuTree, submenuGeneratedAt, initia
             />
 
             {activeTab === 'tags' && <AddressTagsManager />}
+            {activeTab === 'judgements' && (
+                <JudgementsTab address={judgementAddress} onAddressChange={setJudgementAddress} />
+            )}
             {activeTab === 'sources' && <SourcesTab onOpenSettings={openSettings} />}
             {activeTab === 'settings' && <SettingsTab />}
             {activeTab === 'schedules' && (

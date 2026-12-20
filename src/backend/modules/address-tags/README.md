@@ -9,12 +9,14 @@ Central CRUD authority for free-text tags on TRON wallet addresses. Every surfac
 | Module id | `address-tags` |
 | Service registry name | `'address-tags'` (`IAddressTagService`) |
 | Types | `@delphian/tronrelic-types` ≥ 6.15.0 (`IAddressTag`, `IAddressTagPair`, `IAddressTagGroup`, `IAddressTagRename`, `IAddressTagSource`, `IAddressTagAssertion`, `IAddressTagSyncResult`, `IAddressTagCount`, `IAddressTagSummary`, `IAddressTagService`) |
-| Collections | `module_address-tags_tags` (assignments) and `module_address-tags_definitions` (what each machine source says its tags mean), both MongoDB |
+| Judgement types | `@/types` `packages/types/src/address-tags/`: `IAddressTagJudgement`, `IAddressTagJudgementInput`, `IAddressTagJudgementPage`, `IAddressTagJudgementLedger`, and the `ADDRESS_TAG_JUDGEMENT_*` value lists and limits. See [Judgement Ledger](#judgement-ledger) |
+| Collections | `module_address-tags_tags` (assignments), `module_address-tags_definitions` (what each machine source says its tags mean), `module_address-tags_judgements` (the append-only judgement ledger), and `module_address-tags_tag-change-proposals` (agent tag changes waiting for a curator), all MongoDB |
+| Curation type | `address-tags:tag-change` — an agent's proposed tag change, decided at `/system/curation` |
 | Public API | `/api/address-tags/*` — no login except `/by-tag`, 120 requests a minute per IP |
 | Admin API | `/api/admin/system/address-tags/*` — `requireAdmin` |
-| Admin UI | `/system/address-tags` — Submenu Pattern tab row (namespace `address-tags`), in this order: **Tags** (vocabulary summary panel over one row per address, server-grouped by `searchAddresses` so a page never splits an address), **Sources** (per-source ingestion status, run-now, and screen-one-address, whose form appears only once the Chainalysis switch is on and a key is saved; until then the panel points to Settings), **Schedules** (core `SchedulerMonitor` filtered to `address-tags:`), **Database** (core `CollectionBrowser` scoped to `module_address-tags_`), **Logs** (core `SystemLogsMonitor` scoped to `tronrelic:address-tags`), **Settings** (source switches, write-only Chainalysis key). Settings sits last because the five before it report state and Settings changes it |
+| Admin UI | `/system/address-tags` — Submenu Pattern tab row (namespace `address-tags`), in this order: **Tags** (vocabulary summary panel over one row per address, server-grouped by `searchAddresses` so a page never splits an address), **Judgements** (one address's judgement ledger and the form that appends to it; `?tab=judgements&address=<base58>` opens it on that address), **Sources** (per-source ingestion status, run-now, and screen-one-address, whose form appears only once the Chainalysis switch is on and a key is saved; until then the panel points to Settings), **Schedules** (core `SchedulerMonitor` filtered to `address-tags:`), **Database** (core `CollectionBrowser` scoped to `module_address-tags_`), **Logs** (core `SystemLogsMonitor` scoped to `tronrelic:address-tags`), **Settings** (source switches, write-only Chainalysis key). Settings sits last because the six before it report state and Settings changes it |
 | Scheduler jobs | `address-tags:sync-ofac` (daily), `address-tags:sync-usdt-blacklist` (5 min), `address-tags:verify-frozen` (weekly), `address-tags:expire` (hourly at :25, withdraws source elements past their expiry; see [Observation Times and Expiry](#observation-times-and-expiry)) — all off when `ENABLE_SCHEDULER=false` |
-| AI tools | `address-tags-get`, `address-tags-find-by-tag`, `address-tags-list` — read-only, provider id `address-tags`, in `ai-tools.ts` |
+| AI tools | `address-tags-get`, `address-tags-find-by-tag`, `address-tags-list` — read-only, in `ai-tools.ts`. `address-tags-get-judgements`, `address-tags-record-judgement`, `address-tags-propose-change` — the ledger tools, admin-only, in `buildJudgementAiTools.ts`. All six under provider id `address-tags` |
 | Frontend client | `src/frontend/modules/address-tags/api/client.ts` (both surfaces) |
 | Frontend read cache | `useAddressTags(address)` — batches every chip's lookup into one `by-address` call, invalidate with `invalidateAddressTags(address)` |
 | Frontend editor | `AddressTagsEditor` — freeform comma-separated field, opened from the `TronAddress` chip's wrench menu ("Edit tags", admin only) |
@@ -111,6 +113,8 @@ Admin surface (`createAdminRateLimiter` + `requireAdmin`; admin-group session or
 | `POST /screen` | `{ address }` | Screen one address through Chainalysis on demand |
 | `GET /settings` | — | Ingestion settings; reports whether a Chainalysis key is configured and its last four characters — never the key |
 | `PUT /settings` | `{ chainalysis?, sources? }` | Write ingestion settings, including the write-only key |
+| `GET /judgements?address=&tag=&limit=&skip=` | — | One page of an address's judgement ledger, newest first; response is `{ page: IAddressTagJudgementPage }` |
+| `POST /judgements` | `IAddressTagJudgementInput` | Append a judgement as the requesting admin; response is `{ judgement }` with 201. There is no route that edits or deletes one |
 
 Validation failures return 400 with the service's message; a run already in flight returns 409; other failures 500.
 
@@ -162,11 +166,13 @@ While the filter names a tag the vocabulary lists, the panel's footer also offer
 
 ## Schedules, Database, and Logs Tabs
 
-Any component owning a scheduler job or a collection surfaces both on its own admin page, and every component with an admin page surfaces its log entries. This module owns four jobs and two collections. Without those tabs an operator looking into stale sanctions data leaves for `/system/scheduler`, `/system/database`, or `/system/logs`, loses the page they were on, and then picks this module's rows back out of the whole deployment's inventory.
+Any component owning a scheduler job or a collection surfaces both on its own admin page, and every component with an admin page surfaces its log entries. This module owns four jobs and four collections. Without those tabs an operator looking into stale sanctions data leaves for `/system/scheduler`, `/system/database`, or `/system/logs`, loses the page they were on, and then picks this module's rows back out of the whole deployment's inventory.
 
 None of the three tabs is furniture this module wrote. **Schedules** is core's `SchedulerMonitor` with a `jobFilter` predicate testing the `address-tags:` name prefix, so an ingestion job added later appears without a UI change; a fixed list of names would quietly show fewer jobs than the tab promises. **Database** is core's `CollectionBrowser` with `prefix="module_address-tags_"`, which the API filters server-side, so the panel never receives another component's inventory. **Logs** is core's `SystemLogsMonitor` with `service="tronrelic:address-tags"`, the name the log store gives entries written through the module's `logger.child({ module: 'address-tags' })`. That covers the mutation log lines above, every `Source reconcile applied` entry, and the scheduler's own failure entry for each ingestion job, because the module passes its logger to `scheduler.register`. Reusing the core components means the authority behind each tab is the one `/system` uses, and an edit made in either place cannot drift from the other.
 
 Both browsers allow edits and deletes. That is safe here because a tag document is a standalone `(address, tag)` row nothing else derives from. Prefer the Tags tab for ordinary work, since it goes through `AddressTagService` and keeps `active` consistent with `manual` and `sources[]`; treat the browser as the escape hatch for a document that surface cannot reach, such as one still missing its provenance fields before the `001_add_provenance_fields` migration runs.
+
+The browser can also edit or delete a judgement, which is the one way to change the ledger after the fact. That is deliberate: the module itself only appends, and the browser is the admin's escape hatch for an entry that must go, such as one quoting a secret. Nothing in the ledger records such an edit, so use it only for that kind of case and revise ordinary mistakes with a superseding entry instead.
 
 The frontend repeats the job prefix and the collection prefix as literals, because frontend code cannot import backend code. The module lifecycle test asserts every registered job name starts with `address-tags:`, which is what keeps the two copies of that literal honest.
 
@@ -242,6 +248,47 @@ The lookup is public, so anonymous visitors get suggestions too. When it fails,
 the control degrades to a plain input that still accepts a pasted address — the
 same "tags are an absent enhancement" rule the chip follows.
 
+## Judgement Ledger
+
+Every address has an append-only ledger of judgements: the recorded reasons its tags were added, removed, left alone, or disputed. A tag change is visible on its own, but the reason behind it is not, so without the ledger one investigator adds a tag on a weak signal, the next removes it on the same signal read the other way, and the tag flips back and forth. With it, the next investigator, usually an AI agent, reads what was already decided and on what evidence, and reverses a decision only when it has evidence the earlier entry did not consider.
+
+That rule is **advisory**. The ledger refuses a malformed entry but never one that contradicts an earlier decision. The rule reaches agents through `NO_OSCILLATION_RULE`, which every judgement tool's description states: read the standing entries first, compare evidence references, and when reversing, name the revised entries in `supersedes` and say what is new.
+
+The ledger is **admin-only**. It is not on the `'address-tags'` registry service, its REST routes are on the admin router only, and its tools fail the MCP safety floor, so `/mcp` offers them only to a user group an admin has allowed restricted tools. The module lifecycle test asserts the routes are absent from the public router.
+
+### Entries
+
+`AddressTagJudgementLedger` (`services/AddressTagJudgementLedger.ts`) validates every entry and stores it through `AddressTagJudgementStore`, which has methods to insert and read and none to update or delete. A test pins that method list.
+
+| Field | Meaning |
+|---|---|
+| `decision` | `assert` (the tags belong), `withdraw` (they do not), `hedge` (the evidence does not settle it), `challenge` (disputes an earlier entry or a current tag without settling it), `note` (about the address, no tag decision). `assert` and `withdraw` must name at least one tag |
+| `tags` | The tags the decision is about, at most 20, checked by the same `requireTagText` as every tag write. Reserved prefixes such as `market:` are allowed, since reasoning about a machine tag is worth recording even though only its source changes it |
+| `reasoning` | 1 to 4,000 characters |
+| `evidence[]` | At most 20 `{ kind, ref, note? }`. A `transaction` ref must be a 64-character hex hash and is stored lower-cased; an `address` ref is checksum-verified and stored in base58; a `url` ref must be http or https; `other` is free text. Normalizing the refs lets a later reader tell whether its evidence is the same |
+| `confidence` | `low`, `medium`, or `high` |
+| `supersedes` | Ids of earlier entries on the same address this one revises, at most 20. An id that does not exist on that address is refused |
+| `author` | `{ kind, id, trigger? }`, set by the calling code and never from the request body or the model's input. An admin is `actorFromAdminRequest(req).id`; an agent is the run's end user id, or `system:ai-agent` for a run with none, with the tool call's trigger path |
+| `proposal` | Present when the entry came from a decided tag-change proposal: `{ id, action, outcome, decidedBy }` |
+
+An entry is **standing** until a later entry lists it in `supersedes`. An entry from a **rejected** tag-change proposal is the exception: it keeps its `supersedes` list, which records what the agent asked to revise, but it supersedes nothing, because the curator declined that revision. Reads return `supersededBy`, a map from each superseded entry on the page to the entries revising it, computed across the whole ledger so a revision on another page still counts. Document: the fields above plus `id` (UUID) and `createdAt`. Indexes: `{id:1}` unique, `{address:1, createdAt:-1}`, `{address:1, tags:1, createdAt:-1}`, `{address:1, supersedes:1}`. Each append logs `Address tag judgement recorded` under `tronrelic:address-tags`.
+
+### Tools
+
+| Tool | Class | Default | Does |
+|---|---|---|---|
+| `address-tags-get-judgements` | read, `secret`, surfaces untrusted content | Enabled | One page of an address's ledger with `standing` and `supersededBy` on each entry. `secret` is what keeps it off ordinary MCP groups; the untrusted-content flag wraps the result, since agents write entries after reading outside text |
+| `address-tags-record-judgement` | write, irreversible | **Disabled** | Appends an entry. Irreversible because an entry is never edited, which makes the registry ship it disabled. An admin enables it on `/system/ai-tools`, and for MCP use also grants it to a group with restricted tools allowed on `/system/mcp`. Once enabled it runs without approval |
+| `address-tags-propose-change` | write, reversible, `forcesCuratorReview` | Enabled | Proposes adding or removing one hand-added tag with its judgement, held for a curator as below |
+
+### Proposed Tag Changes
+
+The propose tool validates the judgement, refuses a change that would do nothing (adding a hand-added tag the address already has, or removing one it lacks), refuses reserved-prefix tags (record a `challenge` instead), and refuses once 20 proposals are waiting. It stores the proposal in `module_address-tags_tag-change-proposals` and holds `{ proposalId }` in the curation queue under `address-tags:tag-change` (`services/createTagChangeCurationType.ts`). Nothing reaches the ledger yet.
+
+At `/system/curation` the item shows the proposed change, the reasoning, the evidence, and the path of the address's Judgements tab (shown as text, since the queue renders detail values as text). Approving applies the change through `createTags` or `deleteTags` as the curator and appends the agent's judgement with `proposal.outcome: 'approved'`. Rejecting changes no tag and still appends the judgement, marked `rejected`, so the next agent sees the question was asked and turned down. A rejection carries no reason of its own; a curator who wants one recorded appends a judgement on the Judgements tab.
+
+Curation records the decision before calling `applyEdit` and does not roll it back, so `applyEdit` is safe to repeat. It claims the proposal atomically, and a repeat that finds the proposal decided the same way with no `judgementId` finishes the work. Core itself never repeats it: a decided queue item is terminal and no admin action re-commits it, so a failure partway leaves a proposal decided with no `judgementId`. The module logs `Curation decision on an address tag change failed partway` as an error naming the proposal, and an operator finishes it by hand on `/system/address-tags` from that Logs tab entry. A crash between the append and `recordJudgement` can leave a duplicate entry on the next attempt; that window is accepted. A hold that fails leaves the proposal `abandoned` under `system:hold-failed` instead of `proposed`, so a proposal no curator can see stops counting toward the limit of 20. That write only applies to a proposal still `proposed`, so a hold that failed after its queue item landed and was decided keeps its decision, and an abandoned proposal whose queue item did land can still be decided. Proposal document: `{ id, address, tag, action, judgement, proposer, status, createdAt, decidedAt?, decidedBy?, judgementId? }`, with `status` one of `proposed`, `approved`, `rejected`, or `abandoned`, indexes `{id:1}` unique and `{status:1, createdAt:-1}`.
+
 ## AI Tools
 
 `ai-tools.ts` registers three read-only tools on the core `'ai-tools'` registry from `run()`, watching for the registry because the AI tools module publishes it later in startup. They read through the same service as every other surface, so their results match the admin page and the REST reads.
@@ -254,7 +301,9 @@ same "tags are an absent enhancement" rule the chip follows.
 
 A failed definition read is logged and answered without meanings, because a meaning adds to a tag and must not cost a sanctions lookup its answer. The chain query tools attach the same meanings to their responses as `tagMeanings`, through `AddressTagLookup` in the blockchain module. That map holds one meaning per tag text and cannot say which address it belongs to, so a tag gets a meaning there only when one source asserts it on every address in the response.
 
-All three declare `read` / `internal` with `surfacesUntrustedContent`, because a machine source's `ref` is copied from an external feed. They pass the MCP safety floor. None returns counts per tag: `GET /summary` is admin-only because a count describes the whole collection, and these tools can be granted to non-admin MCP users. Withdrawn source elements are dropped from the provenance they return, since they no longer support the tag.
+The same watch also registers the three ledger tools, described in [Judgement Ledger](#judgement-ledger).
+
+All three tag tools declare `read` / `internal` with `surfacesUntrustedContent`, because a machine source's `ref` is copied from an external feed. They pass the MCP safety floor. None returns counts per tag: `GET /summary` is admin-only because a count describes the whole collection, and these tools can be granted to non-admin MCP users. Withdrawn source elements are dropped from the provenance they return, since they no longer support the tag.
 
 The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-find-token` and `blockchain-contract-activity` read to mark the real contract behind a token symbol. See [system-chain-query-tools.md](../../../../docs/system/system-chain-query-tools.md#symbols-and-verified-tokens).
 
@@ -262,11 +311,18 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 
 | Path | Contents |
 |---|---|
-| `AddressTagsModule.ts` | `IModule` implementation; publishes service, mounts routers, registers menu item + submenu tabs, registers ingestion jobs |
+| `AddressTagsModule.ts` | `IModule` implementation; publishes service, mounts routers, registers menu item + submenu tabs, registers ingestion jobs, registers the tag-change curation type |
 | `services/address-tag.service.ts` | Singleton service — all business logic including `syncSource` and the liveness derivation |
 | `services/tag-ingestion.service.ts` | Runs sources, owns cursors/run-state/settings in module KV |
 | `services/AddressTagDefinitionStore.ts` | Stores what machine sources say their tags mean, behind `syncDefinitions` and `getTagDefinitions` |
-| `ai-tools.ts` | The three read-only AI tools and their `watch('ai-tools')` registration |
+| `ai-tools.ts` | The three read-only AI tools, `runTagTool`, and the `watch('ai-tools')` registration of all six tools |
+| `buildJudgementAiTools.ts` | The three judgement ledger tools and `NO_OSCILLATION_RULE` |
+| `services/requireTagText.ts` | The one tag-text rule and `RESERVED_TAG_PREFIXES`, shared by the service and the ledger |
+| `services/AddressTagJudgementLedger.ts` | Judgement validation, append, and paged read with `supersededBy` |
+| `services/AddressTagJudgementStore.ts` | Ledger storage: insert and read only |
+| `services/AddressTagChangeProposalStore.ts` | Proposed tag changes and their atomic decision claim |
+| `services/createTagChangeCurationType.ts` | The `address-tags:tag-change` curation type |
+| `api/AddressTagsJudgementsController.ts` | Admin ledger read and append handlers |
 | `sources/ITagSource.ts` | Source contract (`snapshot`/`delta`/`lookup`, verify capability) |
 | `sources/ofac-sdn.source.ts` | OFAC SDN streaming XML scanner (both export shapes) |
 | `sources/usdt-blacklist.source.ts` | Tether event poll + `isBlackListed` verify pass |
@@ -276,7 +332,7 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 | `api/address-tags-admin.controller.ts` | Mutation/search/summary handlers + envelope validation |
 | `api/address-tags-sources.controller.ts` | Source status/run/screen/settings handlers |
 | `api/address-tags.routes.ts` | Router factories (guards applied at mount, except the injected login gate on `/by-tag`) |
-| `__tests__/` | Module lifecycle, CRUD semantics, provenance/reconcile semantics, source fixtures, severity list coverage |
+| `__tests__/` | Module lifecycle, CRUD semantics, provenance/reconcile semantics, source fixtures, severity list coverage, the judgement ledger, its tools, its controller, and the tag-change curation type |
 
 Consumers resolve the service via `context.services.get<IAddressTagService>('address-tags')` (or `watch()` for lifetime-sensitive callers) — never by importing this module.
 

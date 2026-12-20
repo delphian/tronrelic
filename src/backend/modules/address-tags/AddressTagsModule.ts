@@ -13,7 +13,7 @@
  */
 
 import type { Express, Router } from 'express';
-import type { IDatabaseService, IMenuService, IModule, IModuleMetadata, ISchedulerService, IServiceRegistry, ServiceWatchDisposer } from '@/types';
+import type { ICurationService, IDatabaseService, IMenuService, IModule, IModuleMetadata, ISchedulerService, IServiceRegistry, ServiceWatchDisposer } from '@/types';
 import { logger } from '../../lib/logger.js';
 import { requireAdmin } from '../../api/middleware/admin-auth.js';
 import { requireLogin } from '../../api/middleware/require-login.js';
@@ -28,8 +28,20 @@ import { ChainalysisSource } from './sources/chainalysis.source.js';
 import { AddressTagsUserController } from './api/address-tags-user.controller.js';
 import { AddressTagsAdminController } from './api/address-tags-admin.controller.js';
 import { AddressTagsSourcesController } from './api/address-tags-sources.controller.js';
+import { AddressTagsJudgementsController } from './api/AddressTagsJudgementsController.js';
 import { createAddressTagsAdminRouter, createAddressTagsUserRouter } from './api/address-tags.routes.js';
 import { registerAddressTagAiTools } from './ai-tools.js';
+import { buildJudgementAiTools } from './buildJudgementAiTools.js';
+import { AddressTagJudgementLedger } from './services/AddressTagJudgementLedger.js';
+import { AddressTagChangeProposalStore } from './services/AddressTagChangeProposalStore.js';
+import { createTagChangeCurationType } from './services/createTagChangeCurationType.js';
+
+/**
+ * Service registry name of the central curation queue. Spelled here rather
+ * than imported from the curation module, which starts after this one, so the
+ * tag-change curation type is registered through a watch.
+ */
+const CURATION_SERVICE = 'curation';
 
 /**
  * Dedicated menu namespace for the page's in-page tab row. Kept out of `main`
@@ -46,30 +58,34 @@ const SUBMENU_NAMESPACE = 'address-tags';
  */
 const SUBMENU_TABS: ReadonlyArray<{ label: string; tab: string; icon: string; order: number }> = [
     { label: 'Tags', tab: 'tags', icon: 'Tags', order: 0 },
-    { label: 'Sources', tab: 'sources', icon: 'Rss', order: 1 },
+    // Judgements sits beside Tags because it is the record of why the tags
+    // on an address are what they are, and an admin reviewing a tag reads
+    // the two together.
+    { label: 'Judgements', tab: 'judgements', icon: 'Scale', order: 1 },
+    { label: 'Sources', tab: 'sources', icon: 'Rss', order: 2 },
     // Schedules and Database are the obligation any component that owns a
     // scheduler job or a collection carries: surface those jobs and that
-    // storage on the component's own admin page. This module owns three jobs
-    // and one collection, and an operator diagnosing stale sanctions data
+    // storage on the component's own admin page. This module owns four jobs
+    // and four collections, and an operator diagnosing stale sanctions data
     // should not have to leave for /system/scheduler or /system/database, lose
     // the page they were on, and then pick this module's rows back out of the
     // whole deployment's inventory. Both panels are core components filtered to
     // this module, so the module owns no admin furniture of its own and the
     // authority behind each tab is the same one /system uses.
-    { label: 'Schedules', tab: 'schedules', icon: 'Clock', order: 2 },
-    { label: 'Database', tab: 'database', icon: 'Database', order: 3 },
+    { label: 'Schedules', tab: 'schedules', icon: 'Clock', order: 3 },
+    { label: 'Database', tab: 'database', icon: 'Database', order: 4 },
     // Logs is the obligation every component with an admin page carries. The
     // module records each human tag change and each source reconcile as a log
     // entry under `tronrelic:address-tags`, and the scheduler files its job
     // failures there too, so this tab is where an operator reads what changed
     // and why a feed went stale without leaving for /system/logs.
-    { label: 'Logs', tab: 'logs', icon: 'ScrollText', order: 4 },
+    { label: 'Logs', tab: 'logs', icon: 'ScrollText', order: 5 },
     // Settings sits last, after every tab that reports what the module is
-    // doing. The five before it answer "what state is this module in", which is
+    // doing. The tabs before it answer "what state is this module in", which is
     // what an operator opens the page for; Settings changes that state and is
     // visited far less often, so putting it at the end keeps the reporting tabs
     // adjacent instead of splitting them around it.
-    { label: 'Settings', tab: 'settings', icon: 'Settings', order: 5 }
+    { label: 'Settings', tab: 'settings', icon: 'Settings', order: 6 }
 ];
 
 /**
@@ -137,8 +153,14 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
     private scheduler: ISchedulerService | null = null;
     private service!: AddressTagService;
     private ingestion!: TagIngestionService;
+    /** The append-only record of why tags were decided, shared by the admin routes, AI tools, and curation type. */
+    private judgements!: AddressTagJudgementLedger;
+    /** Tag changes agents proposed, waiting for a curator. */
+    private proposals!: AddressTagChangeProposalStore;
     /** Removes the `'ai-tools'` watch that keeps the tag AI tools registered. */
     private unwatchAiTools: ServiceWatchDisposer | null = null;
+    /** Removes the `'curation'` watch that keeps the tag-change curation type registered. */
+    private unwatchCuration: ServiceWatchDisposer | null = null;
     private readonly logger = logger.child({ module: 'address-tags' });
 
     /**
@@ -155,6 +177,14 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
         AddressTagService.setDependencies({ database: deps.database, logger: this.logger });
         this.service = AddressTagService.getInstance();
         await this.service.ensureIndexes();
+
+        // The judgement ledger and the proposals waiting on a curator. Kept off
+        // the published `'address-tags'` service, because the ledger is for
+        // admins and the agents they grant it to, not for every consumer.
+        this.judgements = new AddressTagJudgementLedger({ database: deps.database, logger: this.logger });
+        await this.judgements.ensureIndexes();
+        this.proposals = new AddressTagChangeProposalStore(deps.database);
+        await this.proposals.ensureIndexes();
 
         // The ingestion side: cursors, run state, and the settings live in the
         // module's key-value area; the sources are constructed here so their
@@ -196,10 +226,34 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
     async run(): Promise<void> {
         this.serviceRegistry.register('address-tags', this.service);
 
-        // Read-only AI tools over the tags. Watched rather than registered once,
-        // because the AI tools module publishes its registry in its own run()
-        // phase, which may come after this one.
-        this.unwatchAiTools = registerAddressTagAiTools(this.serviceRegistry, this.service, this.logger);
+        // The tag-change curation type, registered whenever curation is
+        // available. The curation module runs after this one, so watch rather
+        // than look it up once. The live registration is what the propose
+        // tool's `curationTypeId` binding is verified against.
+        const tagChangeCurationType = createTagChangeCurationType({
+            proposals: this.proposals,
+            tags: this.service,
+            ledger: this.judgements,
+            logger: this.logger
+        });
+        this.unwatchCuration = this.serviceRegistry.watch<ICurationService>(CURATION_SERVICE, {
+            onAvailable: (curation) => {
+                curation.registerType(tagChangeCurationType, this.metadata.id);
+                this.logger.info('Registered the address-tags:tag-change curation type');
+            }
+        });
+
+        // AI tools over the tags and the judgement ledger. Watched rather than
+        // registered once, because the AI tools module publishes its registry
+        // in its own run() phase, which may come after this one.
+        const judgementTools = buildJudgementAiTools({
+            ledger: this.judgements,
+            proposals: this.proposals,
+            tags: this.service,
+            getCuration: () => this.serviceRegistry.get<ICurationService>(CURATION_SERVICE),
+            logger: this.logger
+        });
+        this.unwatchAiTools = registerAddressTagAiTools(this.serviceRegistry, this.service, this.logger, judgementTools);
 
         const userController = new AddressTagsUserController(this.service, this.logger);
         // No mount-level login gate: the per-address reads are public. A
@@ -218,7 +272,8 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
 
         const adminController = new AddressTagsAdminController(this.service, this.logger);
         const sourcesController = new AddressTagsSourcesController(this.ingestion, this.logger);
-        const adminRouter: Router = createAddressTagsAdminRouter(adminController, sourcesController);
+        const judgementsController = new AddressTagsJudgementsController(this.judgements, this.logger);
+        const adminRouter: Router = createAddressTagsAdminRouter(adminController, sourcesController, judgementsController);
         this.app.use(
             '/api/admin/system/address-tags',
             createAdminRateLimiter('address-tags-admin'),
