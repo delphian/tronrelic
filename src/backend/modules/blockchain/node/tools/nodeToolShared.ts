@@ -103,6 +103,37 @@ export function limitForModel(value: unknown, depthLeft: number = Number.POSITIV
 }
 
 /**
+ * Cap a list for a model's context window and report what was left out.
+ *
+ * A model shown a cut list with no counts reads it as the whole list, and a
+ * simulated batch call or a busy transaction can carry thousands of entries,
+ * which would fill the context window on its own. Returning the total beside
+ * the kept entries lets the model tell a capped list from a complete one.
+ *
+ * @param items - Every entry the source returned, in the order to keep them.
+ * @param limit - Most entries to return.
+ * @param key - Field the kept entries are returned under, such as `logs`, so
+ *   each tool keeps the name its own description gives the model.
+ * @param shape - Turns one entry into the form the model receives, such as
+ *   `describeEventLog`, so the caller decides how much of an entry to return.
+ * @returns `total`, `returned`, and `truncated`, plus the kept entries under `key`.
+ */
+export function limitedList<TItem>(
+    items: TItem[],
+    limit: number,
+    key: string,
+    shape: (item: TItem) => unknown
+): Record<string, unknown> {
+    const kept = items.slice(0, limit);
+    return {
+        total: items.length,
+        returned: kept.length,
+        truncated: items.length > kept.length,
+        [key]: kept.map(item => shape(item))
+    };
+}
+
+/**
  * Leave out whole top-level fields, largest first, until a value already
  * collapsed to its top level fits a budget.
  *

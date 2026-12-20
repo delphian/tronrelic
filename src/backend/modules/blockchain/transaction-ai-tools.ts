@@ -17,7 +17,7 @@ import { methodSelector, methodSignature } from './chain-query/chainSignatures.j
 import { MAX_TOOL_TEXT } from './chain-query/cutText.js';
 import { describeEventLog } from './chain-query/describeEventLog.js';
 import { AI_TOOL_NAMES } from './chain-query/tools/chainQueryToolShared.js';
-import { fitToBudget, limitForModel, NODE_LIST_LIMIT, NODE_TOOL_CAPABILITY, NODE_TOOL_NAMES } from './node/tools/nodeToolShared.js';
+import { fitToBudget, limitedList, limitForModel, NODE_LIST_LIMIT, NODE_TOOL_CAPABILITY, NODE_TOOL_NAMES } from './node/tools/nodeToolShared.js';
 import { TransactionNotYetAvailableError } from './TransactionNotYetAvailableError.js';
 
 /**
@@ -57,25 +57,13 @@ const PARAMETERS_BUDGET = 20_000;
 function presentTransaction(detail: ITransactionDetail): Record<string, unknown> {
     const { parameters, internalTransactions, events, tokenTransfers: _decodedInEvents, ...rest } = detail;
     const selector = detail.type === 'TriggerSmartContract' ? methodSelector(String(parameters.data ?? '')) : '';
-    const calls = internalTransactions.slice(0, INTERNAL_LIMIT);
-    const logs = events.slice(0, EVENT_LIMIT);
 
     return {
         ...(limitForModel(rest) as Record<string, unknown>),
         parameters: fitToBudget(parameters, PARAMETERS_BUDGET),
         ...(selector ? { method: { selector, signature: methodSignature(selector) } } : {}),
-        internalTransactions: {
-            total: internalTransactions.length,
-            returned: calls.length,
-            truncated: internalTransactions.length > calls.length,
-            calls: calls.map(call => limitForModel(call))
-        },
-        events: {
-            total: events.length,
-            returned: logs.length,
-            truncated: events.length > logs.length,
-            logs: logs.map(event => describeEventLog(event.logIndex, event.contractAddress, event.topics, event.data))
-        }
+        internalTransactions: limitedList(internalTransactions, INTERNAL_LIMIT, 'calls', call => limitForModel(call)),
+        events: limitedList(events, EVENT_LIMIT, 'logs', event => describeEventLog(event.logIndex, event.contractAddress, event.topics, event.data))
     };
 }
 

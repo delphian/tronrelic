@@ -11,7 +11,9 @@ import type { IAiTool, IBlockchainNodeService, INodeContractCallRequest } from '
 import { describeEventLog } from '../../chain-query/describeEventLog.js';
 import {
     describeNodeFailure,
+    limitedList,
     limitForModel,
+    NODE_LIST_LIMIT,
     NODE_TOOL_CAPABILITY,
     NODE_TOOL_NAMES,
     NODE_TOOL_NOTE
@@ -43,7 +45,8 @@ export function buildCallContractTool(nodeService: IBlockchainNodeService): IAiT
             '(hex), decoded (one text value per output type, addresses base58, integers as decimal strings in ' +
             'base units, lists as JSON; null when no outputTypes were given or the data does not decode), ' +
             'energyUsed, energyPenalty (the part of energyUsed added because the contract is heavily used), and ' +
-            'events the call would have emitted. Find a method\'s signature and output types with ' +
+            `events, the event logs the call would have emitted, up to ${NODE_LIST_LIMIT} of them, with total, ` +
+            'returned, and truncated beside the logs. Find a method\'s signature and output types with ' +
             `${NODE_TOOL_NAMES.getContract}. ${NODE_TOOL_NOTE}`,
         capability: NODE_TOOL_CAPABILITY,
         inputSchema: {
@@ -115,7 +118,12 @@ export function buildCallContractTool(nodeService: IBlockchainNodeService): IAiT
                     success: true,
                     call: {
                         ...(limitForModel({ ...call, events: undefined }) as Record<string, unknown>),
-                        events: call.events.map(event => describeEventLog(event.logIndex, event.contractAddress, event.topics, event.data))
+                        events: limitedList(
+                            call.events,
+                            NODE_LIST_LIMIT,
+                            'logs',
+                            event => describeEventLog(event.logIndex, event.contractAddress, event.topics, event.data)
+                        )
                     }
                 };
             } catch (error) {
