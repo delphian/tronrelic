@@ -179,7 +179,7 @@ The decoders in `node/` are pure functions over a reply, tested in `__tests__/no
 | `blockchain-node-get-block` | 50 | Returns `nextOffset` for the next slice |
 | `blockchain-node-list-contract-events` | 100 | Rows collapsed to 4,000 characters |
 | `blockchain-node-get-contract` | — | ABI as one declaration line per entry, up to 300; code cut |
-| `blockchain-node-call-contract` | — | Read-only call; events described like the trace tool's |
+| `blockchain-node-call-contract` | — | Read-only call; events described like the trace tool's, up to 100 with totals |
 
 A tool's page cap sits at or below the 100-entry list limit, so a page is never cut short between its rows and its `nextCursor`. A failure that is not bad input is logged and returned as a message saying the data is not known to be empty, because a model told only "error" tends to report that nothing exists.
 

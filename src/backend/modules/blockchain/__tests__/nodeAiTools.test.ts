@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { IAiTool, IAiToolRegistry, IBlockchainNodeService, IServiceRegistry, ITransactionDetailService } from '@/types';
 import { NodeQueryInputError } from '../node/NodeQueryInputError.js';
 import { buildNodeAiTools, registerNodeAiTools } from '../node/registerNodeAiTools.js';
-import { NODE_ROW_BUDGET, NODE_TOOL_NAMES, NODE_TOOL_PROVIDER_ID } from '../node/tools/nodeToolShared.js';
+import { NODE_LIST_LIMIT, NODE_ROW_BUDGET, NODE_TOOL_NAMES, NODE_TOOL_PROVIDER_ID } from '../node/tools/nodeToolShared.js';
 
 const HOLDER = 'TMoRxdQEKXKPThrskk7sMwsHzej3WgnRC8';
 
@@ -257,7 +257,29 @@ describe('blockchain node AI tools', () => {
 
         expect(nodeService.callContract).toHaveBeenCalledWith(expect.objectContaining({ functionSignature: 'totalSupply()', outputTypes: ['uint256'] }));
         expect(result.call.decoded).toEqual(['1']);
-        expect(result.call.events).toHaveLength(1);
-        expect(result.call.events[0]).toMatchObject({ index: 0 });
+        expect(result.call.events).toMatchObject({ total: 1, returned: 1, truncated: false });
+        expect(result.call.events.logs[0]).toMatchObject({ index: 0 });
+    });
+
+    /** Guards against a batch method's simulated logs filling the model's context window. */
+    it('caps the simulated event logs a contract call returns and reports the totals', async () => {
+        const nodeService = fakeNodeService();
+        nodeService.callContract.mockResolvedValue({
+            success: true,
+            message: null,
+            returnData: ['00'],
+            decoded: null,
+            energyUsed: 10,
+            energyPenalty: 0,
+            events: Array.from({ length: NODE_LIST_LIMIT + 50 }, (_entry, logIndex) => ({ logIndex, contractAddress: HOLDER, topics: [], data: '' }))
+        });
+
+        const result = await run(toolsFor(nodeService), NODE_TOOL_NAMES.callContract, {
+            contractAddress: HOLDER,
+            functionSignature: 'airdrop(address[])'
+        });
+
+        expect(result.call.events).toMatchObject({ total: NODE_LIST_LIMIT + 50, returned: NODE_LIST_LIMIT, truncated: true });
+        expect(result.call.events.logs).toHaveLength(NODE_LIST_LIMIT);
     });
 });
