@@ -29,6 +29,7 @@ import type { BarChartSeries } from '../../../../../features/charts/components/B
 import { Card } from '../../../../../components/ui/Card';
 import { adminGetOverviewTrend } from '../../../api';
 import type { AnalyticsPeriod, ICustomDateRange, IOverviewTrend, IOverviewTrendPath, IOverviewTrendCountry, IOverviewTrendSource } from '../../../api';
+import { useTrendBucketFormatters } from '../../../hooks/useTrendBucketFormatters';
 import styles from './OverviewTrend.module.scss';
 
 /** Chart-switchable metrics. */
@@ -157,6 +158,7 @@ export function OverviewTrend({ period, customRange, includeBots, refreshSignal 
             data: trend.series.map(p => ({ date: p.bucket, value: p[metric], metadata: { topPaths: p.topPaths, topCountries: p.topCountries, topSources: p.topSources } }))
         }];
     }, [trend, metric]);
+    const dateFormatters = useTrendBucketFormatters(trend?.granularity);
 
     // Only blank to the error card when there is no data to show. A failed
     // background auto-refresh (a refreshSignal tick) leaves the prior `trend`
@@ -334,6 +336,7 @@ export function OverviewTrend({ period, customRange, includeBots, refreshSignal 
                 yAxisMin={0}
                 integerTicks
                 yAxisFormatter={(v) => numberFormatter.format(v)}
+                {...dateFormatters}
                 tooltipMetadataFormatter={renderTooltipMetadata}
                 emptyLabel="No traffic recorded in this period."
             />

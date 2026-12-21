@@ -1457,6 +1457,24 @@ export interface ITrafficGoalPropertyBucket {
     visitors: number;
 }
 
+/** One time bucket of a goal's trend. Mirrors the backend `ITrafficGoalTrendPoint`. */
+export interface ITrafficGoalTrendPoint {
+    /** Bucket start: ISO-8601 UTC for an hour bucket, `YYYY-MM-DD` for a day. */
+    bucket: string;
+    /** Goal events in the bucket, anonymous ones included. */
+    events: number;
+    /** Distinct visitors who reached the goal in the bucket; not additive across buckets. */
+    visitors: number;
+}
+
+/** One goal over time. Mirrors the backend `ITrafficGoalTrend`. */
+export interface ITrafficGoalTrend {
+    /** Hourly for windows of 48 hours or less, daily otherwise. */
+    granularity: 'hour' | 'day';
+    /** One zero-filled point per bucket, oldest first; empty when the read failed. */
+    series: ITrafficGoalTrendPoint[];
+}
+
 /** Which session attribute a goal is attributed by. */
 export type GoalAttributionDimension = 'source' | 'landing-page';
 
@@ -1524,6 +1542,20 @@ export async function adminGetGoalProperties(goal: string, key: string, options:
         params: { ...goalWindowParams(options), goal, key }
     });
     return (response.data as { data?: ITrafficGoalPropertyBucket[] }).data ?? [];
+}
+
+/**
+ * Read one goal's events and visitors per hour or per day across the window.
+ *
+ * @param goal - The goal name.
+ * @param options - Window and bot filter.
+ * @returns The bucket size and the zero-filled series.
+ */
+export async function adminGetGoalTrend(goal: string, options: IGoalReadOptions): Promise<ITrafficGoalTrend> {
+    const response = await apiClient.get('/admin/users/analytics/goals/trend', {
+        params: { ...goalWindowParams(options), goal }
+    });
+    return (response.data as { data?: ITrafficGoalTrend }).data ?? { granularity: 'day', series: [] };
 }
 
 /**

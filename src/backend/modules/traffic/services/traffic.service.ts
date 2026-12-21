@@ -51,6 +51,7 @@ import { applyBotRules, type IBotRuleMatcher } from './bot-rule-matcher.js';
 import type { IFirstTouchSnapshot } from './first-touch-store.js';
 import { classifyChannel, refererDomainFromUrl, type TrafficChannel } from './channel-classifier.js';
 import { classifySourceApp, type SourceApp } from './source-app-classifier.js';
+import { buildTrendBuckets, resolveTrendGranularity, trendBucketKey, trendBucketSql, type TrendGranularity } from './buildTrendBuckets.js';
 import { UUID_V4_REGEX } from '../api/traffic-cookies.js';
 import { SystemConfigService } from '../../../services/system-config/system-config.service.js';
 import { env } from '../../../config/env.js';
@@ -400,6 +401,28 @@ export interface ITrafficGoalPropertyBucket {
     events: number;
     /** Distinct visitors among them, by the Visitor rule. */
     visitors: number;
+}
+
+/** One time bucket of a goal's trend, as {@link TrafficService.getGoalTrend} returns it. */
+export interface ITrafficGoalTrendPoint {
+    /** Bucket start: ISO-8601 UTC for hour buckets, `YYYY-MM-DD` for day buckets. */
+    bucket: string;
+    /** Goal events in the bucket, anonymous ones included. */
+    events: number;
+    /**
+     * Distinct visitors who reached the goal in the bucket, by the Visitor
+     * rule. Not additive across buckets: a visitor who reached the goal in
+     * three hours counts once in each.
+     */
+    visitors: number;
+}
+
+/** One goal over time, bucketed by hour or day and zero-filled across the window. */
+export interface ITrafficGoalTrend {
+    /** Bucket size: hourly for windows of 48 hours or less, daily otherwise. */
+    granularity: TrendGranularity;
+    /** One point per bucket in the window, oldest first. */
+    series: ITrafficGoalTrendPoint[];
 }
 
 /** Which session attribute {@link TrafficService.getGoalAttribution} groups by. */
@@ -3312,12 +3335,11 @@ export class TrafficService {
         }
 
         const HOUR_MS = 60 * 60 * 1000;
-        const DAY_MS = 24 * HOUR_MS;
         const until = range.until ?? new Date();
         // Guard against degenerate/inverted ranges so the previous window
-        // and the zero-fill loop stay finite.
+        // stays finite.
         const windowMs = Math.max(until.getTime() - range.since.getTime(), HOUR_MS);
-        const granularity: 'hour' | 'day' = windowMs <= 48 * HOUR_MS ? 'hour' : 'day';
+        const granularity = resolveTrendGranularity(range.since, until);
 
         // Both windows carry the caller's country so the period-over-period
         // delta compares like with like.
@@ -3386,7 +3408,7 @@ export class TrafficService {
             };
         };
 
-        const bucketExpr = granularity === 'hour' ? 'toStartOfHour(timestamp)' : 'toDate(timestamp)';
+        const bucketExpr = trendBucketSql(granularity);
         const { clause, params } = this.rangeParams(currentRange);
         const seriesSql = `
             SELECT
@@ -3485,25 +3507,11 @@ export class TrafficService {
             ]);
 
             // Zero-fill every bucket in the window, then overlay the rows.
-            const stepMs = granularity === 'hour' ? HOUR_MS : DAY_MS;
-            const since = range.since;
-            const floorUtc = granularity === 'hour'
-                ? Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate(), since.getUTCHours())
-                : Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate());
-            const keyFor = (ms: number): string => granularity === 'hour'
-                ? new Date(ms).toISOString()
-                : new Date(ms).toISOString().split('T')[0];
-
-            const buckets = new Map<string, IOverviewTrendPoint>();
-            for (let ms = floorUtc; ms <= until.getTime(); ms += stepMs) {
-                const key = keyFor(ms);
-                buckets.set(key, { bucket: key, visitors: 0, pageviews: 0, topPaths: [], topCountries: [], topSources: [] });
-            }
+            const buckets = buildTrendBuckets<IOverviewTrendPoint>(range.since, until, granularity, key => ({
+                bucket: key, visitors: 0, pageviews: 0, topPaths: [], topCountries: [], topSources: []
+            }));
             for (const row of seriesRows) {
-                const key = granularity === 'hour'
-                    ? clickHouseDateToIso(String(row.bucket))
-                    : String(row.bucket);
-                const point = buckets.get(key);
+                const point = buckets.get(trendBucketKey(granularity, row.bucket));
                 if (point) {
                     point.visitors = Number(row.visitors);
                     point.pageviews = Number(row.pageviews);
@@ -3513,10 +3521,7 @@ export class TrafficService {
             // (hits desc) and appending preserves that order, so each point's
             // topPaths stays ranked.
             for (const row of pathRows) {
-                const key = granularity === 'hour'
-                    ? clickHouseDateToIso(String(row.bucket))
-                    : String(row.bucket);
-                const point = buckets.get(key);
+                const point = buckets.get(trendBucketKey(granularity, row.bucket));
                 if (point) {
                     point.topPaths.push({ path: String(row.path), hits: Number(row.hits) });
                 }
@@ -3524,20 +3529,14 @@ export class TrafficService {
             // Overlay the per-bucket top countries — same ordering guarantee as
             // paths (rows arrive visitors-desc, appending preserves rank).
             for (const row of countryRows) {
-                const key = granularity === 'hour'
-                    ? clickHouseDateToIso(String(row.bucket))
-                    : String(row.bucket);
-                const point = buckets.get(key);
+                const point = buckets.get(trendBucketKey(granularity, row.bucket));
                 if (point) {
                     point.topCountries.push({ country: String(row.country), visitors: Number(row.visitors) });
                 }
             }
             // Overlay the per-bucket top sources — same ordering guarantee.
             for (const row of sourceRows) {
-                const key = granularity === 'hour'
-                    ? clickHouseDateToIso(String(row.bucket))
-                    : String(row.bucket);
-                const point = buckets.get(key);
+                const point = buckets.get(trendBucketKey(granularity, row.bucket));
                 if (point) {
                     point.topSources.push({ source: String(row.source), visitors: Number(row.visitors) });
                 }
@@ -3569,12 +3568,8 @@ export class TrafficService {
      * @returns Granularity, totals, the bucket series, and the per-pattern table.
      */
     async getRedirectAnalytics(range: IAnalyticsDateRange, excludeBots = false): Promise<IRedirectAnalytics> {
-        const HOUR_MS = 60 * 60 * 1000;
-        const DAY_MS = 24 * HOUR_MS;
         const until = range.until ?? new Date();
-        // Guard against degenerate/inverted ranges so the zero-fill loop stays finite.
-        const windowMs = Math.max(until.getTime() - range.since.getTime(), HOUR_MS);
-        const granularity: 'hour' | 'day' = windowMs <= 48 * HOUR_MS ? 'hour' : 'day';
+        const granularity = resolveTrendGranularity(range.since, until);
 
         if (!this.clickhouse) {
             return { granularity, total: 0, humanTotal: 0, botTotal: 0, series: [], byPattern: [] };
@@ -3592,7 +3587,7 @@ export class TrafficService {
         // humans-only is a plain equality, unlike traffic_events' NULL-tolerant filter.
         const botFilter = excludeBots ? " AND bot_class = 'human'" : '';
 
-        const bucketExpr = granularity === 'hour' ? 'toStartOfHour(timestamp)' : 'toDate(timestamp)';
+        const bucketExpr = trendBucketSql(granularity);
         // Totals are always unfiltered so the UI can show the human/bot split
         // regardless of the active filter; `total` is derived in JS below.
         const totalsSql = `
@@ -3639,25 +3634,9 @@ export class TrafficService {
 
             // Zero-fill every bucket in the window, then overlay the rows so a
             // gap renders as an explicit zero rather than a missing segment.
-            const stepMs = granularity === 'hour' ? HOUR_MS : DAY_MS;
-            const since = range.since;
-            const floorUtc = granularity === 'hour'
-                ? Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate(), since.getUTCHours())
-                : Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate());
-            const keyFor = (ms: number): string => granularity === 'hour'
-                ? new Date(ms).toISOString()
-                : new Date(ms).toISOString().split('T')[0];
-
-            const buckets = new Map<string, IRedirectTrendPoint>();
-            for (let ms = floorUtc; ms <= until.getTime(); ms += stepMs) {
-                const key = keyFor(ms);
-                buckets.set(key, { bucket: key, hits: 0 });
-            }
+            const buckets = buildTrendBuckets<IRedirectTrendPoint>(range.since, until, granularity, key => ({ bucket: key, hits: 0 }));
             for (const row of seriesRows) {
-                const key = granularity === 'hour'
-                    ? clickHouseDateToIso(String(row.bucket))
-                    : String(row.bucket);
-                const point = buckets.get(key);
+                const point = buckets.get(trendBucketKey(granularity, row.bucket));
                 if (point) {
                     point.hits = Number(row.hits);
                 }
@@ -4408,6 +4387,70 @@ export class TrafficService {
             }
         }
         return buckets;
+    }
+
+    /**
+     * One goal over time, so an operator can see when it was reached rather
+     * than only how often across the whole window.
+     *
+     * Buckets follow the other trend reads ({@link resolveTrendGranularity}):
+     * hourly for windows of 48 hours or less, daily otherwise, with every
+     * bucket present and zeroed where the goal was not reached. Events and
+     * visitors come from the same table, window, ignore list, bot filter, and
+     * Visitor rule as {@link getGoalSummary}, so summing a bucket's events
+     * across the series gives the summary's event total. Visitors do not sum
+     * that way, because one visitor can reach the goal in several buckets.
+     *
+     * @param range - Inclusive window, optionally narrowed to one country.
+     * @param goal - The goal name.
+     * @param excludeBots - Restrict to human-classified goal rows (NULL kept).
+     * @returns The bucket size and the zero-filled series. The series is empty
+     *   without ClickHouse or when the read fails, never a row of zeros, so a
+     *   failure cannot read as "nobody reached the goal".
+     */
+    async getGoalTrend(range: IAnalyticsDateRange, goal: string, excludeBots = false): Promise<ITrafficGoalTrend> {
+        const until = range.until ?? new Date();
+        const granularity = resolveTrendGranularity(range.since, until);
+        let series: ITrafficGoalTrendPoint[] = [];
+        const clickhouse = this.clickhouse;
+        if (clickhouse) {
+            const { clause, params } = this.rangeParams(range);
+            const botFilter = excludeBots ? ` AND ${HUMAN_ROWS_FILTER}` : '';
+            const bucketExpr = trendBucketSql(granularity);
+            const sql = `
+                SELECT
+                    ${bucketExpr} AS bucket,
+                    count() AS events,
+                    uniqExactIf(candidate_uid, ${this.goalVisitorPredicate(clause, botFilter)}) AS visitors
+                FROM ${TRAFFIC_GOAL_EVENTS_TABLE_NAME}
+                WHERE ${clause} AND goal = {goal:String}${botFilter}
+                GROUP BY bucket
+                ORDER BY bucket ASC
+            `;
+            try {
+                const rows = await clickhouse.query<{ bucket: string; events: string | number; visitors: string | number }>(
+                    sql,
+                    { ...params, noTid: NO_TID, goal }
+                );
+                // Zero-fill after the query, as the overview and redirect
+                // trends do, so a window ClickHouse rejects fails there rather
+                // than allocating one object per bucket first.
+                const buckets = buildTrendBuckets<ITrafficGoalTrendPoint>(range.since, until, granularity, key => ({
+                    bucket: key, events: 0, visitors: 0
+                }));
+                for (const row of rows) {
+                    const point = buckets.get(trendBucketKey(granularity, row.bucket));
+                    if (point) {
+                        point.events = Number(row.events);
+                        point.visitors = Number(row.visitors);
+                    }
+                }
+                series = Array.from(buckets.values());
+            } catch (error) {
+                this.logger.warn({ error, goal }, 'Failed to read goal trend');
+            }
+        }
+        return { granularity, series };
     }
 
     /**

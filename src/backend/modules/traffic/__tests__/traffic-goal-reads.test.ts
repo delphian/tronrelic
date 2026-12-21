@@ -116,6 +116,51 @@ describe('TrafficService goal reads', () => {
         expect(rows[2]!.value).toBeNull();
     });
 
+    it('buckets one goal by day across a week, zero-filling days the goal was not reached', async () => {
+        const captured = install([
+            { bucket: '2026-11-02', events: '4', visitors: '2' },
+            { bucket: '2026-11-05', events: '1', visitors: '1' }
+        ]);
+        const trend = await TrafficService.getInstance().getGoalTrend(range, GOAL, true);
+        const sql = captured.sqls[0]!;
+        expect(sql).toContain('FROM traffic_goal_events');
+        expect(sql).toContain('toDate(timestamp) AS bucket');
+        expect(sql).toContain('goal = {goal:String}');
+        expect(sql).toContain("(bot_class = 'human' OR bot_class IS NULL)");
+        // Visitors follow the Visitor rule, as in the summary.
+        expect(sql).toContain('candidate_uid != toUUID({noTid:String})');
+        expect(sql).toContain("event_type = 'page'");
+        expect(captured.params[0]!.goal).toBe(GOAL);
+        expect(trend.granularity).toBe('day');
+        // 2026-11-01 through 2026-11-08 inclusive.
+        expect(trend.series).toHaveLength(8);
+        expect(trend.series[0]).toEqual({ bucket: '2026-11-01', events: 0, visitors: 0 });
+        expect(trend.series[1]).toEqual({ bucket: '2026-11-02', events: 4, visitors: 2 });
+        expect(trend.series[4]).toEqual({ bucket: '2026-11-05', events: 1, visitors: 1 });
+    });
+
+    it('buckets a goal by hour for a window of 48 hours or less', async () => {
+        const captured = install([{ bucket: '2026-11-01 03:00:00', events: '2', visitors: '1' }]);
+        const day = { since: new Date('2026-11-01T00:00:00.000Z'), until: new Date('2026-11-02T00:00:00.000Z') };
+        const trend = await TrafficService.getInstance().getGoalTrend(day, GOAL);
+        expect(captured.sqls[0]).toContain('toStartOfHour(timestamp) AS bucket');
+        expect(trend.granularity).toBe('hour');
+        expect(trend.series).toHaveLength(25);
+        expect(trend.series[3]).toEqual({ bucket: '2026-11-01T03:00:00.000Z', events: 2, visitors: 1 });
+    });
+
+    /** Guards against a failed read drawing a flat chart that reads as "nobody reached the goal". */
+    it('returns an empty series rather than zeros when the trend read fails', async () => {
+        const clickhouse = {
+            async query() { throw new Error('boom'); },
+            async insert() { /* unused */ },
+            async exec() { /* unused */ }
+        } as unknown as IClickHouseService;
+        TrafficService.setDependencies(clickhouse, createMockLogger());
+        const trend = await TrafficService.getInstance().getGoalTrend(range, GOAL);
+        expect(trend.series).toEqual([]);
+    });
+
     it('attributes a goal to the session it happened in, using the panels\' session definition', async () => {
         const captured = install();
         await TrafficService.getInstance().getGoalAttribution(range, GOAL, 'source', true);

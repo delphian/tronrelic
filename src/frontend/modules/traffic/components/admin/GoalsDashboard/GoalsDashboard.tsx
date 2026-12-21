@@ -8,9 +8,9 @@
  * those clicks were only counted as per-market totals with nothing tying a
  * click to the visitor who made it, so a burst could not be told apart from an
  * operator testing links. This tab lists the goals reached in the window and,
- * for the one selected, shows where those visitors came from (the source and
- * landing page of the session each goal happened in) and how the goal breaks
- * down by one of its properties.
+ * for the one selected, charts it over time, shows where those visitors came
+ * from (the source and landing page of the session each goal happened in), and
+ * breaks it down by one of its properties.
  *
  * Governed by the page's global period picker and bot filter, like the
  * Analytics tab, so the figures sit in the same window as the visitors they
@@ -37,6 +37,7 @@ import type {
 } from '../../../api';
 import { TabToolbar } from '../TabToolbar';
 import { PanelBody } from '../PanelBody';
+import { GoalTrendPanel } from '../GoalTrendPanel';
 import { useLatestRead } from '../../../hooks/useLatestRead';
 import styles from './GoalsDashboard.module.scss';
 
@@ -72,7 +73,7 @@ interface IGoalsDashboardProps {
 
 /**
  * The Goals tab: goals reached in the window, and for the selected goal its
- * session attribution and property breakdown.
+ * trend over time, session attribution, and property breakdown.
  *
  * @param props - The window, bot filter, and refresh clock from the page.
  * @returns The goals dashboard.
@@ -165,7 +166,7 @@ export function GoalsDashboard({ period, customRange, includeBots, refreshSignal
                 )}
             />
 
-            <Panel title="Goals reached" titleAs="h3" meta="Select a goal to see where it came from">
+            <Panel title="Goals reached" titleAs="h3" meta="Select a goal to chart it and see where it came from">
                 <PanelBody
                     loading={goals.loading && goals.data === null}
                     error={goals.error}
@@ -199,6 +200,20 @@ export function GoalsDashboard({ period, customRange, includeBots, refreshSignal
                     </Table>
                 </PanelBody>
             </Panel>
+
+            {selectedGoal && (
+                <GoalTrendPanel
+                    // Remount on a goal change so the chart clears instead of
+                    // drawing the previous goal's bars under the new goal's
+                    // legend totals. A refresh tick keeps the key, so a reload
+                    // of the same goal still redraws in place.
+                    key={selectedGoal}
+                    goal={selectedGoal}
+                    summary={selectedSummary}
+                    options={options}
+                    refreshSignal={refreshSignal}
+                />
+            )}
 
             {selectedGoal && (
                 <div className={styles.band}>

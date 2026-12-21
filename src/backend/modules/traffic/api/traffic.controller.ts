@@ -483,6 +483,33 @@ export class TrafficController {
     }
 
     /**
+     * GET /api/admin/users/analytics/goals/trend?goal=&period=&bots=exclude
+     *
+     * One goal's events and visitors per hour or per day across the window,
+     * for the Goals tab's chart of the selected goal. The goal name is checked
+     * against the recording rules first, so a typo answers 400 rather than a
+     * flat chart that reads as "nobody did this".
+     *
+     * @param req - Query carries `goal`, the window, and `bots`.
+     * @param res - Responds `{ data: ITrafficGoalTrend }`.
+     */
+    async getGoalTrend(req: Request, res: Response): Promise<void> {
+        const goal = req.query.goal;
+        if (!isValidGoalName(goal)) {
+            res.status(400).json({ error: 'ValidationError', message: 'goal must be an <owner>:<action> goal name' });
+        } else {
+            const range = resolveAnalyticsRange(req.query);
+            const excludeBots = parseExcludeBots(req.query.bots);
+            try {
+                res.json({ data: await this.trafficService.getGoalTrend(range, goal, excludeBots) });
+            } catch (error) {
+                this.logger.error({ err: error }, 'Failed to fetch goal trend');
+                res.status(500).json({ error: 'InternalError', message: 'Failed to fetch goal trend' });
+            }
+        }
+    }
+
+    /**
      * GET /api/admin/users/analytics/goals/attribution?goal=&by=source|landing-page&period=&bots=exclude&limit=
      *
      * One goal attributed to the session it happened in, by that session's
