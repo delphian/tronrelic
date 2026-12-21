@@ -58,6 +58,7 @@ export {
     // Goal functions
     adminGetGoals,
     adminGetGoalProperties,
+    adminGetGoalTrend,
     adminGetGoalAttribution,
     // Page flow
     adminGetPageFlow
@@ -115,6 +116,8 @@ export type {
     IRedirectPatternStat,
     ITrafficGoalSummary,
     ITrafficGoalPropertyBucket,
+    ITrafficGoalTrendPoint,
+    ITrafficGoalTrend,
     ITrafficGoalAttributionBucket,
     GoalAttributionDimension,
     GoalAttributionKind,

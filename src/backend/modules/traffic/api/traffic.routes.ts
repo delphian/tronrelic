@@ -63,6 +63,7 @@ export function createAdminAnalyticsRouter(controller: TrafficController): Route
     // Goals tab — goal events reported through the 'traffic-goals' service.
     router.get('/goals', controller.getGoals.bind(controller));
     router.get('/goals/properties', controller.getGoalProperties.bind(controller));
+    router.get('/goals/trend', controller.getGoalTrend.bind(controller));
     router.get('/goals/attribution', controller.getGoalAttribution.bind(controller));
 
     router.get('/ignored-users', controller.getIgnoredUsers.bind(controller));

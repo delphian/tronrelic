@@ -28,6 +28,7 @@ import type { AnalyticsPeriod, IRedirectAnalytics } from '../../../api';
 import { SegmentedControl } from '../../../../../components/ui/SegmentedControl';
 import { TabToolbar } from '../TabToolbar';
 import { PanelBody } from '../PanelBody';
+import { useTrendBucketFormatters } from '../../../hooks/useTrendBucketFormatters';
 import styles from './RedirectAnalytics.module.scss';
 
 /** Lookback windows offered by the panel's own picker. */
@@ -135,6 +136,7 @@ export function RedirectAnalytics() {
         }];
     }, [data]);
     const coloredSeries: ChartSeries[] = series.map(s => ({ ...s, color: resolveCSSColor('--chart-color-1', '#3b82f6') }));
+    const dateFormatters = useTrendBucketFormatters(data?.granularity);
 
     const hasHits = data !== null && data.total > 0;
     // Only the first load blanks the panels; a control change keeps the last
@@ -184,6 +186,7 @@ export function RedirectAnalytics() {
                             yAxisMin={0}
                             showLegend={false}
                             yAxisFormatter={(v) => numberFormatter.format(v)}
+                            {...dateFormatters}
                             emptyLabel="No redirects served in this window."
                         />
                     </PanelBody>
