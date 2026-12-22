@@ -30,12 +30,15 @@ export class AddressTagsJudgementsController {
     /**
      * GET /judgements?address=&tag=&limit=&skip= — one page of an address's
      * ledger, newest first. Response is `{ page: IAddressTagJudgementPage }`.
+     * Entries from rejected proposals are included and carry their outcome,
+     * because this is the admin's audit view.
      */
     getJudgements = async (req: Request, res: Response): Promise<void> => {
         try {
             const page = await this.ledger.getJudgements({
                 address: typeof req.query.address === 'string' ? req.query.address : '',
                 tag: typeof req.query.tag === 'string' ? req.query.tag : undefined,
+                includeRejected: true,
                 limit: req.query.limit ? Number(req.query.limit) : undefined,
                 skip: req.query.skip ? Number(req.query.skip) : undefined
             });

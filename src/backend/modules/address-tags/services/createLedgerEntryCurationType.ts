@@ -7,9 +7,8 @@
  * decisions. An agent's entry is therefore held in the central curation queue
  * at `/system/curation` and written only when an admin approves it.
  *
- * A rejection writes nothing. That differs from a rejected tag change, whose
- * reasoning is still recorded: there the curator turned down the change, and
- * here the curator turned down the entry itself.
+ * A rejection writes nothing to the ledger. The rejected proposal stays in its
+ * own collection for audit.
  */
 
 import type { IContentDescriptor, ICurationType, ISystemLogService } from '@/types';

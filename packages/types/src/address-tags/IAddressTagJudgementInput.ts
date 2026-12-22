@@ -23,8 +23,9 @@ export interface IAddressTagJudgementInput {
     /** What was decided. */
     decision: AddressTagJudgementDecision;
     /**
-     * Why, in plain sentences: what the evidence shows, what it does not show,
-     * and what would change the decision.
+     * The facts about the address that support the decision, in plain
+     * sentences. What would disprove it belongs here only when it is specific
+     * to this address and can be checked.
      */
     reasoning: string;
     /** The evidence the reasoning rests on. */

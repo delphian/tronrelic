@@ -75,14 +75,25 @@ export class AddressTagJudgementStore {
      *
      * @param address - Validated base58 address.
      * @param tag - Validated tag to narrow to, or undefined for every entry.
+     * @param includeRejected - Whether to return entries from rejected proposals.
      * @param limit - Most entries to return, already clamped.
      * @param skip - Entries to skip from the newest end, already clamped.
      * @returns The page and the total matching the filter.
      */
-    public async findPage(address: string, tag: string | undefined, limit: number, skip: number): Promise<IAddressTagJudgementRows> {
+    public async findPage(
+        address: string,
+        tag: string | undefined,
+        includeRejected: boolean,
+        limit: number,
+        skip: number
+    ): Promise<IAddressTagJudgementRows> {
         const filter: Record<string, unknown> = { address };
         if (tag !== undefined) {
             filter.tags = tag;
+        }
+        if (!includeRejected) {
+            // `$ne` also matches an entry with no `proposal` field.
+            filter['proposal.outcome'] = { $ne: 'rejected' };
         }
         const collection = this.database.getCollection<IAddressTagJudgementDocument>(ADDRESS_TAG_JUDGEMENTS_COLLECTION);
         const docs = await collection.find(filter, { projection: { _id: 0 } })
@@ -119,10 +130,9 @@ export class AddressTagJudgementStore {
      * so an entry superseded by one on another page is still marked.
      *
      * An entry from a rejected tag-change proposal does not supersede
-     * anything, because the curator declined the revision it asked for. Its
-     * reasoning stays in the history, but letting it retire the earlier entry
-     * would tell the next investigator that a decision nobody reversed no
-     * longer stands. A `lapsed` entry is left out for the same reason: its
+     * anything, because the curator declined the revision it asked for, and
+     * letting it retire the earlier entry would tell the next investigator
+     * that a decision nobody reversed no longer stands. A `lapsed` entry is left out for the same reason: its
      * approval wrote no tag, so it reversed nothing.
      *
      * @param address - Validated base58 address.

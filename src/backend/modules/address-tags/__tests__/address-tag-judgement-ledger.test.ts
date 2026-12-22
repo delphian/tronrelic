@@ -116,7 +116,7 @@ describe('AddressTagJudgementLedger', () => {
             { id: 'proposal-1', action: 'remove', outcome: 'rejected', decidedBy: 'curator-1' }
         );
 
-        const afterRejection = await ledger.getJudgements({ address: WALLET });
+        const afterRejection = await ledger.getJudgements({ address: WALLET, includeRejected: true });
         expect(afterRejection.supersededBy).toEqual({});
         expect(afterRejection.judgements.find((judgement) => judgement.id === rejected.id)?.supersedes).toEqual([original.id]);
 
@@ -135,6 +135,26 @@ describe('AddressTagJudgementLedger', () => {
 
         const afterApproval = await ledger.getJudgements({ address: WALLET });
         expect(afterApproval.supersededBy).toEqual({ [original.id]: [approved.id] });
+    });
+
+    it('leaves rejected proposals out unless asked, and keeps an entry that retracts a claim', async () => {
+        // A rejection means an admin judged the entry inappropriate. A finding
+        // that a tag is false is an entry of its own and must always be read.
+        const agent: IAddressTagJudgementAuthor = { kind: 'agent', id: 'user-2', trigger: 'mcp' };
+        const rejected = await append(
+            input({ decision: 'assert', tags: ['exchange'] }),
+            agent,
+            { id: 'proposal-1', action: 'add', outcome: 'rejected', decidedBy: 'curator-1' }
+        );
+        const retraction = await append(input({ decision: 'withdraw', tags: ['exchange'], reasoning: 'The deposit page names another wallet.' }));
+
+        const page = await ledger.getJudgements({ address: WALLET });
+        expect(page.judgements.map((judgement) => judgement.id)).toEqual([retraction.id]);
+        expect(page.total).toBe(1);
+
+        const audit = await ledger.getJudgements({ address: WALLET, includeRejected: true });
+        expect(audit.judgements.map((judgement) => judgement.id).sort()).toEqual([rejected.id, retraction.id].sort());
+        expect(audit.total).toBe(2);
     });
 
     it('narrows to entries about one exact tag', async () => {

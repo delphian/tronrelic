@@ -164,9 +164,12 @@ export class AddressTagJudgementLedger implements IAddressTagJudgementLedger {
 
     /**
      * Read one address's ledger, newest entry first, with each entry on the
-     * page marked when a later entry revised it.
+     * page marked when a later entry revised it. Entries from rejected
+     * proposals are left out unless asked for, and `total` counts only what
+     * the query can return.
      *
-     * @param query - The address, an optional tag filter, and the page window.
+     * @param query - The address, an optional tag filter, whether to include
+     *   rejected proposals, and the page window.
      * @returns The page, its total, and which of its entries were superseded.
      */
     public async getJudgements(query: IAddressTagJudgementQuery): Promise<IAddressTagJudgementPage> {
@@ -177,7 +180,7 @@ export class AddressTagJudgementLedger implements IAddressTagJudgementLedger {
             : wrapTagError(() => requireTagText(String(raw.tag), { allowReserved: true }));
         const limit = clampWhole(raw.limit, ADDRESS_TAG_JUDGEMENT_LIMITS.pageDefault, 1, ADDRESS_TAG_JUDGEMENT_LIMITS.pageMax);
         const skip = clampWhole(raw.skip, 0, 0, Number.MAX_SAFE_INTEGER);
-        const page = await this.store.findPage(address, tag, limit, skip);
+        const page = await this.store.findPage(address, tag, raw.includeRejected === true, limit, skip);
         const supersededBy = await this.store.findSuperseding(address, page.judgements.map((judgement) => judgement.id));
         return { address, judgements: page.judgements, total: page.total, supersededBy };
     }
