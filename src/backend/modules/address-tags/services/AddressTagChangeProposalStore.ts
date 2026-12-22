@@ -2,9 +2,9 @@
  * @fileoverview Storage for tag changes an AI agent proposed and a curator
  * has not yet decided.
  *
- * The decision writes the agent's reasoning into the judgement ledger whether
- * the change is approved or rejected, so this record is the working copy and
- * the ledger is the permanent one.
+ * The decision copies the agent's reasoning to the judgement ledger, marked
+ * with the outcome, so this record is the working copy and the ledger is the
+ * permanent one.
  */
 
 import type { IAddressTagManualExpiry, IDatabaseService } from '@/types';

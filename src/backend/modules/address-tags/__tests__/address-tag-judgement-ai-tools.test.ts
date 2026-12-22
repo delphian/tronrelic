@@ -167,6 +167,20 @@ describe('judgement AI tools', () => {
         expect(entries.filter((entry) => entry.standing)).toHaveLength(1);
     });
 
+    it('returns a rejected proposal only when asked, and never as standing', async () => {
+        await ledger.appendJudgement(
+            { address: WALLET, tags: ['exchange'], decision: 'assert', reasoning: 'Deposit sweeps.', confidence: 'medium' },
+            { kind: 'agent', id: 'user-7' },
+            { id: 'proposal-1', action: 'add', outcome: 'rejected', decidedBy: 'curator-1' }
+        );
+
+        expect(await call(JUDGEMENT_AI_TOOL_NAMES.getLedger, { address: WALLET })).toMatchObject({ total: 0, entries: [] });
+        expect(await call(JUDGEMENT_AI_TOOL_NAMES.getLedger, { address: WALLET, includeRejected: true })).toMatchObject({
+            total: 1,
+            entries: [{ standing: false, proposal: { outcome: 'rejected' } }]
+        });
+    });
+
     it('stores a proposal and holds it for a curator without writing to the ledger', async () => {
         const result = await call(JUDGEMENT_AI_TOOL_NAMES.proposeChange, PROPOSAL_INPUT, { userId: 'user-7' }, { triggerPath: 'interactive' });
 

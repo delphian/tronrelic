@@ -7,10 +7,11 @@
  * central curation queue at `/system/curation`. A tag change is data rather
  * than content the platform publishes, so it uses an `ICurationType` directly.
  *
- * The decision writes the agent's reasoning into the address's judgement
- * ledger whether the curator approves or rejects. A rejected proposal is as
- * useful to the next investigator as an approved one: it shows that the
- * question was asked, on what evidence, and that a person turned it down.
+ * An approval writes the agent's reasoning into the address's judgement
+ * ledger. A rejection means the curator judged the entry inappropriate: it is
+ * stored marked `rejected` so an admin can audit it, and ledger reads leave it
+ * out unless asked. It says nothing about whether the claim is true. A finding
+ * that a claim is false is an entry of its own, with its reasons.
  */
 
 import type { IAddressTagService, IContentDescriptor, IContentDescriptorField, ICurationType, ISystemLogService } from '@/types';
@@ -115,7 +116,8 @@ export function createTagChangeCurationType(deps: ITagChangeCurationTypeDependen
                 descriptor = {
                     title: `${verb} tag "${proposal.tag}" ${proposal.action === 'add' ? 'to' : 'from'} ${proposal.address}`,
                     summary: 'Approving changes the tag and records the reasoning below in the address\'s judgement ledger. ' +
-                        'Rejecting changes no tag but still records the reasoning, marked rejected, so the next investigator sees it was turned down. ' +
+                        'Rejecting changes no tag. The entry is kept for audit, marked rejected, and agents do not see it unless they ask for rejected ones. ' +
+                        'If the claim is false and later investigators should know, record that yourself on the Judgements tab. ' +
                         'Read the earlier judgements on this address, at the admin path under Earlier judgements below, before deciding.',
                     body: proposal.judgement.reasoning,
                     details: describeProposal(proposal),

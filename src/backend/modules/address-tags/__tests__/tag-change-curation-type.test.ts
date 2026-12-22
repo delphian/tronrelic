@@ -143,10 +143,9 @@ describe('tag-change curation type', () => {
         expect(tags.createTags).not.toHaveBeenCalled();
     });
 
-    it('changes no tag on rejection but still records the reasoning, marked rejected', async () => {
-        // A rejected proposal tells the next investigator the question was
-        // already asked and turned down, which is what stops the same weak
-        // proposal from coming back unchanged.
+    it('changes no tag on rejection and stores the entry marked rejected, for audit', async () => {
+        // Kept for an admin's audit only: ledger reads leave it out by default,
+        // because a rejection means the entry was judged inappropriate.
         const proposalId = await propose('add');
         await type.applyEdit({ proposalId }, { status: 'rejected' }, { actorId: CURATOR });
 
