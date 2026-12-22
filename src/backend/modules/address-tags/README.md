@@ -10,13 +10,13 @@ Central CRUD authority for free-text tags on TRON wallet addresses. Every surfac
 | Service registry name | `'address-tags'` (`IAddressTagService`) |
 | Types | `@delphian/tronrelic-types` ≥ 6.15.0 (`IAddressTag`, `IAddressTagPair`, `IAddressTagGroup`, `IAddressTagRename`, `IAddressTagSource`, `IAddressTagAssertion`, `IAddressTagSyncResult`, `IAddressTagCount`, `IAddressTagSummary`, `IAddressTagService`) |
 | Judgement types | `@/types` `packages/types/src/address-tags/`: `IAddressTagJudgement`, `IAddressTagJudgementInput`, `IAddressTagJudgementPage`, `IAddressTagJudgementLedger`, and the `ADDRESS_TAG_JUDGEMENT_*` value lists and limits. See [Judgement Ledger](#judgement-ledger) |
-| Collections | `module_address-tags_tags` (assignments), `module_address-tags_definitions` (what each machine source says its tags mean), `module_address-tags_judgements` (the append-only judgement ledger), and `module_address-tags_tag-change-proposals` (agent tag changes waiting for a curator), all MongoDB |
-| Curation type | `address-tags:tag-change` — an agent's proposed tag change, decided at `/system/curation` |
+| Collections | `module_address-tags_tags` (assignments), `module_address-tags_definitions` (what each machine source says its tags mean), `module_address-tags_judgements` (the append-only judgement ledger), `module_address-tags_tag-change-proposals` (agent tag changes waiting for a curator), and `module_address-tags_ledger-proposals` (agent ledger entries waiting for a curator), all MongoDB |
+| Curation types | `address-tags:tag-change` — an agent's proposed tag change — and `address-tags:ledger-entry` — an agent's proposed ledger entry — both decided at `/system/curation` |
 | Public API | `/api/address-tags/*` — no login except `/by-tag`, 120 requests a minute per IP |
 | Admin API | `/api/admin/system/address-tags/*` — `requireAdmin` |
 | Admin UI | `/system/address-tags` — Submenu Pattern tab row (namespace `address-tags`), in this order: **Tags** (vocabulary summary panel over one row per address, server-grouped by `searchAddresses` so a page never splits an address), **Judgements** (one address's judgement ledger and the form that appends to it; `?tab=judgements&address=<base58>` opens it on that address), **Sources** (per-source ingestion status, run-now, and screen-one-address, whose form appears only once the Chainalysis switch is on and a key is saved; until then the panel points to Settings), **Schedules** (core `SchedulerMonitor` filtered to `address-tags:`), **Database** (core `CollectionBrowser` scoped to `module_address-tags_`), **Logs** (core `SystemLogsMonitor` scoped to `tronrelic:address-tags`), **Settings** (source switches, write-only Chainalysis key). Settings sits last because the six before it report state and Settings changes it |
-| Scheduler jobs | `address-tags:sync-ofac` (daily), `address-tags:sync-usdt-blacklist` (5 min), `address-tags:verify-frozen` (weekly), `address-tags:expire` (hourly at :25, withdraws source elements past their expiry; see [Observation Times and Expiry](#observation-times-and-expiry)) — all off when `ENABLE_SCHEDULER=false` |
-| AI tools | `address-tags-get`, `address-tags-find-by-tag`, `address-tags-list` — read-only, in `ai-tools.ts`. `address-tags-get-judgements`, `address-tags-record-judgement`, `address-tags-propose-change` — the ledger tools, admin-only, in `buildJudgementAiTools.ts`. All six under provider id `address-tags` |
+| Scheduler jobs | `address-tags:sync-ofac` (daily), `address-tags:sync-usdt-blacklist` (5 min), `address-tags:verify-frozen` (weekly), `address-tags:expire` (hourly at :25, withdraws source elements and hand-added claims past their expiry; see [Observation Times and Expiry](#observation-times-and-expiry)) — all off when `ENABLE_SCHEDULER=false` |
+| AI tools | `address-tags-get`, `address-tags-find-by-tag`, `address-tags-list` — read-only, in `ai-tools.ts`. `address-tags-get-ledger`, `address-tags-propose-ledger`, `address-tags-propose-change` — the ledger tools, admin-only, in `buildJudgementAiTools.ts`. All six under provider id `address-tags` |
 | Frontend client | `src/frontend/modules/address-tags/api/client.ts` (both surfaces) |
 | Frontend read cache | `useAddressTags(address)` — batches every chip's lookup into one `by-address` call, invalidate with `invalidateAddressTags(address)` |
 | Frontend editor | `AddressTagsEditor` — freeform comma-separated field, opened from the `TronAddress` chip's wrench menu ("Edit tags", admin only) |
@@ -33,11 +33,13 @@ All methods take and return arrays; single-item calls are one-element arrays. Th
 
 **Tags may not contain a comma.** The comma is the array delimiter in `?tags=x,y`, so a stored comma-bearing tag would be write-only — `/by-tag` could never return it. `requireTag` rejects it at the one chokepoint every write crosses (create, both sides of rename, delete), so no downstream encoding change is needed.
 
-**Reserved machine-source prefixes.** Tag text starting with `ofac:`, `usdt:`, `chainalysis:`, or `market:` (case-insensitive) is rejected on every human write path via the same `requireTag` chokepoint, so an operator cannot forge a source's assertion. Only `syncSource` writes those prefixes; reads still accept them as lookup values. The first three belong to this module's own risk feeds. `market:` belongs to the `trp-resource-markets` plugin, whose rental market pipeline publishes `market:<slug>:<role>` under the source id `rental-markets` on the addresses its examiners watch; it is a label, not a risk marker, and earns no warning on the chip. Every address of one market is found with the prefix lookup on `market:<slug>:`, so the pipeline writes no separate market-wide tag. A `market:` tag records an observed association with the market in that role and nothing more. Who owns or controls the address is not known, so the tag says neither that the market owns it nor that it does not. The three AI tools state this in their descriptions, because models otherwise read `market:catfee:pool-wallet` as "CatFee's pool wallet".
+**Reserved machine-source prefixes.** Tag text starting with `ofac:`, `usdt:`, or `chainalysis:` (case-insensitive) is rejected on every human write path via the same `requireTag` chokepoint, so an operator cannot forge a source's assertion. Only `syncSource` writes those prefixes; reads still accept them as lookup values. All three belong to this module's own risk feeds.
+
+**`market:` is not reserved.** The `trp-resource-markets` plugin's rental market pipeline publishes `market:<slug>:<role>` under the source id `rental-markets` on the addresses its examiners watch, and an admin or an approved agent proposal may add the same tags by hand, for example for a market the plugin does not track. The assignment's `manual` flag and `sources` say which it was. The two claims are separate: the pipeline withdrawing its own leaves a hand-added one live, and deleting a hand-added one leaves the pipeline's. A hand-added one expires only if it was given an expiry; see [Observation Times and Expiry](#observation-times-and-expiry). The prefix is a label, not a risk marker, and earns no warning on the chip. Every address of one market is found with the prefix lookup on `market:<slug>:`, so the pipeline writes no separate market-wide tag. A `market:` tag records an observed association with the market in that role and nothing more. Who owns or controls the address is not known, so the tag says neither that the market owns it nor that it does not. The three AI tools state this in their descriptions, because models otherwise read `market:catfee:pool-wallet` as "CatFee's pool wallet".
 
 | Method | Semantics |
 |---|---|
-| `createTags(pairs)` | Idempotent batch upsert; existing pairs skipped (though a machine-only document gains the `manual` claim), stored records returned |
+| `createTags(inputs)` | Idempotent batch upsert; existing pairs skipped (though a machine-only document gains the `manual` claim), stored records returned. Each input is a pair with an optional `expiresAfterDays` and `observedAt`, which set, renew, or lift the hand-added claim's expiry; see [Observation Times and Expiry](#observation-times-and-expiry) |
 | `getTagsByAddresses(addresses)` | All assignments on the given addresses |
 | `getAddressesByTags(tags)` | Reverse lookup by tag values |
 | `getAddressesByTagPrefix({prefix, limit?})` | Reverse lookup by the start of a tag, such as `market:catfee:`: live assignments ordered by tag then address, capped by `limit` (default 100, at most 1,000) because a short prefix can match a source's whole holdings. Anchored and literal, so it is a range scan on the `{tag, active, address}` index. End the prefix with its separator, or `market:catfee` also matches `market:catfee-pro:` |
@@ -46,17 +48,18 @@ All methods take and return arrays; single-item calls are one-element arrays. Th
 | `getTagSummary({limit?})` | Counted vocabulary for management surfaces: `tags[]` of `{tag, addresses}` ordered by count then tag text, plus `totalTags`/`totalAddresses`/`totalAssignments`. The totals are not derivable from the rows — an address carrying three tags is counted under all three, and `limit` truncates the rows but never the totals. Two groupings over the live collection, so it is a management read rather than a request-path one |
 | `searchTags({search?, limit?, skip?})` | Paged assignment search (one row per `(address, tag)` pair) |
 | `searchAddresses({search?, limit?, skip?})` | Paged **address** search: one entry per address with its full tag list; `limit`/`skip` count addresses |
-| `updateTags(renames)` | Per-pair `oldTag → newTag`; missing pair skipped; collision with existing `(address, newTag)` collapses the human claim into it. A document carrying source elements is never renamed or deleted — the `manual` claim moves to the destination and the old document keeps its provenance with `manual` cleared |
+| `updateTags(renames)` | Per-pair `oldTag → newTag`; missing pair skipped; collision with existing `(address, newTag)` collapses the human claim into it. A document carrying source elements is never renamed or deleted — the `manual` claim moves to the destination and the old document keeps its provenance with `manual` cleared. The claim's expiry moves with it, unless a human already claims the destination |
 | `deleteTags(pairs)` | Exact-pair delete; a document carrying source elements keeps them and only loses its `manual` claim. Returns the count of documents deleted plus human claims cleared |
 | `deleteTagsByTag(tags)` | Removes each tag from every live address carrying it, with the same per-pair rule as `deleteTags`, resolving the pairs itself so a caller never pages and batches them. Refuses a reserved prefix. Returns `IAddressTagDeleteByTagResult`: the cleaned tags, `matched` live pairs, `deleted` (documents removed plus claims cleared), `retained` (matched pairs still live afterwards because a machine source still asserts them, so `matched - retained` is how many actually lost the tag), and the `addresses` touched |
 | `syncSource(source, assertions, mode, withdrawn?)` | Machine-source reconcile — the only writer of `sources` elements, and it only touches elements matching its own source id. `snapshot` diffs against held state and soft-withdraws the missing (refusing a fetch smaller than half the current holdings); `delta` applies only the given additions and revocations. Invalid assertions are counted `rejected` and skipped. An assertion may carry `observedAt` and `expiresAfterDays`; one whose newest observation is already past its expiry is counted `expired` and not applied, and its live element is withdrawn. See [Observation Times and Expiry](#observation-times-and-expiry) |
 | `expireSources(now?)` | Not on the interface; the `address-tags:expire` job calls it. Soft-withdraws every live source element whose `observedAt` plus `expiresAfterDays` has passed, logging each as `Address tag expired`, and returns how many |
+| `expireManualClaims(now?)` | Not on the interface; the same job calls it. Removes every hand-added claim whose expiry has passed, as `deleteTags` would, logging each as `Address tag expired` with the source `manual`, and returns how many |
 | `syncDefinitions(source, definitions)` | Replaces everything one machine source says its tags mean (`IAddressTagDefinition`: `{ tag, meaning }`, meaning at most 500 characters). A stored definition the batch leaves out is deleted, and other sources' definitions are untouched. A bad entry, or a second definition of one tag, is counted `rejected` and skipped. Returns `IAddressTagDefinitionSyncResult` |
 | `getTagDefinitions(tags)` | Every stored definition of the given tags, each naming its `source`. A reader shows a meaning only beside an assignment that source still asserts, so a human-typed tag never borrows a machine source's meaning |
 
 **Tag definitions.** A tag's text is short, and readers misread it: models took `market:catfee:pool-wallet` to mean "CatFee's pool wallet". So a machine source states what each of its tags means, once per tag text, and the AI tools return that meaning beside the tag. The definitions live in their own collection rather than on each assignment, because one sentence explains every address carrying the tag and rewording it should be one write. `AddressTagDefinitionStore` (`services/AddressTagDefinitionStore.ts`) stores them; the service validates every definition first through the same `requireTag` as everything else. Definition document: `{ source, tag, meaning, createdAt, updatedAt }`, indexes `{source:1, tag:1}` unique and `{tag:1, source:1}`. No source but `rental-markets` writes definitions yet.
 
-Storage document: `{ address, tag, createdAt, updatedAt, manual, active, sources[] }`, where `manual` records a human claim, `sources[]` holds per-source `{ id, ref?, url?, observedAt, expiresAfterDays?, withdrawnAt? }` elements (withdrawal is soft — elements stay for audit), and `active` is denormalized liveness recomputed on every write (`manual`, or any source element not withdrawn). Indexes: `{address:1, tag:1}` unique, `{tag:1, active:1, address:1}`, `{'sources.id':1, address:1}` (multikey), `{'sources.expiresAfterDays':1}` (sparse, for the expiry sweep).
+Storage document: `{ address, tag, createdAt, updatedAt, manual, manualExpiry?, active, sources[] }`, where `manual` records a human claim, `manualExpiry` holds that claim's `{ observedAt, expiresAfterDays }` when it has an expiry, `sources[]` holds per-source `{ id, ref?, url?, observedAt, expiresAfterDays?, withdrawnAt? }` elements (withdrawal is soft — elements stay for audit), and `active` is denormalized liveness recomputed on every write (`manual`, or any source element not withdrawn). Indexes: `{address:1, tag:1}` unique, `{tag:1, active:1, address:1}`, `{'sources.id':1, address:1}` (multikey), `{'sources.expiresAfterDays':1}` and `{'manualExpiry.expiresAfterDays':1}` (both sparse, for the expiry sweeps).
 
 ## Observation Times and Expiry
 
@@ -68,11 +71,23 @@ A source may set `expiresAfterDays` (a whole number from 1 to 3650) on each asse
 
 `syncSource` applies the same rule as the sweep, so an assertion carrying an old date cannot bring an expired tag back: it is counted `expired`, and a live element it names is withdrawn and logged the same way.
 
+**A hand-added tag may expire too.** Expiry is a feature of this module for any tag, whatever its text; no prefix or role implies one. The caller of `createTags`, the admin page, or an agent's proposal states it, and the rules live in `services/requireManualExpiry.ts`:
+
+| `expiresAfterDays` | A new tag | A tag already added by hand |
+|---|---|---|
+| Left out | Never expires | Keeps the expiry it has |
+| A number, 1 to `ADDRESS_TAG_MAX_EXPIRY_DAYS` (3650) | Expires that many days after `observedAt` | Expiry set or renewed; `observedAt` keeps the newer of the two dates |
+| `null` | Never expires | Expiry removed |
+
+`observedAt` is when the evidence behind the tag was seen, and defaults to now. It is refused without a number of days. An expiry that has already passed is refused, and one bad input refuses the whole batch. The expiry belongs to the human claim alone, so it goes when the claim is deleted, and a machine source on the same pair keeps the tag live after the claim expires. Tags stored before this field existed have no `manualExpiry` and never expire, so there is no migration.
+
+On the Tags tab, the create form takes a number of days, a chip shows the date its hand-added claim expires, and editing a chip changes it. The edit field counts days from today and starts at the days left. It appears only on hand-added tags, because saving an expiry on a machine source's tag would add a human claim.
+
 **Mutation log lines.** Each human write logs one info entry per call under `tronrelic:address-tags`, so `/system/logs` and the Logs tab show what changed and who changed it without a database diff. The context carries `actor`, `requested`, and a `changes` array with one entry per instruction, each naming its `outcome`:
 
 | Message | Outcomes | Detail per entry |
 |---|---|---|
-| `Address tags created` | `created`, `claimed` (a machine-only document gained the human claim), `unchanged` | `address`, `tag`, `previous` claim flags (null when new), the `manual`/`active` written, `createdAt`, existing `sources` |
+| `Address tags created` | `created`, `claimed` (a machine-only document gained the human claim), `expiry-changed`, `unchanged` | `address`, `tag`, `previous` claim flags (null when new), the `manual`/`active` written, `manualExpiry` after the write (null when it never expires), `createdAt`, existing `sources` |
 | `Address tags renamed` | `renamed` (in place), `claim-moved`, `skipped-missing`, `skipped-same` | `address`, `oldTag`, `newTag`, `createdAt`; for `claim-moved` also `destinationExisted`, `destinationSources`, `oldDocument` (`deleted`/`kept`), `oldDocumentActive`, `oldDocumentSources` |
 | `Address tags deleted` | `deleted`, `claim-cleared`, `no-human-claim`, `not-found` | `address`, `tag`, `createdAt`, `active` after the write, `sources`; the context also carries the `deleted` count the call returns |
 | `Address tags deleted everywhere` | The same four outcomes, one entry per live pair the tags matched | As above; the context carries the `tags` asked for, `matched`, `deleted`, and `retained`, so a tag-wide retirement reads as one action rather than a run of pair deletes |
@@ -104,7 +119,7 @@ Admin surface (`createAdminRateLimiter` + `requireAdmin`; admin-group session or
 | `GET /tags?search=&limit=&skip=` | — | Paged assignment search |
 | `GET /summary?limit=` | — | Counted vocabulary and collection totals; response is `{ summary: IAddressTagSummary }`. Admin rather than public on purpose: a count per tag describes the whole collection, and would tell any visitor how many addresses the deployment holds under `ofac:sdn` without their having to find one |
 | `GET /addresses?search=&limit=&skip=` | — | Paged address search; response is `{ addresses: IAddressTagGroup[] }` |
-| `POST /tags` | `{ tags: IAddressTagPair[] }` | Create |
+| `POST /tags` | `{ tags: IAddressTagCreateInput[] }`, `observedAt` as an ISO string | Create, or change the expiry of a tag already added by hand |
 | `PATCH /tags` | `{ renames: IAddressTagRename[] }` | Rename |
 | `POST /tags/delete` | `{ tags: IAddressTagPair[] }` | Delete (POST because the operation carries a body) |
 | `POST /tags/delete-by-tag` | `{ tags: string[] }` | Delete each tag from every address carrying it; response is `IAddressTagDeleteByTagResult`. Backs the Tags tab's "Delete tag everywhere" action |
@@ -225,10 +240,9 @@ sets disagree in either direction. It also cross-checks that list against
 inventory of ingestion sources: a source has to extend that constant or an
 operator could forge its assertions, so a source added under a new prefix fails
 this test even if nobody remembers it exists. **Adding an ingestion source means
-adding its tag constant to that test and an entry to that list.** A reserved
-prefix whose source is a label rather than a risk feed, as `market:` is, goes in
-the test's `LABEL_ONLY_PREFIXES` list instead, which states that nothing under it
-earns a warning; the test then checks that no severity entry matches it.
+adding its tag constant to that test and an entry to that list.** A source whose
+tags are labels rather than risk markers, as `market:` tags are, does not reserve
+its prefix, so none of this applies to it.
 
 The cross-check narrows the gap without closing it. A future source reusing an
 already-reserved prefix — `ofac:blocked`, say — still passes unnoticed. Closing
@@ -263,31 +277,39 @@ The ledger is **admin-only**. It is not on the `'address-tags'` registry service
 | Field | Meaning |
 |---|---|
 | `decision` | `assert` (the tags belong), `withdraw` (they do not), `hedge` (the evidence does not settle it), `challenge` (disputes an earlier entry or a current tag without settling it), `note` (about the address, no tag decision). `assert` and `withdraw` must name at least one tag |
-| `tags` | The tags the decision is about, at most 20, checked by the same `requireTagText` as every tag write. Reserved prefixes such as `market:` are allowed, since reasoning about a machine tag is worth recording even though only its source changes it |
+| `tags` | The tags the decision is about, at most 20, checked by the same `requireTagText` as every tag write. Reserved prefixes such as `ofac:` are allowed, since reasoning about a machine tag is worth recording even though only its source changes it |
 | `reasoning` | 1 to 4,000 characters |
 | `evidence[]` | At most 20 `{ kind, ref, note? }`. A `transaction` ref must be a 64-character hex hash and is stored lower-cased; an `address` ref is checksum-verified and stored in base58; a `url` ref must be http or https; `other` is free text. Normalizing the refs lets a later reader tell whether its evidence is the same |
 | `confidence` | `low`, `medium`, or `high` |
 | `supersedes` | Ids of earlier entries on the same address this one revises, at most 20. An id that does not exist on that address is refused |
 | `author` | `{ kind, id, trigger? }`, set by the calling code and never from the request body or the model's input. An admin is `actorFromAdminRequest(req).id`; an agent is the run's end user id, or `system:ai-agent` for a run with none, with the tool call's trigger path |
-| `proposal` | Present when the entry came from a decided tag-change proposal: `{ id, action, outcome, decidedBy }` |
+| `proposal` | Present when the entry came from an agent's proposal a curator decided: `{ id, action, outcome, decidedBy }`, with `action` one of `add`, `remove`, or `record` for an entry proposed on its own, and `outcome` one of `approved`, `rejected`, or `lapsed` (an add approved after its expiry had passed, so no tag was written) |
 
-An entry is **standing** until a later entry lists it in `supersedes`. An entry from a **rejected** tag-change proposal is the exception: it keeps its `supersedes` list, which records what the agent asked to revise, but it supersedes nothing, because the curator declined that revision. Reads return `supersededBy`, a map from each superseded entry on the page to the entries revising it, computed across the whole ledger so a revision on another page still counts. Document: the fields above plus `id` (UUID) and `createdAt`. Indexes: `{id:1}` unique, `{address:1, createdAt:-1}`, `{address:1, tags:1, createdAt:-1}`, `{address:1, supersedes:1}`. Each append logs `Address tag judgement recorded` under `tronrelic:address-tags`.
+An entry is **standing** until a later entry lists it in `supersedes`. An entry from a **rejected** or **lapsed** tag-change proposal is the exception: it keeps its `supersedes` list, which records what the agent asked to revise, but it supersedes nothing, because the curator declined that revision or, for a lapsed one, no tag was written. Reads return `supersededBy`, a map from each superseded entry on the page to the entries revising it, computed across the whole ledger so a revision on another page still counts. Document: the fields above plus `id` (UUID) and `createdAt`. Indexes: `{id:1}` unique, `{address:1, createdAt:-1}`, `{address:1, tags:1, createdAt:-1}`, `{address:1, supersedes:1}`. Each append logs `Address tag judgement recorded` under `tronrelic:address-tags`.
 
 ### Tools
 
 | Tool | Class | Default | Does |
 |---|---|---|---|
-| `address-tags-get-judgements` | read, `secret`, surfaces untrusted content | Enabled | One page of an address's ledger with `standing` and `supersededBy` on each entry. `secret` is what keeps it off ordinary MCP groups; the untrusted-content flag wraps the result, since agents write entries after reading outside text |
-| `address-tags-record-judgement` | write, irreversible | **Disabled** | Appends an entry. Irreversible because an entry is never edited, which makes the registry ship it disabled. An admin enables it on `/system/ai-tools`, and for MCP use also grants it to a group with restricted tools allowed on `/system/mcp`. Once enabled it runs without approval |
+| `address-tags-get-ledger` | read, `secret`, surfaces untrusted content | Enabled | One page of an address's ledger with `standing` and `supersededBy` on each entry. `secret` is what keeps it off ordinary MCP groups; the untrusted-content flag wraps the result, since agents write entries after reading outside text |
+| `address-tags-propose-ledger` | write, reversible, `forcesCuratorReview` | Enabled | Proposes an entry that changes no tag, held for a curator as described under [Proposed Ledger Entries](#proposed-ledger-entries). For MCP use, an admin grants it to a group with restricted tools allowed on `/system/mcp` |
 | `address-tags-propose-change` | write, reversible, `forcesCuratorReview` | Enabled | Proposes adding or removing one hand-added tag with its judgement, held for a curator as below |
 
 ### Proposed Tag Changes
 
-The propose tool validates the judgement, refuses a change that would do nothing (adding a hand-added tag the address already has, or removing one it lacks), refuses reserved-prefix tags (record a `challenge` instead), and refuses once 20 proposals are waiting. It stores the proposal in `module_address-tags_tag-change-proposals` and holds `{ proposalId }` in the curation queue under `address-tags:tag-change` (`services/createTagChangeCurationType.ts`). Nothing reaches the ledger yet.
+The propose tool validates the judgement, refuses a change that would do nothing (adding a hand-added tag the address already has with the same expiry and no newer evidence, or removing one it lacks), refuses reserved-prefix tags (propose a `challenge` ledger entry instead), and refuses once 20 proposals are waiting. It stores the proposal in `module_address-tags_tag-change-proposals` and holds `{ proposalId }` in the curation queue under `address-tags:tag-change` (`services/createTagChangeCurationType.ts`). Nothing reaches the ledger yet.
 
-At `/system/curation` the item shows the proposed change, the reasoning, the evidence, and the path of the address's Judgements tab (shown as text, since the queue renders detail values as text). Approving applies the change through `createTags` or `deleteTags` as the curator and appends the agent's judgement with `proposal.outcome: 'approved'`. Rejecting changes no tag and still appends the judgement, marked `rejected`, so the next agent sees the question was asked and turned down. A rejection carries no reason of its own; a curator who wants one recorded appends a judgement on the Judgements tab.
+An agent may propose an expiry on any added tag with `expiresAfterDays` and `observedAt`. Both are required together, so an agent cannot renew a tag without dating newer evidence. A proposal with neither asks for a tag that never expires, and approving it lifts any expiry the tag has. A proposal approved after its own expiry has passed adds no tag; the queue says so on the item, the approval logs a warning, and the judgement is recorded with `proposal.outcome: 'lapsed'`.
 
-Curation records the decision before calling `applyEdit` and does not roll it back, so `applyEdit` is safe to repeat. It claims the proposal atomically, and a repeat that finds the proposal decided the same way with no `judgementId` finishes the work. Core itself never repeats it: a decided queue item is terminal and no admin action re-commits it, so a failure partway leaves a proposal decided with no `judgementId`. The module logs `Curation decision on an address tag change failed partway` as an error naming the proposal, and an operator finishes it by hand on `/system/address-tags` from that Logs tab entry. A crash between the append and `recordJudgement` can leave a duplicate entry on the next attempt; that window is accepted. A hold that fails leaves the proposal `abandoned` under `system:hold-failed` instead of `proposed`, so a proposal no curator can see stops counting toward the limit of 20. That write only applies to a proposal still `proposed`, so a hold that failed after its queue item landed and was decided keeps its decision, and an abandoned proposal whose queue item did land can still be decided. Proposal document: `{ id, address, tag, action, judgement, proposer, status, createdAt, decidedAt?, decidedBy?, judgementId? }`, with `status` one of `proposed`, `approved`, `rejected`, or `abandoned`, indexes `{id:1}` unique and `{status:1, createdAt:-1}`.
+At `/system/curation` the item shows the proposed change, when the tag would expire, the reasoning, the evidence, and the path of the address's Judgements tab (shown as text, since the queue renders detail values as text). Approving applies the change through `createTags` or `deleteTags` as the curator and appends the agent's judgement with `proposal.outcome: 'approved'`. Rejecting changes no tag and still appends the judgement, marked `rejected`, so the next agent sees the question was asked and turned down. A rejection carries no reason of its own; a curator who wants one recorded appends a judgement on the Judgements tab.
+
+Curation records the decision before calling `applyEdit` and does not roll it back, so `applyEdit` is safe to repeat. It claims the proposal atomically, and a repeat that finds the proposal decided the same way with no `judgementId` finishes the work. Core itself never repeats it: a decided queue item is terminal and no admin action re-commits it, so a failure partway leaves a proposal decided with no `judgementId`. The module logs `Curation decision on an address tag change failed partway` as an error naming the proposal, and an operator finishes it by hand on `/system/address-tags` from that Logs tab entry. A crash between the append and `recordJudgement` can leave a duplicate entry on the next attempt; that window is accepted. A hold that fails leaves the proposal `abandoned` under `system:hold-failed` instead of `proposed`, so a proposal no curator can see stops counting toward the limit of 20. That write only applies to a proposal still `proposed`, so a hold that failed after its queue item landed and was decided keeps its decision, and an abandoned proposal whose queue item did land can still be decided. Proposal document: `{ id, address, tag, action, expiry?, judgement, proposer, status, createdAt, decidedAt?, decidedBy?, judgementId? }`, with `status` one of `proposed`, `approved`, `rejected`, or `abandoned`, indexes `{id:1}` unique and `{status:1, createdAt:-1}`.
+
+### Proposed Ledger Entries
+
+No agent writes to the ledger directly. `address-tags-propose-ledger` validates an entry as the ledger would, refuses once 20 are waiting, stores it in `module_address-tags_ledger-proposals`, and holds `{ proposalId }` under `address-tags:ledger-entry` (`services/createLedgerEntryCurationType.ts`). Approving appends the entry with the agent as its author and `proposal: { action: 'record', outcome: 'approved', decidedBy }`. **Rejecting writes nothing to the ledger**, unlike a rejected tag change, because here the entry itself is what the curator turned down. The rejected proposal stays in its collection for audit. An admin still writes entries directly on the Judgements tab.
+
+Both kinds of proposal share `AddressTagProposalStore`, which owns the states, the atomic claim, and the abandoned-hold rule described above, and `describeProposedJudgement`, which builds the queue fields they have in common.
 
 ## AI Tools
 
@@ -295,7 +317,7 @@ Curation records the decision before calling `applyEdit` and does not roll it ba
 
 | Tool | Reads | Returns |
 |---|---|---|
-| `address-tags-get` | `getTagsByAddresses`, `getTagDefinitions` | The live tags on 1 to 100 checksum-verified addresses, each with `manual`, the machine sources still asserting it (`source`, `ref`, `url`, `observedAt`), and `meaning` when one of those sources has defined the tag. An untagged address comes back with an empty list |
+| `address-tags-get` | `getTagsByAddresses`, `getTagDefinitions` | The live tags on 1 to 100 checksum-verified addresses, each with `manual`, `manualExpiresAt` when that claim expires, the machine sources still asserting it (`source`, `ref`, `url`, `observedAt`, `expiresAt`), and `meaning` when one of those sources has defined the tag. An untagged address comes back with an empty list |
 | `address-tags-find-by-tag` | `getAddressesByTags` or `getAddressesByTagPrefix`, `getTagDefinitions` | The addresses carrying any of 1 to 10 exact tags (`tags`), or any tag starting with `prefix`, exactly one of the two; grouped by address, sorted, and capped at 500 with `totalAddresses` and `truncated`, each tag with `meaning` as above. A prefix lookup reads at most 1,000 assignments and sets `assignmentsCapped` when it reaches that, since `totalAddresses` then counts only what was read |
 | `address-tags-list` | `listTags` | Distinct tag text, optionally by case-sensitive prefix such as `token:`, capped at 999 so the one-extra probe that sets `truncated` stays under the service's 1,000 ceiling |
 
@@ -317,11 +339,16 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 | `services/AddressTagDefinitionStore.ts` | Stores what machine sources say their tags mean, behind `syncDefinitions` and `getTagDefinitions` |
 | `ai-tools.ts` | The three read-only AI tools, `runTagTool`, and the `watch('ai-tools')` registration of all six tools |
 | `buildJudgementAiTools.ts` | The three judgement ledger tools and `NO_OSCILLATION_RULE` |
+| `services/requireManualExpiry.ts` | The expiry rules, shared by the service, the propose tool, and the curation type |
 | `services/requireTagText.ts` | The one tag-text rule and `RESERVED_TAG_PREFIXES`, shared by the service and the ledger |
 | `services/AddressTagJudgementLedger.ts` | Judgement validation, append, and paged read with `supersededBy` |
 | `services/AddressTagJudgementStore.ts` | Ledger storage: insert and read only |
 | `services/AddressTagChangeProposalStore.ts` | Proposed tag changes and their atomic decision claim |
+| `services/AddressTagProposalStore.ts` | The storage both kinds of proposal share |
+| `services/AddressTagLedgerProposalStore.ts` | Proposed ledger entries |
+| `services/describeProposedJudgement.ts` | The queue fields both curation types show |
 | `services/createTagChangeCurationType.ts` | The `address-tags:tag-change` curation type |
+| `services/createLedgerEntryCurationType.ts` | The `address-tags:ledger-entry` curation type |
 | `api/AddressTagsJudgementsController.ts` | Admin ledger read and append handlers |
 | `sources/ITagSource.ts` | Source contract (`snapshot`/`delta`/`lookup`, verify capability) |
 | `sources/ofac-sdn.source.ts` | OFAC SDN streaming XML scanner (both export shapes) |
@@ -332,7 +359,7 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 | `api/address-tags-admin.controller.ts` | Mutation/search/summary handlers + envelope validation |
 | `api/address-tags-sources.controller.ts` | Source status/run/screen/settings handlers |
 | `api/address-tags.routes.ts` | Router factories (guards applied at mount, except the injected login gate on `/by-tag`) |
-| `__tests__/` | Module lifecycle, CRUD semantics, provenance/reconcile semantics, source fixtures, severity list coverage, the judgement ledger, its tools, its controller, and the tag-change curation type |
+| `__tests__/` | Module lifecycle, CRUD semantics, provenance/reconcile semantics, source fixtures, severity list coverage, the judgement ledger, its tools, its controller, and both curation types |
 
 Consumers resolve the service via `context.services.get<IAddressTagService>('address-tags')` (or `watch()` for lifetime-sensitive callers) — never by importing this module.
 

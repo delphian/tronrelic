@@ -9,7 +9,7 @@
  */
 
 import type { Request, Response } from 'express';
-import type { IAddressTagPair, IAddressTagRename, IAddressTagService, ISystemLogService } from '@/types';
+import type { IAddressTagCreateInput, IAddressTagPair, IAddressTagRename, IAddressTagService, ISystemLogService } from '@/types';
 import { actorFromAdminRequest } from '../../../services/content-actor.js';
 
 /**
@@ -77,17 +77,21 @@ export class AddressTagsAdminController {
     };
 
     /**
-     * POST /tags — create assignments. Body: `{ tags: IAddressTagPair[] }`.
+     * POST /tags — create assignments, or change the expiry of ones already
+     * there. Body: `{ tags: IAddressTagCreateInput[] }`, with `observedAt` as
+     * an ISO string.
      */
     createTags = async (req: Request, res: Response): Promise<void> => {
         try {
-            const tags = requirePairArray(req.body?.tags, ['address', 'tag']);
+            const tags = requireCreateInputs(req.body?.tags);
             if (!tags) {
-                res.status(400).json({ error: 'Body must be { tags: [{ address, tag }] }' });
+                res.status(400).json({
+                    error: 'Body must be { tags: [{ address, tag, expiresAfterDays?: number or null, observedAt?: ISO date string }] }'
+                });
                 return;
             }
             res.status(201).json({
-                tags: await this.service.createTags(tags as unknown as IAddressTagPair[], actorFromAdminRequest(req).id)
+                tags: await this.service.createTags(tags, actorFromAdminRequest(req).id)
             });
         } catch (error) {
             this.fail(res, error, 'Failed to create address tags');
@@ -182,6 +186,31 @@ function requireStringArray(value: unknown): string[] | null {
         return null;
     }
     return value.every((item) => typeof item === 'string') ? (value as string[]) : null;
+}
+
+/**
+ * Envelope check for a create body, turning the evidence date from the string
+ * JSON carries into the `Date` the service works with. An unreadable date
+ * becomes an invalid `Date`, which the service refuses with its own message.
+ *
+ * @param value - Raw body field.
+ * @returns The create inputs when structurally valid, otherwise null.
+ */
+function requireCreateInputs(value: unknown): IAddressTagCreateInput[] | null {
+    const items = requirePairArray(value, ['address', 'tag']) as Array<Record<string, unknown>> | null;
+    const wellTyped = items !== null && items.every((item) =>
+        (item.expiresAfterDays === undefined || item.expiresAfterDays === null || typeof item.expiresAfterDays === 'number')
+        && (item.observedAt === undefined || typeof item.observedAt === 'string'));
+    let inputs: IAddressTagCreateInput[] | null = null;
+    if (items && wellTyped) {
+        inputs = items.map((item) => ({
+            address: item.address as string,
+            tag: item.tag as string,
+            ...(item.expiresAfterDays !== undefined ? { expiresAfterDays: item.expiresAfterDays as number | null } : {}),
+            ...(item.observedAt !== undefined ? { observedAt: new Date(item.observedAt as string) } : {})
+        }));
+    }
+    return inputs;
 }
 
 /**

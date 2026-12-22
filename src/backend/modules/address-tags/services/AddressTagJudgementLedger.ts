@@ -216,7 +216,7 @@ function requireText(value: unknown, field: string, maxLength: number): string {
 /**
  * Validate the tags a judgement concerns through the module's one tag-text
  * rule. Reserved machine-source tags are allowed, because the reasoning about
- * a `market:` or `ofac:` tag is exactly what an investigator needs to record.
+ * a `usdt:` or `ofac:` tag is exactly what an investigator needs to record.
  */
 function requireTags(value: unknown): string[] {
     let tags: string[] = [];

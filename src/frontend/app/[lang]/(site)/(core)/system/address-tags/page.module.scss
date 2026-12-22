@@ -16,6 +16,14 @@
     min-width: 0;
 }
 
+/* A number of days, in the create form and in a chip being edited. Half the
+   text fields' base width holds the longest value and its placeholder, and it
+   never grows, so the space goes to the tag beside it. */
+.expiry_input {
+    width: calc(var(--max-width-xs) / 2);
+    max-width: 100%;
+}
+
 /* Search row above the table. The tables on this page stack their rows
    through the shared Table's `stackAt`, so no table rules live here. */
 .search_form {
@@ -62,6 +70,12 @@
     min-width: 0;
     font-weight: var(--font-weight-medium);
     color: var(--color-text);
+}
+
+/* When a hand-added tag lapses, quieter than the tag it qualifies. */
+.tag_expiry {
+    font-size: var(--font-size-caption);
+    color: var(--color-text-muted);
 }
 
 /* The rename field replaces only a tag's text, so it stays chip-sized instead

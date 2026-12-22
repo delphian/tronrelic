@@ -15,7 +15,7 @@ export interface IAddressTagJudgementInput {
     address: string;
     /**
      * The tags the decision concerns. Leave empty for a `note` about the
-     * address as a whole. Reserved machine-source tags such as `market:` ones
+     * address as a whole. Reserved machine-source tags such as `ofac:` ones
      * are allowed, because reasoning about them is part of what the ledger is
      * for, even though no person or agent can write them.
      */

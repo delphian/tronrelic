@@ -2,7 +2,7 @@
 
 /**
  * @fileoverview Management table for address tags: search, create, inline
- * rename, and delete over the admin API client.
+ * rename, expiry, and delete over the admin API client.
  *
  * A thin UI over the central AddressTagService — every action maps 1:1 to a
  * service method through `/api/admin/system/address-tags/*`. Like every other
@@ -33,6 +33,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { ADDRESS_TAG_MAX_EXPIRY_DAYS, getAddressTagExpiresAt } from '@/types';
 import { Plus, Pencil, Trash2, Check, X, Search } from 'lucide-react';
 import { Stack } from '../../../../../../components/layout';
 import { Card } from '../../../../../../components/ui/Card';
@@ -70,9 +71,49 @@ function tagKey(item: { address: string; tag: string }): string {
     return `${item.address} ${item.tag}`;
 }
 
+/** One day in milliseconds, for showing how many days a tag has left. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Read an expiry field, where blank means the tag never expires.
+ *
+ * @param text - The field's contents.
+ * @returns The number of days, null for never, or undefined when the text is
+ *          not a whole number the service would accept.
+ */
+function parseExpiryDays(text: string): number | null | undefined {
+    const trimmed = text.trim();
+    const days = Number(trimmed);
+    let result: number | null | undefined;
+    if (trimmed === '') {
+        result = null;
+    } else if (Number.isInteger(days) && days >= 1 && days <= ADDRESS_TAG_MAX_EXPIRY_DAYS) {
+        result = days;
+    }
+    return result;
+}
+
+/**
+ * The days a tag has left, as the edit field shows them. The field means "from
+ * today", so showing the days left rather than the original lifetime lets an
+ * admin save other changes without renewing the tag by accident. Reads the
+ * clock, so call it from an event handler and never during render.
+ *
+ * @param item - The assignment about to be edited.
+ * @returns The days left, at least 1, or blank when the tag never expires.
+ */
+function daysLeftText(item: IAddressTagView): string {
+    let text = '';
+    if (item.manualExpiry) {
+        const expiresAt = getAddressTagExpiresAt(item.manualExpiry.observedAt, item.manualExpiry.expiresAfterDays);
+        text = String(Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / DAY_MS)));
+    }
+    return text;
+}
+
 /**
  * The full management surface: create form, search bar, and the paged table of
- * tagged addresses with per-tag inline rename and confirmed delete.
+ * tagged addresses with per-tag inline rename and expiry, and confirmed delete.
  */
 export function AddressTagsManager() {
     const [groups, setGroups] = useState<IAddressTagGroupView[]>([]);
@@ -83,10 +124,15 @@ export function AddressTagsManager() {
     const [busyKey, setBusyKey] = useState<string | null>(null);
     const [editKey, setEditKey] = useState<string | null>(null);
     const [editValue, setEditValue] = useState('');
+    // The expiry field and what it held when editing began. Only a changed
+    // field is saved, because saving a number counts it from today.
+    const [editExpiry, setEditExpiry] = useState('');
+    const [initialEditExpiry, setInitialEditExpiry] = useState('');
     // Null rather than '' because AddressSelector only ever hands back a
     // validated address or nothing — there is no partial value to hold.
     const [newAddress, setNewAddress] = useState<string | null>(null);
     const [newTags, setNewTags] = useState('');
+    const [newExpiry, setNewExpiry] = useState('');
     const [creating, setCreating] = useState(false);
     // Bumped after every successful mutation so the summary panel refetches
     // its counts. The panel derives them from the same documents this table
@@ -186,7 +232,9 @@ export function AddressTagsManager() {
      * Create assignments from the form: one address, comma-separated tags.
      * Refreshes from the committed query rather than the live input so adding a
      * tag cannot silently swap the table onto a filter the admin never
-     * submitted — which would hide the row they just created.
+     * submitted — which would hide the row they just created. A blank expiry is
+     * left out of the request rather than sent as "never", so adding a tag
+     * that is already there cannot remove the expiry it has.
      */
     const handleCreate = useCallback(async () => {
         const address = newAddress;
@@ -195,9 +243,14 @@ export function AddressTagsManager() {
             notify('danger', 'Select an address and enter at least one tag');
             return;
         }
+        const expiresAfterDays = parseExpiryDays(newExpiry);
+        if (expiresAfterDays === undefined) {
+            notify('danger', `Expiry must be a whole number of days from 1 to ${ADDRESS_TAG_MAX_EXPIRY_DAYS}, or blank for never`);
+            return;
+        }
         setCreating(true);
         try {
-            await createTags(tags.map((tag) => ({ address, tag })));
+            await createTags(tags.map((tag) => ({ address, tag, ...(expiresAfterDays === null ? {} : { expiresAfterDays }) })));
             // Every address chip on the page reads its tooltip tags from the
             // shared module cache, which only re-reads on invalidation — without
             // this, they keep their pre-mutation list for the rest of the session.
@@ -205,6 +258,7 @@ export function AddressTagsManager() {
             notify('success', `Added ${tags.length} tag${tags.length > 1 ? 's' : ''}`);
             setNewAddress(null);
             setNewTags('');
+            setNewExpiry('');
             refreshSummary();
             await load(committedSearch, 0, false);
         } catch (error) {
@@ -212,33 +266,49 @@ export function AddressTagsManager() {
         } finally {
             setCreating(false);
         }
-    }, [committedSearch, load, newAddress, newTags, notify, refreshSummary]);
+    }, [committedSearch, load, newAddress, newExpiry, newTags, notify, refreshSummary]);
 
     /**
-     * Commit an inline rename for the tag being edited. Refreshes from the
-     * committed query for the same reason as creation: the renamed tag must
-     * stay visible under the filter the admin is actually looking at.
+     * Commit the inline edit of one tag: its name, its expiry, or both.
+     * Refreshes from the committed query for the same reason as creation: the
+     * edited tag must stay visible under the filter the admin is actually
+     * looking at. The rename goes first, so the expiry is set on the name the
+     * tag ends up with.
      */
-    const handleRename = useCallback(async (item: IAddressTagView) => {
-        const newTag = editValue.trim();
-        if (!newTag || newTag === item.tag) {
+    const handleSaveEdit = useCallback(async (item: IAddressTagView) => {
+        const newTag = editValue.trim() || item.tag;
+        const renamed = newTag !== item.tag;
+        const expiryEdited = editExpiry.trim() !== initialEditExpiry;
+        if (!renamed && !expiryEdited) {
             setEditKey(null);
+            return;
+        }
+        const expiresAfterDays = parseExpiryDays(editExpiry);
+        if (expiryEdited && expiresAfterDays === undefined) {
+            notify('danger', `Expiry must be a whole number of days from 1 to ${ADDRESS_TAG_MAX_EXPIRY_DAYS}, or blank for never`);
             return;
         }
         setBusyKey(tagKey(item));
         try {
-            await updateTags([{ address: item.address, oldTag: item.tag, newTag }]);
-            invalidateAddressTags(item.address);
-            notify('success', `Renamed '${item.tag}' to '${newTag}'`);
+            if (renamed) {
+                await updateTags([{ address: item.address, oldTag: item.tag, newTag }]);
+            }
+            if (expiryEdited) {
+                await createTags([{ address: item.address, tag: newTag, expiresAfterDays }]);
+            }
+            notify('success', renamed ? `Renamed '${item.tag}' to '${newTag}'` : `Updated the expiry of '${newTag}'`);
             setEditKey(null);
+        } catch (error) {
+            notify('danger', 'Failed to save tag', error);
+        } finally {
+            // Refreshed after a failure too: the rename may have been saved
+            // before the expiry was refused, and the table must show that.
+            invalidateAddressTags(item.address);
             refreshSummary();
             await load(committedSearch, 0, false);
-        } catch (error) {
-            notify('danger', 'Failed to rename tag', error);
-        } finally {
             setBusyKey(null);
         }
-    }, [committedSearch, editValue, load, notify, refreshSummary]);
+    }, [committedSearch, editExpiry, editValue, initialEditExpiry, load, notify, refreshSummary]);
 
     /**
      * Delete one tag after modal confirmation, then refresh from the committed
@@ -346,8 +416,10 @@ export function AddressTagsManager() {
     }, [close, committedSearch, load, notify, open, refreshSummary]);
 
     /**
-     * Render one tag as a chip carrying its own rename and delete affordances,
-     * swapping to an input with save/cancel while that chip is being edited.
+     * Render one tag as a chip carrying its own edit and delete affordances,
+     * swapping to inputs with save/cancel while that chip is being edited. The
+     * expiry field appears only on a hand-added tag, because saving an expiry
+     * on a machine source's tag would add a hand claim nobody asked for.
      * Actions live on the chip rather than in a row-level column because a row
      * now holds many tags, and a single action column could not say which one
      * it acts on. They are borderless icon buttons, which stay muted until
@@ -373,12 +445,26 @@ export function AddressTagsManager() {
                             className={styles.tag_input}
                             autoFocus
                         />
+                        {item.manual && (
+                            <Input
+                                type="number"
+                                min={1}
+                                max={ADDRESS_TAG_MAX_EXPIRY_DAYS}
+                                value={editExpiry}
+                                onChange={(event) => setEditExpiry(event.target.value)}
+                                placeholder="Never expires"
+                                title="Days from today until this tag expires. Blank means never."
+                                aria-label={`Days from today until tag ${item.tag} expires, blank for never`}
+                                size="sm"
+                                className={styles.expiry_input}
+                            />
+                        )}
                         <IconButton
                             variant="primary"
                             size="xs"
-                            onClick={() => void handleRename(item)}
+                            onClick={() => void handleSaveEdit(item)}
                             disabled={busy}
-                            aria-label={`Save rename of tag ${item.tag}`}
+                            aria-label={`Save changes to tag ${item.tag}`}
                             title="Save"
                         >
                             <Check size={14} />
@@ -387,7 +473,7 @@ export function AddressTagsManager() {
                             size="xs"
                             onClick={() => setEditKey(null)}
                             disabled={busy}
-                            aria-label={`Cancel rename of tag ${item.tag}`}
+                            aria-label={`Cancel changes to tag ${item.tag}`}
                             title="Cancel"
                         >
                             <X size={14} />
@@ -396,14 +482,26 @@ export function AddressTagsManager() {
                 ) : (
                     <>
                         <span className={styles.tag_text}>{item.tag}</span>
+                        {item.manualExpiry && (
+                            <span className={styles.tag_expiry}>
+                                expires{' '}
+                                <ClientTime
+                                    date={getAddressTagExpiresAt(item.manualExpiry.observedAt, item.manualExpiry.expiresAfterDays)}
+                                    format="date"
+                                />
+                            </span>
+                        )}
                         <IconButton
                             size="xs"
                             onClick={() => {
+                                const daysLeft = daysLeftText(item);
                                 setEditKey(key);
                                 setEditValue(item.tag);
+                                setEditExpiry(daysLeft);
+                                setInitialEditExpiry(daysLeft);
                             }}
-                            aria-label={`Rename tag ${item.tag}`}
-                            title="Rename"
+                            aria-label={`Edit tag ${item.tag}`}
+                            title="Edit"
                         >
                             <Pencil size={14} />
                         </IconButton>
@@ -420,7 +518,7 @@ export function AddressTagsManager() {
                 )}
             </span>
         );
-    }, [busyKey, editKey, editValue, handleDelete, handleRename]);
+    }, [busyKey, editExpiry, editKey, editValue, handleDelete, handleSaveEdit]);
 
     return (
         <Stack gap="lg">
@@ -440,6 +538,17 @@ export function AddressTagsManager() {
                         placeholder="Tags (comma-separated)"
                         aria-label="Tags, comma separated"
                         className={styles.tags_input}
+                    />
+                    <Input
+                        type="number"
+                        min={1}
+                        max={ADDRESS_TAG_MAX_EXPIRY_DAYS}
+                        value={newExpiry}
+                        onChange={(event) => setNewExpiry(event.target.value)}
+                        placeholder="Never expires"
+                        title="Days until these tags expire. Blank means never."
+                        aria-label="Days until these tags expire, blank for never"
+                        className={styles.expiry_input}
                     />
                     <Button variant="primary" onClick={handleCreate} disabled={creating}>
                         <Plus size={18} /> Add tags

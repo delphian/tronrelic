@@ -103,7 +103,7 @@ describe('AddressTagJudgementLedger', () => {
         expect(newerPage.supersededBy).toEqual({});
     });
 
-    it('lets an approved proposal supersede an entry but not a rejected one', async () => {
+    it('lets an approved proposal supersede an entry, but not a rejected or lapsed one', async () => {
         // A curator who rejects a proposal declined the revision it asked for.
         // The rejected reasoning belongs in the history, but if it superseded
         // the entry it named, the Judgements tab and the get tool would both
@@ -119,6 +119,13 @@ describe('AddressTagJudgementLedger', () => {
         const afterRejection = await ledger.getJudgements({ address: WALLET });
         expect(afterRejection.supersededBy).toEqual({});
         expect(afterRejection.judgements.find((judgement) => judgement.id === rejected.id)?.supersedes).toEqual([original.id]);
+
+        await append(
+            input({ decision: 'assert', tags: ['exchange'], reasoning: 'The deposit page still names it.', supersedes: [original.id] }),
+            agent,
+            { id: 'proposal-3', action: 'add', outcome: 'lapsed', decidedBy: 'curator-1' }
+        );
+        expect((await ledger.getJudgements({ address: WALLET })).supersededBy).toEqual({});
 
         const approved = await append(
             input({ decision: 'withdraw', tags: ['exchange'], reasoning: 'A second deposit page confirms it.', supersedes: [original.id] }),
@@ -140,8 +147,8 @@ describe('AddressTagJudgementLedger', () => {
     });
 
     it('accepts reasoning about machine-source tags, which no person or agent can write', async () => {
-        const stored = await ledger.appendJudgement(input({ decision: 'challenge', tags: ['market:catfee:pool-wallet'] }), ADMIN);
-        expect(stored.tags).toEqual(['market:catfee:pool-wallet']);
+        const stored = await ledger.appendJudgement(input({ decision: 'challenge', tags: ['ofac:sdn'] }), ADMIN);
+        expect(stored.tags).toEqual(['ofac:sdn']);
     });
 
     it('normalizes evidence so two authors citing the same thing store the same reference', async () => {

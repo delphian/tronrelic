@@ -277,7 +277,7 @@ describe('AddressTagService', () => {
 
         it('refuses a reserved machine-source tag and an oversized batch', async () => {
             await expect(service.deleteTagsByTag(['ofac:sdn'])).rejects.toThrow(/reserved/);
-            await expect(service.deleteTagsByTag(['MARKET:catfee'])).rejects.toThrow(/reserved/);
+            await expect(service.deleteTagsByTag(['USDT:frozen'])).rejects.toThrow(/reserved/);
             await expect(service.deleteTagsByTag(Array.from({ length: 1001 }, (_, index) => `t${index}`)))
                 .rejects.toThrow(/Batch exceeds/);
         });

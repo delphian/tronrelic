@@ -34,12 +34,14 @@ import { registerAddressTagAiTools } from './ai-tools.js';
 import { buildJudgementAiTools } from './buildJudgementAiTools.js';
 import { AddressTagJudgementLedger } from './services/AddressTagJudgementLedger.js';
 import { AddressTagChangeProposalStore } from './services/AddressTagChangeProposalStore.js';
+import { AddressTagLedgerProposalStore } from './services/AddressTagLedgerProposalStore.js';
+import { createLedgerEntryCurationType } from './services/createLedgerEntryCurationType.js';
 import { createTagChangeCurationType } from './services/createTagChangeCurationType.js';
 
 /**
  * Service registry name of the central curation queue. Spelled here rather
- * than imported from the curation module, which starts after this one, so the
- * tag-change curation type is registered through a watch.
+ * than imported from the curation module, which starts after this one, so this
+ * module's curation types are registered through a watch.
  */
 const CURATION_SERVICE = 'curation';
 
@@ -157,9 +159,11 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
     private judgements!: AddressTagJudgementLedger;
     /** Tag changes agents proposed, waiting for a curator. */
     private proposals!: AddressTagChangeProposalStore;
+    /** Ledger entries agents proposed, waiting for a curator. */
+    private ledgerProposals!: AddressTagLedgerProposalStore;
     /** Removes the `'ai-tools'` watch that keeps the tag AI tools registered. */
     private unwatchAiTools: ServiceWatchDisposer | null = null;
-    /** Removes the `'curation'` watch that keeps the tag-change curation type registered. */
+    /** Removes the `'curation'` watch that keeps this module's curation types registered. */
     private unwatchCuration: ServiceWatchDisposer | null = null;
     private readonly logger = logger.child({ module: 'address-tags' });
 
@@ -185,6 +189,8 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
         await this.judgements.ensureIndexes();
         this.proposals = new AddressTagChangeProposalStore(deps.database);
         await this.proposals.ensureIndexes();
+        this.ledgerProposals = new AddressTagLedgerProposalStore(deps.database);
+        await this.ledgerProposals.ensureIndexes();
 
         // The ingestion side: cursors, run state, and the settings live in the
         // module's key-value area; the sources are constructed here so their
@@ -226,20 +232,30 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
     async run(): Promise<void> {
         this.serviceRegistry.register('address-tags', this.service);
 
-        // The tag-change curation type, registered whenever curation is
-        // available. The curation module runs after this one, so watch rather
-        // than look it up once. The live registration is what the propose
-        // tool's `curationTypeId` binding is verified against.
-        const tagChangeCurationType = createTagChangeCurationType({
-            proposals: this.proposals,
-            tags: this.service,
-            ledger: this.judgements,
-            logger: this.logger
-        });
+        // The curation types for proposed tag changes and proposed ledger
+        // entries, registered whenever curation is available. The curation
+        // module runs after this one, so watch rather than look it up once.
+        // The live registrations are what each propose tool's
+        // `curationTypeId` binding is verified against.
+        const curationTypes = [
+            createTagChangeCurationType({
+                proposals: this.proposals,
+                tags: this.service,
+                ledger: this.judgements,
+                logger: this.logger
+            }),
+            createLedgerEntryCurationType({
+                proposals: this.ledgerProposals,
+                ledger: this.judgements,
+                logger: this.logger
+            })
+        ];
         this.unwatchCuration = this.serviceRegistry.watch<ICurationService>(CURATION_SERVICE, {
             onAvailable: (curation) => {
-                curation.registerType(tagChangeCurationType, this.metadata.id);
-                this.logger.info('Registered the address-tags:tag-change curation type');
+                for (const type of curationTypes) {
+                    curation.registerType(type, this.metadata.id);
+                }
+                this.logger.info({ types: curationTypes.map((type) => type.typeId) }, 'Registered the address-tags curation types');
             }
         });
 
@@ -249,6 +265,7 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
         const judgementTools = buildJudgementAiTools({
             ledger: this.judgements,
             proposals: this.proposals,
+            ledgerProposals: this.ledgerProposals,
             tags: this.service,
             getCuration: () => this.serviceRegistry.get<ICurationService>(CURATION_SERVICE),
             logger: this.logger
@@ -339,8 +356,10 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
             // Not gated on any one source's switch: an expiry is a property
             // of each stored element, set by whichever source asserted it,
             // and switching a source off must not stop its old tags ageing out.
+            // Hand-added tags given an expiry age out in the same run.
             this.scheduler.register(EXPIRE_JOB, EXPIRE_CRON, async () => {
                 await this.service.expireSources();
+                await this.service.expireManualClaims();
             }, jobOptions);
         }
 
