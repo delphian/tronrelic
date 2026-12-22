@@ -7,7 +7,7 @@
  * The ledger records why tags on an address were added, removed, or left
  * alone, so the next investigator, person or agent, does not undo a decision
  * without new evidence. This tab is the only place a person reads it; AI
- * agents read it through the `address-tags-get-judgements` tool.
+ * agents read it through the `address-tags-get-ledger` tool.
  *
  * Like the other /system address-tags tabs, it fetches over the admin API when
  * an address is chosen rather than SSR-seeding: the SSR + Live Updates mandate

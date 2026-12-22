@@ -21,11 +21,13 @@ import type {
     IAddressTag,
     IAddressTagAssertion,
     IAddressTagCount,
+    IAddressTagCreateInput,
     IAddressTagDefinition,
     IAddressTagDefinitionSyncResult,
     IAddressTagDeleteByTagResult,
     IAddressTagGroup,
     IAddressTagListQuery,
+    IAddressTagManualExpiry,
     IAddressTagPair,
     IAddressTagPrefixQuery,
     IAddressTagRename,
@@ -41,6 +43,7 @@ import type {
 } from '@/types';
 import { ADDRESS_TAG_BATCH_LIMIT } from '@/types';
 import { AddressTagDefinitionStore } from './AddressTagDefinitionStore.js';
+import { hasExpired, requireExpiryDays, requireManualExpiry, requireObservedAt } from './requireManualExpiry.js';
 import { RESERVED_TAG_PREFIXES, requireTagText } from './requireTagText.js';
 
 /** Physical collection name, following the `module_{id}_{collection}` convention. */
@@ -84,22 +87,10 @@ const MAX_MEANING_LENGTH = 500;
 const DELETE_WRITE_CONCURRENCY = 50;
 
 /**
- * Longest expiry a source may set on an assertion, ten years. Longer than
- * any feed's evidence stays meaningful, and short enough that the date sum
- * never leaves the range a `Date` holds.
+ * Named as the source on the log line for an expired human claim, where a
+ * machine claim names its source id, so both kinds read alike in the log.
  */
-const MAX_EXPIRY_DAYS = 3650;
-
-/** One day in milliseconds, for turning `expiresAfterDays` into a time. */
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * How far into the future an assertion's `observedAt` may be. A small
- * allowance covers clock drift between a source and this server; anything
- * further is a bug in the source, and accepting it would keep the tag from
- * ever expiring.
- */
-const OBSERVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+const MANUAL_CLAIM_LABEL = 'manual';
 
 /** Default and maximum page sizes for vocabulary and search reads. */
 const DEFAULT_LIST_LIMIT = 100;
@@ -120,6 +111,8 @@ interface IAddressTagDocument {
     updatedAt: Date;
     /** True when a human asserted this tag. */
     manual?: boolean;
+    /** When the human claim expires; absent when it never does. Removed along with the claim. */
+    manualExpiry?: IAddressTagManualExpiry;
     /** Denormalized liveness: `manual`, or any source element not withdrawn. */
     active?: boolean;
     /** Machine sources that have asserted this pair, withdrawn or live. */
@@ -137,16 +130,19 @@ interface IAddressTagCreateLogEntry {
     tag: string;
     /**
      * `created` — a new document was stored; `claimed` — a document only a
-     * machine source asserted gained the human claim; `unchanged` — a human
-     * already claimed the pair.
+     * machine source asserted gained the human claim; `expiry-changed` — a
+     * human already claimed the pair and its expiry was set, renewed, or
+     * removed; `unchanged` — a human already claimed the pair.
      */
-    outcome: 'created' | 'claimed' | 'unchanged';
+    outcome: 'created' | 'claimed' | 'expiry-changed' | 'unchanged';
     /** Claim flags on the document before this write, or null when it did not exist. */
     previous: { manual: boolean; active: boolean } | null;
     /** Human-claim flag written by the create; always true, recorded so the line states what was set. */
     manual: boolean;
     /** Liveness written by the create; always true because a human claim makes a tag live. */
     active: boolean;
+    /** The human claim's expiry after the write, or null when it never expires. */
+    manualExpiry: IAddressTagManualExpiry | null;
     /** When the pair was first stored, which is now for a `created` pair. */
     createdAt: Date;
     /** Machine source elements already on the document, which a create leaves untouched. */
@@ -297,6 +293,7 @@ export class AddressTagService implements IAddressTagService {
         // an expiry, which are a minority; the sparse index keeps the hourly
         // run from scanning every sanctions and freeze tag.
         await this.database.createIndex(ADDRESS_TAGS_COLLECTION, { 'sources.expiresAfterDays': 1 }, { sparse: true });
+        await this.database.createIndex(ADDRESS_TAGS_COLLECTION, { 'manualExpiry.expiresAfterDays': 1 }, { sparse: true });
         await this.definitions.ensureIndexes();
     }
 
@@ -315,11 +312,12 @@ export class AddressTagService implements IAddressTagService {
     }
 
     /** @inheritdoc */
-    public async createTags(tags: IAddressTagPair[], actor?: string): Promise<IAddressTag[]> {
+    public async createTags(tags: IAddressTagCreateInput[], actor?: string): Promise<IAddressTag[]> {
+        const now = new Date();
         const pairs = this.normalizePairs(tags);
+        const requestedExpiries = this.normalizeExpiries(tags, now);
         let stored: IAddressTag[] = [];
         if (pairs.length > 0) {
-            const now = new Date();
             const collection = this.database.getCollection<IAddressTagDocument>(ADDRESS_TAGS_COLLECTION);
             // The prior state is read before the upserts so the log line can
             // say which pairs were new, which gained a human claim on a
@@ -335,17 +333,49 @@ export class AddressTagService implements IAddressTagService {
             // created the document first, the operator's claim must still be
             // recorded, or a later source withdrawal would hide a tag a human
             // explicitly typed. `manual: true` forces `active: true` by the
-            // derivation rule, so the two are always written together.
+            // derivation rule, so the two are always written together. The
+            // expiry is written only when the caller named one, and that
+            // counts as a change to an existing document, so its `updatedAt`
+            // moves; MongoDB refuses one path under both operators, which is
+            // why `updatedAt` sits in exactly one of them.
             for (const pair of pairs) {
+                const key = this.pairKey(pair.address, pair.tag);
+                const existing = priorByKey.get(key);
+                const expiry = this.resolveManualExpiry(existing, requestedExpiries.get(key));
+                const touchesExisting = existing !== undefined && expiry !== undefined;
                 await collection.updateOne(
                     { address: pair.address, tag: pair.tag },
                     {
-                        $set: { manual: true, active: true },
-                        $setOnInsert: { ...pair, createdAt: now, updatedAt: now, sources: [] }
+                        $set: {
+                            manual: true,
+                            active: true,
+                            ...(touchesExisting ? { updatedAt: now } : {})
+                        },
+                        ...(expiry === null ? { $unset: { manualExpiry: '' as const } } : {}),
+                        $setOnInsert: { ...pair, createdAt: now, sources: [], ...(touchesExisting ? {} : { updatedAt: now }) }
                     },
                     { upsert: true }
                 );
-                changes.push(this.describeCreate(pair, priorByKey.get(this.pairKey(pair.address, pair.tag)), now));
+                if (expiry) {
+                    // Conditional on the stored date rather than on the
+                    // snapshot read above, because an admin and a curation
+                    // approval can write the same pair at once. Otherwise the
+                    // one holding older evidence could land last and make the
+                    // claim expire early. When nothing matches, a newer
+                    // observation is already stored and stands as written.
+                    await collection.updateOne(
+                        {
+                            address: pair.address,
+                            tag: pair.tag,
+                            $or: [
+                                { 'manualExpiry.observedAt': { $exists: false } },
+                                { 'manualExpiry.observedAt': { $lte: expiry.observedAt } }
+                            ]
+                        },
+                        { $set: { manualExpiry: expiry, updatedAt: now } }
+                    );
+                }
+                changes.push(this.describeCreate(pair, existing, now, expiry));
             }
             this.logger.info({ actor: actor ?? UNATTRIBUTED_ACTOR, requested: pairs.length, changes }, 'Address tags created');
             stored = await this.findPairs(pairs);
@@ -566,11 +596,16 @@ export class AddressTagService implements IAddressTagService {
                 // relabel provenance the source never asserted, and deleting
                 // (the old collapse behaviour) would silently destroy it.
                 // Instead the destination gains `manual`, and the old document
-                // gets the clear-and-recompute treatment below.
+                // gets the clear-and-recompute treatment below. The claim
+                // brings its expiry along, or a temporary tag would become
+                // permanent by being renamed. A human claim already on the
+                // destination keeps its own terms instead.
+                const destinationClaimed = target !== null && target.manual !== false;
+                const movedExpiry = destinationClaimed ? undefined : source.manualExpiry;
                 await collection.updateOne(
                     { address: rename.address, tag: rename.newTag },
                     {
-                        $set: { manual: true, active: true, updatedAt: now },
+                        $set: { manual: true, active: true, updatedAt: now, ...(movedExpiry ? { manualExpiry: movedExpiry } : {}) },
                         $setOnInsert: { address: rename.address, tag: rename.newTag, createdAt: now, sources: [] }
                     },
                     { upsert: true }
@@ -718,7 +753,7 @@ export class AddressTagService implements IAddressTagService {
                 const active = this.computeActive(false, sources);
                 await collection.updateOne(
                     { address: pair.address, tag: pair.tag },
-                    { $set: { manual: false, active, updatedAt: now } }
+                    { $set: { manual: false, active, updatedAt: now }, $unset: { manualExpiry: '' } }
                 );
                 if (doc.manual === true) {
                     deleted += 1;
@@ -808,7 +843,7 @@ export class AddressTagService implements IAddressTagService {
                 now
             );
             appliedByKey.set(key, observedAt);
-            if (assertion.expiresAfterDays !== undefined && this.hasExpired(observedAt, assertion.expiresAfterDays, now)) {
+            if (assertion.expiresAfterDays !== undefined && hasExpired(observedAt, assertion.expiresAfterDays, now)) {
                 result.expired += 1;
                 if (held && liveKeys.has(key) && await this.withdrawSourceElement(held, sourceId, now, observedAt)) {
                     this.logExpired(held.address, held.tag, sourceId, observedAt, assertion.expiresAfterDays);
@@ -880,7 +915,7 @@ export class AddressTagService implements IAddressTagService {
                 if (
                     element.expiresAfterDays !== undefined &&
                     !element.withdrawnAt &&
-                    this.hasExpired(element.observedAt, element.expiresAfterDays, now)
+                    hasExpired(element.observedAt, element.expiresAfterDays, now)
                 ) {
                     // The observation judged here goes into the withdrawal, so
                     // a reconcile that refreshed this element since the read
@@ -895,6 +930,80 @@ export class AddressTagService implements IAddressTagService {
             }
         }
         return expired;
+    }
+
+    /**
+     * Withdraw every human claim whose expiry has passed, so a tag added by
+     * hand for something that can quietly stop being true does not outlive
+     * its evidence. The same hourly job runs this beside `expireSources`.
+     *
+     * Only documents whose human claim carries an expiry are read, through
+     * their own sparse index. Each withdrawn claim is logged the way an
+     * expired machine claim is, naming `manual` as its source.
+     * Not on `IAddressTagService`: only the module's scheduled job runs it.
+     *
+     * @param now - The time to judge expiry against; injectable for tests.
+     * @returns How many human claims were withdrawn.
+     */
+    public async expireManualClaims(now: Date = new Date()): Promise<number> {
+        const collection = this.database.getCollection<IAddressTagDocument>(ADDRESS_TAGS_COLLECTION);
+        const candidates = await collection
+            .find({ 'manualExpiry.expiresAfterDays': { $exists: true } })
+            .toArray();
+        let expired = 0;
+        for (const candidate of candidates) {
+            const expiry = candidate.manualExpiry;
+            if (
+                expiry &&
+                hasExpired(expiry.observedAt, expiry.expiresAfterDays, now) &&
+                await this.withdrawExpiredManualClaim(candidate, expiry, now)
+            ) {
+                this.logExpired(candidate.address, candidate.tag, MANUAL_CLAIM_LABEL, expiry.observedAt, expiry.expiresAfterDays);
+                expired += 1;
+            }
+        }
+        return expired;
+    }
+
+    /**
+     * Remove one expired human claim, with the same result as an admin
+     * deleting it: a document that holds nothing else is removed, and one a
+     * machine source has asserted stays for the source.
+     *
+     * Every write is conditional on the expiry the sweep judged, because an
+     * admin can renew or lift it between the read and the write, and that
+     * newer decision must stand.
+     *
+     * @param doc - The document as the sweep read it, used only to address it.
+     * @param expiry - The expiry that was judged to have passed.
+     * @param now - The sweep's single timestamp.
+     * @returns True when this call removed the claim, so only real
+     *   withdrawals are counted and logged.
+     */
+    private async withdrawExpiredManualClaim(doc: IAddressTagDocument, expiry: IAddressTagManualExpiry, now: Date): Promise<boolean> {
+        const collection = this.database.getCollection<IAddressTagDocument>(ADDRESS_TAGS_COLLECTION);
+        const judged = {
+            address: doc.address,
+            tag: doc.tag,
+            'manualExpiry.observedAt': { $lte: new Date(expiry.observedAt) },
+            'manualExpiry.expiresAfterDays': expiry.expiresAfterDays
+        };
+        const removed = await collection.deleteOne({ ...judged, sources: { $size: 0 } });
+        let withdrawn = (removed.deletedCount ?? 0) > 0;
+        if (!withdrawn) {
+            const cleared = await collection.updateOne(judged, { $set: { manual: false, updatedAt: now }, $unset: { manualExpiry: '' } });
+            withdrawn = cleared.matchedCount > 0;
+            if (withdrawn) {
+                // Liveness comes from the document as it stands now, and the
+                // `manual: false` test leaves alone a claim added since.
+                const stored = (await collection.findOne({ address: doc.address, tag: doc.tag })) ?? doc;
+                await collection.updateOne(
+                    { address: doc.address, tag: doc.tag, manual: false },
+                    { $set: { active: this.computeActive(false, stored.sources ?? []) } }
+                );
+            }
+        }
+        return withdrawn;
     }
 
     /** @inheritdoc */
@@ -993,10 +1102,10 @@ export class AddressTagService implements IAddressTagService {
                     url: assertion.url
                 };
                 if (assertion.observedAt !== undefined) {
-                    checked.observedAt = this.requireObservedAt(assertion.observedAt, now);
+                    checked.observedAt = requireObservedAt(assertion.observedAt, now);
                 }
                 if (assertion.expiresAfterDays !== undefined) {
-                    checked.expiresAfterDays = this.requireExpiryDays(assertion.expiresAfterDays);
+                    checked.expiresAfterDays = requireExpiryDays(assertion.expiresAfterDays);
                 }
                 valid.push(checked);
             } catch (error) {
@@ -1173,7 +1282,7 @@ export class AddressTagService implements IAddressTagService {
         } else {
             await collection.updateOne(
                 { address: doc.address, tag: doc.tag },
-                { $set: { manual: false, active, updatedAt: now } }
+                { $set: { manual: false, active, updatedAt: now }, $unset: { manualExpiry: '' } }
             );
         }
         return { deleted, active };
@@ -1192,17 +1301,27 @@ export class AddressTagService implements IAddressTagService {
      * @param existing - The stored document before the upsert, or undefined
      *                   when the pair was new.
      * @param now - The batch timestamp, which becomes `createdAt` for a new pair.
+     * @param expiry - The expiry the create wrote, null when it removed one,
+     *                 or undefined when it left the expiry alone.
      * @returns The entry describing what the create did to this pair.
      */
     private describeCreate(
         pair: IAddressTagPair,
         existing: IAddressTagDocument | undefined,
-        now: Date
+        now: Date,
+        expiry: IAddressTagManualExpiry | null | undefined
     ): IAddressTagCreateLogEntry {
         let outcome: IAddressTagCreateLogEntry['outcome'] = 'created';
         let previous: IAddressTagCreateLogEntry['previous'] = null;
+        const manualExpiry = (expiry === undefined ? existing?.manualExpiry : expiry) ?? null;
         if (existing) {
-            outcome = existing.manual === false ? 'claimed' : 'unchanged';
+            const expiryChanged = manualExpiry?.expiresAfterDays !== existing.manualExpiry?.expiresAfterDays
+                || manualExpiry?.observedAt.getTime() !== existing.manualExpiry?.observedAt.getTime();
+            if (existing.manual === false) {
+                outcome = 'claimed';
+            } else {
+                outcome = expiryChanged ? 'expiry-changed' : 'unchanged';
+            }
             previous = { manual: existing.manual ?? true, active: existing.active ?? true };
         }
         return {
@@ -1212,6 +1331,7 @@ export class AddressTagService implements IAddressTagService {
             previous,
             manual: true,
             active: true,
+            manualExpiry,
             createdAt: existing?.createdAt ?? now,
             sources: existing?.sources ?? []
         };
@@ -1261,6 +1381,51 @@ export class AddressTagService implements IAddressTagService {
     }
 
     /**
+     * Read the expiry each input of a create batch asks for, before anything
+     * is written, so a bad one refuses the whole batch like a bad tag does.
+     *
+     * @param tags - Caller-supplied inputs, whose pairs `normalizePairs` has
+     *               already accepted.
+     * @param now - The batch timestamp, the default evidence date.
+     * @returns The requested expiry by `pairKey`: null to remove one,
+     *          undefined to leave it alone. The first of a repeated pair wins,
+     *          as it does in `normalizePairs`.
+     */
+    private normalizeExpiries(tags: IAddressTagCreateInput[], now: Date): Map<string, IAddressTagManualExpiry | null | undefined> {
+        const byKey = new Map<string, IAddressTagManualExpiry | null | undefined>();
+        for (const input of tags) {
+            const key = this.pairKey(this.requireAddress(input.address), this.requireTag(input.tag));
+            const expiry = requireManualExpiry(input, now);
+            if (!byKey.has(key)) {
+                byKey.set(key, expiry);
+            }
+        }
+        return byKey;
+    }
+
+    /**
+     * The expiry a create leaves on the human claim. A claim that already has
+     * an expiry keeps the newer of the two evidence dates, the same rule
+     * `resolveObservedAt` applies to a machine source, so approving an old
+     * proposal cannot shorten a tag somebody has since confirmed.
+     *
+     * @param existing - The stored document, when the pair exists.
+     * @param requested - What the caller asked for.
+     * @returns The expiry to write, null to remove it, or undefined to leave it alone.
+     */
+    private resolveManualExpiry(
+        existing: IAddressTagDocument | undefined,
+        requested: IAddressTagManualExpiry | null | undefined
+    ): IAddressTagManualExpiry | null | undefined {
+        const held = existing?.manualExpiry;
+        let expiry = requested;
+        if (requested && held && new Date(held.observedAt).getTime() > requested.observedAt.getTime()) {
+            expiry = { ...requested, observedAt: new Date(held.observedAt) };
+        }
+        return expiry;
+    }
+
+    /**
      * Validate a batch of addresses for read lookups, dropping duplicates.
      *
      * @param addresses - Caller-supplied addresses.
@@ -1305,40 +1470,6 @@ export class AddressTagService implements IAddressTagService {
     }
 
     /**
-     * Enforce a usable observation time on a source assertion. A date in the
-     * future would keep the tag from expiring, so only the small clock-drift
-     * allowance is accepted past `now`.
-     *
-     * @param observedAt - The assertion's date, which may arrive unchecked from a plugin.
-     * @param now - The reconcile pass's single timestamp.
-     * @returns The date as a fresh `Date`.
-     */
-    private requireObservedAt(observedAt: Date, now: Date): Date {
-        const time = observedAt instanceof Date ? observedAt.getTime() : Number.NaN;
-        if (!Number.isFinite(time)) {
-            throw new Error('Invalid observedAt: must be a valid Date');
-        }
-        if (time > now.getTime() + OBSERVED_AT_FUTURE_TOLERANCE_MS) {
-            throw new Error(`Invalid observedAt: ${observedAt.toISOString()} is in the future`);
-        }
-        return new Date(time);
-    }
-
-    /**
-     * Enforce a whole-day expiry within the accepted range, so the sweep's
-     * date arithmetic always yields a real time.
-     *
-     * @param days - The assertion's expiry, which may arrive unchecked from a plugin.
-     * @returns The validated number of days.
-     */
-    private requireExpiryDays(days: number): number {
-        if (!Number.isInteger(days) || days < 1 || days > MAX_EXPIRY_DAYS) {
-            throw new Error(`Invalid expiresAfterDays: must be a whole number from 1 to ${MAX_EXPIRY_DAYS}`);
-        }
-        return days;
-    }
-
-    /**
      * The `observedAt` an assertion leaves on its element. A live element
      * keeps the newer of its stored date and the assertion's, so a source
      * replaying older evidence never moves the date backwards. An element
@@ -1360,15 +1491,6 @@ export class AddressTagService implements IAddressTagService {
         const incoming = assertion.observedAt ?? now;
         const stored = liveElement ? new Date(liveElement.observedAt) : undefined;
         return stored && stored.getTime() > incoming.getTime() ? stored : incoming;
-    }
-
-    /**
-     * Whether an element observed at `observedAt` has passed its expiry. The
-     * one place the rule lives, so the reconcile and the sweep agree to the
-     * millisecond on which tags have aged out.
-     */
-    private hasExpired(observedAt: Date, expiresAfterDays: number, now: Date): boolean {
-        return new Date(observedAt).getTime() + expiresAfterDays * DAY_MS <= now.getTime();
     }
 
     /**
@@ -1524,6 +1646,7 @@ export class AddressTagService implements IAddressTagService {
             createdAt: doc.createdAt,
             updatedAt: doc.updatedAt,
             manual: doc.manual ?? true,
+            ...(doc.manualExpiry ? { manualExpiry: doc.manualExpiry } : {}),
             active: doc.active ?? true,
             sources: doc.sources ?? []
         };

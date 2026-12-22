@@ -14,6 +14,7 @@
  */
 
 import type {
+    IAddressTagCreateInput,
     IAddressTagDeleteByTagResult,
     IAddressTagJudgement,
     IAddressTagJudgementInput,
@@ -25,7 +26,7 @@ import type {
 const BASE = '/api/admin/system/address-tags';
 const USER_BASE = '/api/address-tags';
 
-export type { IAddressTagPair, IAddressTagRename } from '@/types';
+export type { IAddressTagCreateInput, IAddressTagPair, IAddressTagRename } from '@/types';
 
 /**
  * The vocabulary summary as it arrives over the wire. Re-exported from the
@@ -42,8 +43,17 @@ export type { IAddressTagCount, IAddressTagDeleteByTagResult, IAddressTagSummary
 export interface IAddressTagView extends IAddressTagPair {
     /** ISO timestamp of first creation. */
     createdAt: string;
-    /** ISO timestamp of the last rename. */
+    /** ISO timestamp of the last rename or expiry change. */
     updatedAt: string;
+    /** True when a person added the tag, false when only a machine source asserts it. */
+    manual: boolean;
+    /** When the hand-added claim expires; absent when it never does. */
+    manualExpiry?: {
+        /** ISO timestamp the lifetime is counted from. */
+        observedAt: string;
+        /** The lifetime in days. */
+        expiresAfterDays: number;
+    };
 }
 
 /**
@@ -181,12 +191,14 @@ export async function getTagSummary(limit?: number): Promise<IAddressTagSummary>
 }
 
 /**
- * Create tag assignments (idempotent batch).
+ * Create tag assignments (idempotent batch), or change the expiry of ones
+ * already added by hand. Leaving `expiresAfterDays` out keeps whatever expiry
+ * an existing tag has; null makes it permanent.
  *
- * @param tags - The `(address, tag)` pairs to create.
+ * @param tags - The `(address, tag)` pairs to create, each with an optional expiry.
  * @returns The stored records now present for the pairs.
  */
-export async function createTags(tags: IAddressTagPair[]): Promise<IAddressTagView[]> {
+export async function createTags(tags: IAddressTagCreateInput[]): Promise<IAddressTagView[]> {
     const data = await parse<{ tags: IAddressTagView[] }>(await fetch(`${BASE}/tags`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

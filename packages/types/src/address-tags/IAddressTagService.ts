@@ -10,8 +10,10 @@
  * implementation.
  */
 
+import type { IAddressTagCreateInput } from './IAddressTagCreateInput.js';
 import type { IAddressTagDefinition } from './IAddressTagDefinition.js';
 import type { IAddressTagDefinitionSyncResult } from './IAddressTagDefinitionSyncResult.js';
+import type { IAddressTagManualExpiry } from './IAddressTagManualExpiry.js';
 import type { IAddressTagPrefixQuery } from './IAddressTagPrefixQuery.js';
 import type { IAddressTagSourceDefinition } from './IAddressTagSourceDefinition.js';
 
@@ -90,6 +92,11 @@ export interface IAddressTag extends IAddressTagPair {
     updatedAt: Date;
     /** True when a human asserted this tag (independent of any sources). */
     manual: boolean;
+    /**
+     * When the human claim expires. Absent when it never does, and always
+     * absent when `manual` is false.
+     */
+    manualExpiry?: IAddressTagManualExpiry;
     /**
      * Denormalized liveness, recomputed on every write: true when `manual` is
      * true or any element of `sources` has no `withdrawnAt`. Kept as a stored
@@ -313,7 +320,13 @@ export interface IAddressTagService {
      * Create tag assignments. Existing `(address, tag)` pairs are skipped
      * rather than erroring so batch creates are idempotent.
      *
-     * @param tags - The pairs to create; each is validated and normalized.
+     * Any tag may be given an expiry, after which the human claim is
+     * withdrawn. Naming one on a pair a human already claims sets, renews, or
+     * (with null) removes that claim's expiry; the evidence date never moves
+     * backwards. An expiry that has already passed is refused.
+     *
+     * @param tags - The pairs to create, each with an optional expiry; each is
+     *               validated and normalized.
      * @param actor - Who is making the change, recorded on the mutation's log
      *                line so an operator can tell which admin edited a tag: a
      *                Better Auth user id, or a `system:<name>` stand-in such as
@@ -321,7 +334,7 @@ export interface IAddressTagService {
      *                behind it still works; the log then records `unattributed`.
      * @returns The stored records for every pair now present (created or pre-existing).
      */
-    createTags(tags: IAddressTagPair[], actor?: string): Promise<IAddressTag[]>;
+    createTags(tags: IAddressTagCreateInput[], actor?: string): Promise<IAddressTag[]>;
 
     /**
      * Look up all tags attached to any of the given addresses.
@@ -423,7 +436,9 @@ export interface IAddressTagService {
      * Rename tags in place. Each instruction replaces `oldTag` with `newTag`
      * on one address; a missing `(address, oldTag)` pair is skipped, and a
      * rename that collides with an existing `(address, newTag)` pair collapses
-     * into it (the old record is removed).
+     * into it (the old record is removed). A human claim keeps its expiry
+     * through a rename, unless a human already claims the new tag, whose own
+     * claim then stands unchanged.
      *
      * @param renames - The rename instructions to apply.
      * @param actor - Who is making the change, recorded on the log line; see

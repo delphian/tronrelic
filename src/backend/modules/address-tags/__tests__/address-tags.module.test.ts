@@ -173,8 +173,8 @@ describe('AddressTagsModule', () => {
         expect(tabCalls.every((node: { requiresAdmin?: boolean }) => node.requiresAdmin === true)).toBe(true);
     });
 
-    it('run() registers the tag-change curation type once the curation service appears', async () => {
-        // The propose tool holds proposals under this type id. If the type
+    it('run() registers both curation types once the curation service appears', async () => {
+        // The propose tools hold proposals under these type ids. If a type
         // were never registered, every held proposal would sit in the queue
         // with no way to render or decide it.
         const module = new AddressTagsModule();
@@ -186,10 +186,9 @@ describe('AddressTagsModule', () => {
         expect(curationWatch).toBeDefined();
         const curation = { registerType: vi.fn() };
         curationWatch[1].onAvailable(curation);
-        expect(curation.registerType).toHaveBeenCalledWith(
-            expect.objectContaining({ typeId: 'address-tags:tag-change' }),
-            'address-tags'
-        );
+        for (const typeId of ['address-tags:tag-change', 'address-tags:ledger-entry']) {
+            expect(curation.registerType).toHaveBeenCalledWith(expect.objectContaining({ typeId }), 'address-tags');
+        }
     });
 
     it('run() registers the judgement tools alongside the tag tools when the AI tool registry appears', async () => {
@@ -203,8 +202,8 @@ describe('AddressTagsModule', () => {
         toolsWatch[1].onAvailable(registry);
         const names = registry.registerTool.mock.calls.map((call: unknown[]) => (call[0] as { name: string }).name);
         expect(names).toEqual(expect.arrayContaining([
-            'address-tags-get-judgements',
-            'address-tags-record-judgement',
+            'address-tags-get-ledger',
+            'address-tags-propose-ledger',
             'address-tags-propose-change'
         ]));
     });

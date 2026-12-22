@@ -12,7 +12,7 @@
 
 import type { ReactNode } from 'react';
 import { CornerDownRight } from 'lucide-react';
-import type { AddressTagJudgementDecision, IAddressTagJudgementEvidence } from '@/types';
+import type { AddressTagJudgementDecision, IAddressTagJudgementEvidence, IAddressTagJudgementProposal } from '@/types';
 import { Badge, type BadgeTone } from '../../../../../../components/ui/Badge';
 import { Button } from '../../../../../../components/ui/Button';
 import { ClientTime } from '../../../../../../components/ui/ClientTime';
@@ -27,6 +27,16 @@ const DECISION_TONES: Record<AddressTagJudgementDecision, BadgeTone> = {
     hedge: 'warning',
     challenge: 'warning',
     note: 'neutral'
+};
+
+/**
+ * Badge tone per proposal outcome. A lapsed approval added no tag, so the
+ * success tone would read as a change that took effect.
+ */
+const PROPOSAL_OUTCOME_TONES: Record<IAddressTagJudgementProposal['outcome'], BadgeTone> = {
+    approved: 'success',
+    rejected: 'danger',
+    lapsed: 'warning'
 };
 
 /** Characters of an entry id shown in the list; the full id is in the element's title. */
@@ -91,8 +101,8 @@ export function JudgementEntry({ judgement, supersededBy, isRevising, onRevise }
                     <Badge tone="neutral">{judgement.confidence} confidence</Badge>
                     {!standing && <Badge tone="neutral">superseded</Badge>}
                     {judgement.proposal && (
-                        <Badge tone={judgement.proposal.outcome === 'approved' ? 'success' : 'danger'}>
-                            proposal to {judgement.proposal.action} {judgement.proposal.outcome}
+                        <Badge tone={PROPOSAL_OUTCOME_TONES[judgement.proposal.outcome]}>
+                            proposal to {judgement.proposal.action} {judgement.proposal.outcome === 'lapsed' ? 'lapsed, no tag added' : judgement.proposal.outcome}
                         </Badge>
                     )}
                     {judgement.tags.map((tag) => (

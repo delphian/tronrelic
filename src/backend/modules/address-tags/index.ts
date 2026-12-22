@@ -26,4 +26,6 @@ export { AddressTagsJudgementsController } from './api/AddressTagsJudgementsCont
 export { AddressTagJudgementLedger, AddressTagJudgementInputError } from './services/AddressTagJudgementLedger.js';
 export { ADDRESS_TAG_JUDGEMENTS_COLLECTION } from './services/AddressTagJudgementStore.js';
 export { AddressTagChangeProposalStore, ADDRESS_TAG_CHANGE_PROPOSALS_COLLECTION } from './services/AddressTagChangeProposalStore.js';
+export { AddressTagLedgerProposalStore, ADDRESS_TAG_LEDGER_PROPOSALS_COLLECTION } from './services/AddressTagLedgerProposalStore.js';
 export { TAG_CHANGE_CURATION_TYPE_ID } from './services/createTagChangeCurationType.js';
+export { LEDGER_ENTRY_CURATION_TYPE_ID } from './services/createLedgerEntryCurationType.js';

@@ -234,4 +234,109 @@ describe('AddressTagService observation times and expiry', () => {
             expect(doc.sources.every((element: any) => element.withdrawnAt instanceof Date)).toBe(true);
         });
     });
+
+    describe('hand-added tags', () => {
+        const PAIR = { address: ADDRESS_A, tag: 'exchange' };
+
+        it('never expires unless an expiry was set', async () => {
+            await service.createTags([PAIR]);
+            expect(await service.expireManualClaims(new Date(Date.now() + 4000 * DAY_MS))).toBe(0);
+            const [tag] = await service.getTagsByAddresses([ADDRESS_A]);
+            expect(tag.manualExpiry).toBeUndefined();
+        });
+
+        it('removes the tag once its expiry passes, and logs it like an expired machine tag', async () => {
+            await service.createTags([{ ...PAIR, expiresAfterDays: 40, observedAt: daysAgo(10) }]);
+            expect(await service.expireManualClaims(new Date(Date.now() + 29 * DAY_MS))).toBe(0);
+            expect(await service.expireManualClaims(new Date(Date.now() + 31 * DAY_MS))).toBe(1);
+            expect(storedDoc(database, ADDRESS_A, 'exchange')).toBeUndefined();
+            expect(logger.info).toHaveBeenCalledWith(
+                expect.objectContaining({ ...PAIR, source: 'manual', expiresAfterDays: 40 }),
+                'Address tag expired'
+            );
+        });
+
+        it('withdraws only the hand-added claim when a machine source also asserts the tag', async () => {
+            await service.createTags([{ ...PAIR, expiresAfterDays: 5 }]);
+            await service.syncSource('tagpacks', [PAIR], 'delta');
+            expect(await service.expireManualClaims(new Date(Date.now() + 6 * DAY_MS))).toBe(1);
+            const doc = storedDoc(database, ADDRESS_A, 'exchange');
+            expect(doc).toMatchObject({ manual: false, active: true });
+            expect(doc.manualExpiry).toBeUndefined();
+        });
+
+        it('leaves the expiry alone on a plain repeat, renews it, and lifts it with null', async () => {
+            await service.createTags([{ ...PAIR, expiresAfterDays: 40, observedAt: daysAgo(10) }]);
+            const [repeated] = await service.createTags([PAIR]);
+            expect(repeated.manualExpiry?.expiresAfterDays).toBe(40);
+
+            const seen = daysAgo(2);
+            const [renewed] = await service.createTags([{ ...PAIR, expiresAfterDays: 20, observedAt: seen }]);
+            expect(renewed.manualExpiry).toEqual({ observedAt: seen, expiresAfterDays: 20 });
+
+            const [lifted] = await service.createTags([{ ...PAIR, expiresAfterDays: null }]);
+            expect(lifted.manualExpiry).toBeUndefined();
+        });
+
+        it('never moves the evidence date backwards', async () => {
+            const newer = daysAgo(1);
+            await service.createTags([{ ...PAIR, expiresAfterDays: 40, observedAt: newer }]);
+            const [tag] = await service.createTags([{ ...PAIR, expiresAfterDays: 40, observedAt: daysAgo(9) }]);
+            expect(tag.manualExpiry?.observedAt.getTime()).toBe(newer.getTime());
+        });
+
+        it('keeps newer evidence another request stored after this one read the pair', async () => {
+            const newer = daysAgo(1);
+            await service.createTags([{ ...PAIR, expiresAfterDays: 40, observedAt: newer }]);
+            const real = (database.getCollection as any).getMockImplementation();
+            // The first read in createTags sees no document, as it would had
+            // the other request written just after it.
+            let reads = 0;
+            (database.getCollection as any).mockImplementation((name: string) => {
+                const collection = real(name);
+                return Object.assign(Object.create(collection), {
+                    find: (filter: unknown) => {
+                        reads += 1;
+                        return reads === 1 ? { sort: () => ({ toArray: async () => [] }) } : collection.find(filter);
+                    }
+                });
+            });
+
+            const [tag] = await service.createTags([{ ...PAIR, expiresAfterDays: 20, observedAt: daysAgo(9) }]);
+            expect(tag.manualExpiry).toEqual({ observedAt: newer, expiresAfterDays: 40 });
+        });
+
+        it('keeps the expiry through a rename, including one that moves the claim off a machine tag', async () => {
+            await service.createTags([{ ...PAIR, expiresAfterDays: 40 }]);
+            const [renamed] = await service.updateTags([{ address: ADDRESS_A, oldTag: 'exchange', newTag: 'custodian' }]);
+            expect(renamed.manualExpiry?.expiresAfterDays).toBe(40);
+
+            await service.syncSource('tagpacks', [{ address: ADDRESS_A, tag: 'custodian' }], 'delta');
+            const [moved] = await service.updateTags([{ address: ADDRESS_A, oldTag: 'custodian', newTag: 'broker' }]);
+            expect(moved.manualExpiry?.expiresAfterDays).toBe(40);
+            expect(storedDoc(database, ADDRESS_A, 'custodian').manualExpiry).toBeUndefined();
+        });
+
+        it('refuses a bad or already passed expiry before writing any of the batch', async () => {
+            const good = { address: ADDRESS_B, tag: 'exchange' };
+            await expect(service.createTags([good, { ...PAIR, expiresAfterDays: 0 }])).rejects.toThrow(/^Invalid expiresAfterDays/);
+            await expect(service.createTags([good, { ...PAIR, observedAt: daysAgo(1) }])).rejects.toThrow(/^Invalid observedAt/);
+            await expect(service.createTags([good, { ...PAIR, expiresAfterDays: 5, observedAt: daysAgo(6) }])).rejects.toThrow(/^Invalid expiry/);
+            expect(database.getCollectionData(ADDRESS_TAGS_COLLECTION)).toHaveLength(0);
+        });
+
+        it('leaves alone a claim renewed after the sweep read it', async () => {
+            await service.createTags([{ ...PAIR, expiresAfterDays: 5, observedAt: daysAgo(4) }]);
+            const stale = [structuredClone(storedDoc(database, ADDRESS_A, 'exchange'))];
+            await service.createTags([{ ...PAIR, expiresAfterDays: 5 }]);
+            const real = (database.getCollection as any).getMockImplementation();
+            (database.getCollection as any).mockImplementation((name: string) => {
+                const collection = real(name);
+                return Object.assign(Object.create(collection), { find: () => ({ toArray: async () => stale }) });
+            });
+
+            expect(await service.expireManualClaims(new Date(Date.now() + 2 * DAY_MS))).toBe(0);
+            expect(storedDoc(database, ADDRESS_A, 'exchange')).toMatchObject({ manual: true, active: true });
+        });
+    });
 });

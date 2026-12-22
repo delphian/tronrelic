@@ -37,7 +37,7 @@ export interface IAddressTagJudgement {
     supersedes: string[];
     /** Who wrote it. */
     author: IAddressTagJudgementAuthor;
-    /** Present when the entry came from a proposed tag change a curator decided. */
+    /** Present when the entry came from an agent's proposal a curator decided. */
     proposal?: IAddressTagJudgementProposal;
     /** When the entry was written. */
     createdAt: Date;

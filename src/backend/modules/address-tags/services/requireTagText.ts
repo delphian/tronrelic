@@ -15,16 +15,14 @@
  * stored as typed, and `OFAC:sdn` would otherwise slip past the guard while
  * reading identically to the reserved form.
  *
- * `market:` belongs to the `trp-resource-markets` plugin, which publishes
- * `market:<slug>:<role>` on the addresses its rental market examiners
- * watch, under the source id `rental-markets`. It is a
- * label rather than a risk marker, so unlike the other three it earns no
- * warning on the address chip; it is reserved so a hand-written tag cannot
- * claim an address takes part in a market the pipeline never found it in.
- * The tag records that observed association only, never who owns the
- * address.
+ * Only risk feeds belong here. `market:` is deliberately not reserved, even
+ * though the `trp-resource-markets` plugin publishes `market:<slug>:<role>`
+ * under the source id `rental-markets`: it is a label with no warning behind
+ * it, and an admin or an approved agent proposal must be able to add one for
+ * a market the plugin does not track. A reader tells the two apart by the
+ * assignment's `manual` flag and `sources`, not by the tag text.
  */
-export const RESERVED_TAG_PREFIXES: readonly string[] = ['ofac:', 'usdt:', 'chainalysis:', 'market:'];
+export const RESERVED_TAG_PREFIXES: readonly string[] = ['ofac:', 'usdt:', 'chainalysis:'];
 
 /** Longest tag text accepted; keeps the vocabulary index-friendly and displayable. */
 export const MAX_TAG_LENGTH = 64;

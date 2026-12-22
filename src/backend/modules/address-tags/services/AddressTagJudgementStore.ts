@@ -122,7 +122,8 @@ export class AddressTagJudgementStore {
      * anything, because the curator declined the revision it asked for. Its
      * reasoning stays in the history, but letting it retire the earlier entry
      * would tell the next investigator that a decision nobody reversed no
-     * longer stands.
+     * longer stands. A `lapsed` entry is left out for the same reason: its
+     * approval wrote no tag, so it reversed nothing.
      *
      * @param address - Validated base58 address.
      * @param ids - The entries to look up.
@@ -133,10 +134,10 @@ export class AddressTagJudgementStore {
         if (ids.length > 0) {
             const wanted = new Set(ids);
             const collection = this.database.getCollection<IAddressTagJudgementDocument>(ADDRESS_TAG_JUDGEMENTS_COLLECTION);
-            // `$ne` also matches an entry with no `proposal` field, which is
-            // every entry written by hand or by the record tool.
+            // `$nin` also matches an entry with no `proposal` field, which is
+            // every entry an admin wrote by hand.
             const docs = await collection.find(
-                { address, supersedes: { $in: ids }, 'proposal.outcome': { $ne: 'rejected' } },
+                { address, supersedes: { $in: ids }, 'proposal.outcome': { $nin: ['rejected', 'lapsed'] } },
                 { projection: { _id: 0, id: 1, supersedes: 1 } }
             ).sort({ createdAt: 1, id: 1 }).toArray();
             for (const doc of docs) {

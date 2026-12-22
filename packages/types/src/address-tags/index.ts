@@ -19,6 +19,10 @@ export type {
     IAddressTagDeleteByTagResult,
     IAddressTagService
 } from './IAddressTagService.js';
+export type { IAddressTagCreateInput } from './IAddressTagCreateInput.js';
+export type { IAddressTagManualExpiry } from './IAddressTagManualExpiry.js';
+export { ADDRESS_TAG_MAX_EXPIRY_DAYS } from './ADDRESS_TAG_MAX_EXPIRY_DAYS.js';
+export { getAddressTagExpiresAt } from './getAddressTagExpiresAt.js';
 export type { IAddressTagDefinition } from './IAddressTagDefinition.js';
 export type { IAddressTagSourceDefinition } from './IAddressTagSourceDefinition.js';
 export type { IAddressTagDefinitionSyncResult } from './IAddressTagDefinitionSyncResult.js';

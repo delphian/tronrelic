@@ -60,8 +60,20 @@ describe('AddressTagService provenance', () => {
                 .rejects.toThrow(/reserved/);
             await expect(service.deleteTags([{ address: ADDRESS_A, tag: 'usdt:frozen' }]))
                 .rejects.toThrow(/reserved/);
-            await expect(service.createTags([{ address: ADDRESS_A, tag: 'market:catfee' }]))
-                .rejects.toThrow(/reserved/);
+        });
+
+        // `market:` is shared: the rental-markets source publishes it and people
+        // add it by hand, so neither claim may block or remove the other.
+        it('accepts a hand-added market: tag, and keeps it apart from the source\'s own claim', async () => {
+            const tag = 'market:catfee:pool-wallet';
+            await service.createTags([{ address: ADDRESS_A, tag }]);
+            await service.syncSource('rental-markets', [{ address: ADDRESS_A, tag }], 'delta');
+            await service.syncSource('rental-markets', [], 'delta', [{ address: ADDRESS_A, tag }]);
+            expect(storedDoc(database, ADDRESS_A, tag)).toMatchObject({ manual: true, active: true });
+
+            await service.syncSource('rental-markets', [{ address: ADDRESS_A, tag }], 'delta');
+            await service.deleteTags([{ address: ADDRESS_A, tag }]);
+            expect(storedDoc(database, ADDRESS_A, tag)).toMatchObject({ manual: false, active: true });
         });
 
         it('rejects a reserved prefix regardless of letter case', async () => {

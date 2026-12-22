@@ -14,9 +14,12 @@
  */
 
 import type { IAddressTagService, IContentDescriptor, IContentDescriptorField, ICurationType, ISystemLogService } from '@/types';
+import { getAddressTagExpiresAt } from '@/types';
 import { SERVICE_TOKEN_ACTOR_ID } from '../../../services/content-actor.js';
 import type { AddressTagChangeProposalStore, IAddressTagChangeProposal } from './AddressTagChangeProposalStore.js';
 import type { AddressTagJudgementLedger } from './AddressTagJudgementLedger.js';
+import { describeProposedJudgement } from './describeProposedJudgement.js';
+import { hasExpired } from './requireManualExpiry.js';
 
 /** Curation type id; the propose tool binds its `curationTypeId` to it. */
 export const TAG_CHANGE_CURATION_TYPE_ID = 'address-tags:tag-change';
@@ -34,28 +37,49 @@ export interface ITagChangeCurationTypeDependencies {
 }
 
 /**
+ * Whether a proposal waited so long that its tag's lifetime is already over.
+ * Such a tag must not go live, so the queue says so before the decision, the
+ * approval adds nothing, and the ledger entry's outcome is `lapsed`.
+ */
+function hasLapsed(proposal: IAddressTagChangeProposal): boolean {
+    return proposal.expiry !== undefined && hasExpired(proposal.expiry.observedAt, proposal.expiry.expiresAfterDays, new Date());
+}
+
+/**
+ * State when a proposed tag would expire, in words a curator can judge
+ * without doing the date arithmetic.
+ *
+ * @param proposal - The stored proposal to add a tag.
+ * @returns The expiry date with what it is counted from, or `Never`.
+ */
+function describeExpiry(proposal: IAddressTagChangeProposal): string {
+    const expiry = proposal.expiry;
+    let text = 'Never';
+    if (expiry) {
+        const days = expiry.expiresAfterDays === 1 ? '1 day' : `${expiry.expiresAfterDays} days`;
+        const date = getAddressTagExpiresAt(expiry.observedAt, expiry.expiresAfterDays).toISOString().slice(0, 10);
+        text = `${date} UTC, ${days} after the newest evidence, seen ${new Date(expiry.observedAt).toISOString().slice(0, 10)}`;
+        if (hasLapsed(proposal)) {
+            text += '. This date has passed, so approving adds no tag';
+        }
+    }
+    return text;
+}
+
+/**
  * Describe the parts of a proposal a curator weighs, beside the reasoning.
  *
  * @param proposal - The stored proposal.
- * @returns One field per fact, then one per evidence item.
+ * @returns The change's own fields, then the ones every proposal shares.
  */
 function describeProposal(proposal: IAddressTagChangeProposal): IContentDescriptorField[] {
-    const judgement = proposal.judgement;
-    const fields: IContentDescriptorField[] = [
+    return [
         { label: 'Address', value: proposal.address },
         { label: 'Tag', value: proposal.tag },
         { label: 'Change', value: proposal.action === 'add' ? 'Add the tag' : 'Remove the tag' },
-        { label: 'Confidence', value: judgement.confidence },
-        { label: 'Proposed by', value: `${proposal.proposer.kind} ${proposal.proposer.id}${proposal.proposer.trigger ? ` via ${proposal.proposer.trigger}` : ''}` },
-        { label: 'Earlier judgements', value: `/system/address-tags?tab=judgements&address=${proposal.address}` }
+        ...(proposal.action === 'add' ? [{ label: 'Expires', value: describeExpiry(proposal) }] : []),
+        ...describeProposedJudgement(proposal)
     ];
-    if (judgement.supersedes && judgement.supersedes.length > 0) {
-        fields.push({ label: 'Revises judgements', value: judgement.supersedes.join(', ') });
-    }
-    (judgement.evidence ?? []).forEach((item, index) => {
-        fields.push({ label: `Evidence ${index + 1} (${item.kind})`, value: item.note ? `${item.ref} — ${item.note}` : item.ref });
-    });
-    return fields;
 }
 
 /**
@@ -131,19 +155,30 @@ export function createTagChangeCurationType(deps: ITagChangeCurationTypeDependen
             }
             const status = patch.status;
             const decidedBy = context?.actorId ?? SERVICE_TOKEN_ACTOR_ID;
-            let proposal = await proposals.claimDecision(proposalId, status, decidedBy);
-            if (!proposal) {
-                const existing = await proposals.get(proposalId);
-                proposal = existing && existing.status === status && !existing.judgementId ? existing : null;
-            }
+            const proposal = await proposals.claimDecision(proposalId, status, decidedBy);
             if (!proposal) {
                 logger.warn({ proposalId, status }, 'Tag-change decision no-op: proposal missing or already decided');
             } else {
+                // Worked out once, so the write and the ledger entry agree on
+                // whether a tag was added.
+                const lapsed = status === 'approved' && proposal.action === 'add' && hasLapsed(proposal);
                 try {
                     if (status === 'approved') {
                         const pair = [{ address: proposal.address, tag: proposal.tag }];
-                        if (proposal.action === 'add') {
-                            await tags.createTags(pair, proposal.decidedBy ?? decidedBy);
+                        if (lapsed) {
+                            logger.warn(
+                                { proposalId, address: proposal.address, tag: proposal.tag, expiry: proposal.expiry },
+                                'Approved address tag not added: its expiry had already passed'
+                            );
+                        } else if (proposal.action === 'add') {
+                            // Null rather than nothing for a permanent tag, so
+                            // the result matches the "Expires: Never" the
+                            // curator approved even if the tag has gained an
+                            // expiry in the meantime.
+                            await tags.createTags(
+                                [{ ...pair[0], ...(proposal.expiry ?? { expiresAfterDays: null }) }],
+                                proposal.decidedBy ?? decidedBy
+                            );
                         } else {
                             await tags.deleteTags(pair, proposal.decidedBy ?? decidedBy);
                         }
@@ -151,12 +186,12 @@ export function createTagChangeCurationType(deps: ITagChangeCurationTypeDependen
                     const judgement = await ledger.appendJudgement(proposal.judgement, proposal.proposer, {
                         id: proposal.id,
                         action: proposal.action,
-                        outcome: status,
+                        outcome: lapsed ? 'lapsed' : status,
                         decidedBy: proposal.decidedBy ?? decidedBy
                     });
                     await proposals.recordJudgement(proposal.id, judgement.id);
                     logger.info(
-                        { proposalId, status, address: proposal.address, tag: proposal.tag, action: proposal.action, judgementId: judgement.id, decidedBy },
+                        { proposalId, status, lapsed, address: proposal.address, tag: proposal.tag, action: proposal.action, judgementId: judgement.id, decidedBy },
                         'Curation decision applied to address tag change'
                     );
                 } catch (error) {

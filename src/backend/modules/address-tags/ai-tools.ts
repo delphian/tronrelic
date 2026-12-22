@@ -32,6 +32,7 @@ import type {
     ISystemLogService,
     ServiceWatchDisposer
 } from '@/types';
+import { getAddressTagExpiresAt } from '@/types';
 import { toVerifiedBase58 } from '../../lib/tron-address.js';
 import { AddressTagJudgementInputError } from './services/AddressTagJudgementLedger.js';
 
@@ -104,7 +105,7 @@ const MAX_TAG_LENGTH = 64;
  * only the positive one.
  */
 const MARKET_TAG_DESCRIPTION =
-    'The rental-markets source asserts market:<slug>:<role>, such as market:catfee:pool-wallet, on addresses observed taking part in that TRON energy rental market in that role; ' +
+    'The rental-markets source asserts market:<slug>:<role>, such as market:catfee:pool-wallet, on addresses observed taking part in that TRON energy rental market in that role, and an operator may add one by hand, which manual shows; ' +
     `to find every address tagged for one market, call ${AI_TOOL_NAMES.findByTag} with the prefix market:<slug>:. ` +
     'A market: tag records that association and nothing more: who owns or controls the address is unknown, so never read the tag as saying the market owns the address, or that it does not.';
 
@@ -113,6 +114,7 @@ const SHARED_DESCRIPTION =
     'Tags are TronRelic\'s labels on TRON addresses: machine sources assert ofac:sdn (OFAC sanctions list), usdt:frozen (frozen by Tether), and chainalysis:sanctioned, each with a citation; operators add others by hand, including token:<symbol> on the real contract behind a token symbol. ' +
     MARKET_TAG_DESCRIPTION + ' ' +
     'A tag may carry meaning, the asserting source\'s own statement of what the tag says; when it is present, read it before interpreting the tag. ' +
+    'A claim may expire: manualExpiresAt is when the hand-added claim is withdrawn and expiresAt on a source is when that source\'s claim is, unless newer evidence renews it; without one the claim does not expire on its own. ' +
     'Only live tags are returned; a tag a source has withdrawn is not. Read-only; never changes a tag.';
 
 /** One tag as the tools return it. */
@@ -120,8 +122,10 @@ interface ITagView {
     tag: string;
     /** True when an operator asserted the tag by hand. */
     manual: boolean;
+    /** When the operator's claim expires; absent when it never does. */
+    manualExpiresAt?: string;
     /** The machine sources currently asserting it, with their citations. */
-    sources: Array<{ source: string; ref?: string; url?: string; observedAt: string }>;
+    sources: Array<{ source: string; ref?: string; url?: string; observedAt: string; expiresAt?: string }>;
     /** What the asserting source says the tag means, when it has said. */
     meaning?: string;
 }
@@ -153,11 +157,17 @@ function toTagView(record: IAddressTag, meanings: TagMeanings): ITagView {
     return {
         tag: record.tag,
         manual: record.manual,
+        ...(record.manualExpiry
+            ? { manualExpiresAt: getAddressTagExpiresAt(record.manualExpiry.observedAt, record.manualExpiry.expiresAfterDays).toISOString() }
+            : {}),
         sources: live.map(source => ({
             source: source.id,
             ...(source.ref ? { ref: source.ref } : {}),
             ...(source.url ? { url: source.url } : {}),
-            observedAt: new Date(source.observedAt).toISOString()
+            observedAt: new Date(source.observedAt).toISOString(),
+            ...(source.expiresAfterDays !== undefined
+                ? { expiresAt: getAddressTagExpiresAt(source.observedAt, source.expiresAfterDays).toISOString() }
+                : {})
         })),
         ...(meaning !== undefined ? { meaning } : {})
     };
@@ -307,7 +317,7 @@ export function buildAddressTagAiTools(service: IAddressTagService, logger: ISys
             'Get TronRelic\'s tags on up to 100 TRON addresses, with each tag\'s provenance: manual (an operator added it) and sources (each machine source asserting it, with its reference, citation URL, and when it last confirmed it). ' +
             'Use to check whether an address is sanctioned, frozen, a verified token contract, or labelled by an operator, before trusting or explaining it. ' +
             'An address with no tags is returned with an empty list; that means TronRelic knows nothing about it, not that it is safe. ' +
-            'Parameters: addresses (required, 1 to 100 base58 or hex addresses). Returns addresses[] of { address, tags[] }, each tag { tag, manual, sources[], meaning? }. ' +
+            'Parameters: addresses (required, 1 to 100 base58 or hex addresses). Returns addresses[] of { address, tags[] }, each tag { tag, manual, manualExpiresAt?, sources[], meaning? }. ' +
             SHARED_DESCRIPTION,
         capability: ADDRESS_TAG_CAPABILITY,
         inputSchema: {

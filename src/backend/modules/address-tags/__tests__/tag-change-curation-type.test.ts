@@ -8,7 +8,7 @@
  * doing it twice or leaving it half done.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { IAddressTagService, ISystemLogService } from '@/types';
+import type { IAddressTagManualExpiry, IAddressTagService, ISystemLogService } from '@/types';
 import { createMockDatabaseService } from '../../../tests/vitest/mocks/database-service.js';
 import { SERVICE_TOKEN_ACTOR_ID } from '../../../services/content-actor.js';
 import { AddressTagChangeProposalStore } from '../services/AddressTagChangeProposalStore.js';
@@ -33,13 +33,15 @@ describe('tag-change curation type', () => {
      * Store a proposal the way the propose tool would.
      *
      * @param action - Whether the agent asked to add or remove the tag.
+     * @param expiry - When the added tag should expire, for the expiry tests.
      * @returns The stored proposal's id.
      */
-    async function propose(action: 'add' | 'remove' = 'add'): Promise<string> {
+    async function propose(action: 'add' | 'remove' = 'add', expiry?: IAddressTagManualExpiry): Promise<string> {
         const stored = await proposals.insert({
             address: WALLET,
             tag: 'exchange',
             action,
+            ...(expiry ? { expiry } : {}),
             judgement: {
                 address: WALLET,
                 tags: ['exchange'],
@@ -98,7 +100,7 @@ describe('tag-change curation type', () => {
         const proposalId = await propose('add');
         await type.applyEdit({ proposalId }, { status: 'approved' }, { actorId: CURATOR });
 
-        expect(tags.createTags).toHaveBeenCalledWith([{ address: WALLET, tag: 'exchange' }], CURATOR);
+        expect(tags.createTags).toHaveBeenCalledWith([{ address: WALLET, tag: 'exchange', expiresAfterDays: null }], CURATOR);
         expect(tags.deleteTags).not.toHaveBeenCalled();
         const [judgement] = storedJudgements();
         expect(judgement).toMatchObject({
@@ -108,6 +110,29 @@ describe('tag-change curation type', () => {
             proposal: { id: proposalId, action: 'add', outcome: 'approved', decidedBy: CURATOR }
         });
         expect(await proposals.get(proposalId)).toMatchObject({ status: 'approved', decidedBy: CURATOR, judgementId: judgement.id });
+    });
+
+    it('shows when the tag would expire and applies that expiry on approval', async () => {
+        const observedAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const proposalId = await propose('add', { observedAt, expiresAfterDays: 40 });
+        const descriptor = await type.describe({ proposalId });
+        await type.applyEdit({ proposalId }, { status: 'approved' }, { actorId: CURATOR });
+
+        expect(descriptor.details?.find((field) => field.label === 'Expires')?.value).toContain('40 days after the newest evidence');
+        expect(tags.createTags).toHaveBeenCalledWith([{ address: WALLET, tag: 'exchange', observedAt, expiresAfterDays: 40 }], CURATOR);
+    });
+
+    it('adds no tag when the proposal waited past its own expiry, and says so in the queue', async () => {
+        // The service refuses an expiry in the past, which would otherwise
+        // leave an approved decision stuck partway.
+        const proposalId = await propose('add', { observedAt: new Date(Date.now() - 50 * 24 * 60 * 60 * 1000), expiresAfterDays: 40 });
+        const descriptor = await type.describe({ proposalId });
+        await type.applyEdit({ proposalId }, { status: 'approved' }, { actorId: CURATOR });
+
+        expect(descriptor.details?.find((field) => field.label === 'Expires')?.value).toContain('approving adds no tag');
+        expect(tags.createTags).not.toHaveBeenCalled();
+        expect(storedJudgements()).toHaveLength(1);
+        expect(storedJudgements()[0].proposal).toMatchObject({ action: 'add', outcome: 'lapsed', decidedBy: CURATOR });
     });
 
     it('applies an approved removal through deleteTags', async () => {
@@ -169,7 +194,7 @@ describe('tag-change curation type', () => {
         await proposals.abandon(proposalId);
         await type.applyEdit({ proposalId }, { status: 'approved' }, { actorId: CURATOR });
 
-        expect(tags.createTags).toHaveBeenCalledWith([{ address: WALLET, tag: 'exchange' }], CURATOR);
+        expect(tags.createTags).toHaveBeenCalledWith([{ address: WALLET, tag: 'exchange', expiresAfterDays: null }], CURATOR);
         expect(storedJudgements()).toHaveLength(1);
         expect(await proposals.get(proposalId)).toMatchObject({ status: 'approved', decidedBy: CURATOR });
     });
