@@ -338,5 +338,32 @@ describe('AddressTagService observation times and expiry', () => {
             expect(await service.expireManualClaims(new Date(Date.now() + 2 * DAY_MS))).toBe(0);
             expect(storedDoc(database, ADDRESS_A, 'exchange')).toMatchObject({ manual: true, active: true });
         });
+
+        it('keeps a renewal when the sweep runs in the middle of it', async () => {
+            // Restoring the claim before replacing its passed expiry would let
+            // the sweep delete the tag, and the renewal would then report
+            // success with nothing stored.
+            await service.createTags([{ ...PAIR, expiresAfterDays: 5, observedAt: daysAgo(4) }]);
+            const real = (database.getCollection as any).getMockImplementation();
+            let writes = 0;
+            (database.getCollection as any).mockImplementation((name: string) => {
+                const collection = real(name);
+                return Object.assign(Object.create(collection), {
+                    updateOne: async (filter: unknown, update: unknown, options?: unknown) => {
+                        writes += 1;
+                        const first = writes === 1;
+                        const result = await collection.updateOne(filter, update, options);
+                        if (first) {
+                            await service.expireManualClaims(new Date(Date.now() + 2 * DAY_MS));
+                        }
+                        return result;
+                    }
+                });
+            });
+
+            const seen = daysAgo(1);
+            const [renewed] = await service.createTags([{ ...PAIR, expiresAfterDays: 30, observedAt: seen }]);
+            expect(renewed?.manualExpiry).toEqual({ observedAt: seen, expiresAfterDays: 30 });
+        });
     });
 });

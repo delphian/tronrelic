@@ -326,44 +326,19 @@ export class AddressTagService implements IAddressTagService {
             const prior = await this.findPairDocuments(pairs);
             const priorByKey = new Map(prior.map((doc) => [this.pairKey(doc.address, doc.tag), doc]));
             const changes: IAddressTagCreateLogEntry[] = [];
-            // Upsert per pair. Timestamps and the empty sources array ride
-            // $setOnInsert so existing assignments stay untouched and batch
-            // creates remain idempotent. The claim flags ride $set because a
-            // human is asserting the pair either way: if a machine source
-            // created the document first, the operator's claim must still be
-            // recorded, or a later source withdrawal would hide a tag a human
-            // explicitly typed. `manual: true` forces `active: true` by the
-            // derivation rule, so the two are always written together. The
-            // expiry is written only when the caller named one, and that
-            // counts as a change to an existing document, so its `updatedAt`
-            // moves; MongoDB refuses one path under both operators, which is
-            // why `updatedAt` sits in exactly one of them.
+            // Setting an expiry restores the claim and writes the expiry in one
+            // update. In two, the hourly `expireManualClaims` could match the
+            // old, passed expiry in between and delete the tag being renewed.
+            // The update is conditional on the stored date rather than on the
+            // snapshot read above, because an admin and a curation approval can
+            // write one pair at once, and older evidence must not replace newer.
             for (const pair of pairs) {
                 const key = this.pairKey(pair.address, pair.tag);
                 const existing = priorByKey.get(key);
                 const expiry = this.resolveManualExpiry(existing, requestedExpiries.get(key));
-                const touchesExisting = existing !== undefined && expiry !== undefined;
-                await collection.updateOne(
-                    { address: pair.address, tag: pair.tag },
-                    {
-                        $set: {
-                            manual: true,
-                            active: true,
-                            ...(touchesExisting ? { updatedAt: now } : {})
-                        },
-                        ...(expiry === null ? { $unset: { manualExpiry: '' as const } } : {}),
-                        $setOnInsert: { ...pair, createdAt: now, sources: [], ...(touchesExisting ? {} : { updatedAt: now }) }
-                    },
-                    { upsert: true }
-                );
+                let expirySet = false;
                 if (expiry) {
-                    // Conditional on the stored date rather than on the
-                    // snapshot read above, because an admin and a curation
-                    // approval can write the same pair at once. Otherwise the
-                    // one holding older evidence could land last and make the
-                    // claim expire early. When nothing matches, a newer
-                    // observation is already stored and stands as written.
-                    await collection.updateOne(
+                    const claimed = await collection.updateOne(
                         {
                             address: pair.address,
                             tag: pair.tag,
@@ -372,7 +347,39 @@ export class AddressTagService implements IAddressTagService {
                                 { 'manualExpiry.observedAt': { $lte: expiry.observedAt } }
                             ]
                         },
-                        { $set: { manualExpiry: expiry, updatedAt: now } }
+                        { $set: { manual: true, active: true, updatedAt: now, manualExpiry: expiry } }
+                    );
+                    expirySet = claimed.matchedCount > 0;
+                }
+                if (!expirySet) {
+                    // Reached when no expiry is being set, the pair is not
+                    // stored, or its stored expiry rests on newer evidence.
+                    // Timestamps, the empty sources array, and a new expiry ride
+                    // $setOnInsert, so an existing assignment keeps its own and
+                    // batch creates stay idempotent. The claim flags ride $set
+                    // because a human is asserting the pair either way: if a
+                    // machine source created the document first, the operator's
+                    // claim must still be recorded, or a later source withdrawal
+                    // would hide a tag a human typed. `manual: true` forces
+                    // `active: true`, so the two are always written together.
+                    // Naming an expiry counts as a change, so `updatedAt` moves;
+                    // MongoDB refuses one path under both operators, which is
+                    // why it sits in exactly one of them.
+                    const movesUpdatedAt = Boolean(expiry) || (expiry === null && existing !== undefined);
+                    await collection.updateOne(
+                        { address: pair.address, tag: pair.tag },
+                        {
+                            $set: { manual: true, active: true, ...(movesUpdatedAt ? { updatedAt: now } : {}) },
+                            ...(expiry === null ? { $unset: { manualExpiry: '' as const } } : {}),
+                            $setOnInsert: {
+                                ...pair,
+                                createdAt: now,
+                                sources: [],
+                                ...(movesUpdatedAt ? {} : { updatedAt: now }),
+                                ...(expiry ? { manualExpiry: expiry } : {})
+                            }
+                        },
+                        { upsert: true }
                     );
                 }
                 changes.push(this.describeCreate(pair, existing, now, expiry));
