@@ -33,6 +33,13 @@ export const FEES_PAID_ACCOUNT_ID = 'fees-paid';
 export const FLASH_RENTAL_WATCHER_ACCOUNT_ID = 'flash-rental-watcher';
 
 /**
+ * Id of the managed account the Tron Village plugin reads chain data through.
+ * The plugin names the account by this text, because a plugin may not import
+ * core's source.
+ */
+export const TRON_VILLAGE_ACCOUNT_ID = 'tron-village';
+
+/**
  * Build the list of declared accounts.
  *
  * The `default` account takes its ClickHouse user name from the running
@@ -81,6 +88,16 @@ export const FLASH_RENTAL_WATCHER_ACCOUNT_ID = 'flash-rental-watcher';
  * day. Its hourly limits are smaller, because the job makes three queries
  * every ten minutes, about 310 million rows an hour, and no caller chooses
  * its quota key.
+ *
+ * The `tron-village` account serves the Tron Village plugin: a job that counts
+ * new blocks every minute, and a public page that shows single blocks. Both
+ * read only `tron.transaction`, `tron.transaction_info`, and `tron.block` by
+ * block number, so each query is small. The largest counts one hour of blocks:
+ * about 740,000 rows and 160 MB, measured on ClickHouse 24.3 with 330,000
+ * made-up transactions. The hourly query limit is higher than the other
+ * accounts', because the job makes about 1,300 queries an hour while it fills
+ * in the stored history. The job and the page pass separate quota keys, so
+ * visitors cannot use up the job's quota.
  *
  * @param rootUser - The ClickHouse user the shared connection authenticates as.
  * @returns Every declared account, in the order the admin page lists them.
@@ -277,6 +294,44 @@ export function buildAccountDefinitions(rootUser: string): IClickHouseAccountDef
                     maxResultRows: 100_000,
                     maxConcurrentQueries: 4,
                     hourlyQueries: 1_000,
+                    hourlyReadRows: 20_000_000_000,
+                    hourlyExecutionSeconds: 3_600
+                }
+            }
+        },
+        {
+            id: TRON_VILLAGE_ACCOUNT_ID,
+            label: 'Tron Village',
+            description:
+                'Read-only access to the tron chain database for the Tron Village plugin: its job that counts new ' +
+                'blocks every minute, and its public page that shows single blocks. All visitors share one hourly ' +
+                'quota, separate from the job\'s.',
+            clickhouseUser: 'tronrelic_tron_village',
+            policy: {
+                grants: ['tron.*'],
+                defaultDatabase: 'tron',
+                poolSize: 4,
+                defaultLimits: {
+                    maxExecutionSeconds: 30,
+                    maxRowsToRead: 20_000_000,
+                    maxBytesToRead: 5_000_000_000,
+                    maxMemoryBytes: 1_500_000_000,
+                    maxThreads: 2,
+                    maxResultRows: 50_000,
+                    maxConcurrentQueries: 4,
+                    hourlyQueries: 3_000,
+                    hourlyReadRows: 5_000_000_000,
+                    hourlyExecutionSeconds: 1_800
+                },
+                ceilings: {
+                    maxExecutionSeconds: 60,
+                    maxRowsToRead: 500_000_000,
+                    maxBytesToRead: 50_000_000_000,
+                    maxMemoryBytes: 4_000_000_000,
+                    maxThreads: 8,
+                    maxResultRows: 100_000,
+                    maxConcurrentQueries: 8,
+                    hourlyQueries: 5_000,
                     hourlyReadRows: 20_000_000_000,
                     hourlyExecutionSeconds: 3_600
                 }

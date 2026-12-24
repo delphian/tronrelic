@@ -14,7 +14,8 @@ import { describe, it, expect } from 'vitest';
 import {
     buildAccountDefinitions,
     DEFAULT_ACCOUNT_ID,
-    FLASH_RENTAL_WATCHER_ACCOUNT_ID
+    FLASH_RENTAL_WATCHER_ACCOUNT_ID,
+    TRON_VILLAGE_ACCOUNT_ID
 } from '../services/buildAccountDefinitions.js';
 
 const definitions = buildAccountDefinitions('default');
@@ -53,5 +54,18 @@ describe('buildAccountDefinitions', () => {
         expect(limits?.maxBytesToRead).toBeGreaterThanOrEqual(7_500_000_000);
         // Both queries six times an hour read about 290 million rows.
         expect(limits?.hourlyReadRows).toBeGreaterThanOrEqual(600_000_000);
+    });
+
+    it('declares the Tron Village account under the id the plugin asks for, with room for its backfill', () => {
+        const village = definitions.find(definition => definition.id === TRON_VILLAGE_ACCOUNT_ID);
+        const limits = village?.policy?.defaultLimits;
+
+        // The plugin cannot import the constant, so the text itself is the contract.
+        expect(TRON_VILLAGE_ACCOUNT_ID).toBe('tron-village');
+        expect(village?.clickhouseUser).toBe('tronrelic_tron_village');
+        // Ten hours of blocks a minute at two queries each, plus the newest blocks.
+        expect(limits?.hourlyQueries).toBeGreaterThanOrEqual(1_500);
+        // One hour of blocks returns a row per block and kind, 11 kinds at most.
+        expect(limits?.maxResultRows).toBeGreaterThanOrEqual(1_200 * 11);
     });
 });
