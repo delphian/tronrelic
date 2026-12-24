@@ -1,6 +1,6 @@
 # ClickHouse Accounts
 
-Provisions ClickHouse users so that different kinds of caller reach ClickHouse under limits the server enforces, and gives admins configuration, an audit trail, and usage history for each one. Five managed accounts read the `tron` chain database: `ai-agent` for AI tools, `address-explorer` for the signed-in `/a/<address>` page, `counterparty-check` for the tools module's signed-in counterparty check, `fees-paid` for the tools module's public fees paid check, and `flash-rental-watcher` for one scheduled job in the resource markets plugin.
+Provisions ClickHouse users so that different kinds of caller reach ClickHouse under limits the server enforces, and gives admins configuration, an audit trail, and usage history for each one. Six managed accounts read the `tron` chain database: `ai-agent` for AI tools, `address-explorer` for the signed-in `/a/<address>` page, `counterparty-check` for the tools module's signed-in counterparty check, `fees-paid` for the tools module's public fees paid check, `flash-rental-watcher` for one scheduled job in the resource markets plugin, and `tron-village` for the Tron Village plugin.
 
 A **ClickHouse account** here is a ClickHouse user together with its settings profile (per-query limits) and quota (per-hour limits). A **managed** account is created and maintained by this module. An **observed** account is only reported on.
 
@@ -46,6 +46,7 @@ Accounts are declared in `buildAccountDefinitions.ts`, not created from the admi
 | `counterparty-check` | `tronrelic_counterparty_check` | Managed | `SELECT` on `tron.*` |
 | `fees-paid` | `tronrelic_fees_paid` | Managed | `SELECT` on `tron.*` |
 | `flash-rental-watcher` | `tronrelic_flash_rental_watcher` | Managed | `SELECT` on `tron.*` |
+| `tron-village` | `tronrelic_tron_village` | Managed | `SELECT` on `tron.*` |
 
 `address-explorer` serves the [Address Explorer module](../address-explorer/README.md). It starts with the `ai-agent` limits except `maxConcurrentQueries`, which is 4 rather than 2 and is what caps the page's total load. The page passes each visitor's user id as the quota key, so the hourly limits apply per visitor. It is a separate account so page visitors and AI agents cannot use up each other's slots or quota.
 
@@ -76,6 +77,21 @@ The memory limit starts at 3 GB so a busier day still fits.
 | `hourlyExecutionSeconds` | 600 | 3,600 |
 
 The job passes no quota key, so its hourly limits cap the whole job. They are lower than the other accounts' because the job makes three queries every ten minutes (the two above and a small read of delivery signatures), about 310 million rows an hour, and nothing else connects as this account.
+
+`tron-village` serves the Tron Village plugin, which also names the account by its id. The plugin's job counts new blocks every minute, and its public page shows single blocks. Both read by block number only, so one query is small: counting an hour of blocks reads about 740,000 rows. The job passes the quota key `job` and every visitor shares the key `visitors`, so a busy page cannot use up the job's quota. Its ceilings are the same as the `ai-agent` ones.
+
+| Limit field | `tron-village` default |
+|---|---|
+| `maxExecutionSeconds` | 30 |
+| `maxRowsToRead` | 20M |
+| `maxBytesToRead` | 5 GB |
+| `maxMemoryBytes` | 1.5 GB |
+| `maxThreads` | 2 |
+| `maxResultRows` | 50,000 |
+| `maxConcurrentQueries` | 4 |
+| `hourlyQueries` | 3,000 |
+| `hourlyReadRows` | 5B |
+| `hourlyExecutionSeconds` | 1,800 |
 
 `default` stays observed. The chain writer, migrations, table creation, and the admin table browser use it, and a limit that stopped one of the writer's inserts would leave a gap in the chain data. For the same reason its queries cannot be stopped from the admin page.
 
