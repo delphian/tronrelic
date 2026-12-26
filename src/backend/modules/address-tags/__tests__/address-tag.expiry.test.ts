@@ -349,10 +349,10 @@ describe('AddressTagService observation times and expiry', () => {
             (database.getCollection as any).mockImplementation((name: string) => {
                 const collection = real(name);
                 return Object.assign(Object.create(collection), {
-                    updateOne: async (filter: unknown, update: unknown, options?: unknown) => {
+                    findOneAndUpdate: async (filter: unknown, update: unknown, options?: unknown) => {
                         writes += 1;
                         const first = writes === 1;
-                        const result = await collection.updateOne(filter, update, options);
+                        const result = await collection.findOneAndUpdate(filter, update, options);
                         if (first) {
                             await service.expireManualClaims(new Date(Date.now() + 2 * DAY_MS));
                         }
@@ -364,6 +364,8 @@ describe('AddressTagService observation times and expiry', () => {
             const seen = daysAgo(1);
             const [renewed] = await service.createTags([{ ...PAIR, expiresAfterDays: 30, observedAt: seen }]);
             expect(renewed?.manualExpiry).toEqual({ observedAt: seen, expiresAfterDays: 30 });
+            // Proves the sweep really ran between the write and the read back.
+            expect(writes).toBeGreaterThan(0);
         });
     });
 });

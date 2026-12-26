@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { IAddressTagJudgement } from '@/types';
 import { createMockDatabaseService } from '../../../tests/vitest/mocks/database-service.js';
-import { AddressTagService } from '../services/address-tag.service.js';
+import { ADDRESS_TAGS_COLLECTION, AddressTagService } from '../services/address-tag.service.js';
 import { AddressTagJudgementLedger } from '../services/AddressTagJudgementLedger.js';
 import { ADDRESS_TAG_JUDGEMENTS_COLLECTION } from '../services/AddressTagJudgementStore.js';
 
@@ -124,6 +124,34 @@ describe('automatic tag change records', () => {
             expiry: { observedAt, expiresAfterDays: 5 },
             previousExpiry: null
         });
+    });
+
+    it.each([
+        ['saw no tag at all', true],
+        ['saw the tag before it had an expiry', false]
+    ])('records nothing when newer evidence landed after this request %s', async (_label, sawNothing) => {
+        // Another admin's renewal can land between this request's read and its
+        // write. The write then keeps the newer expiry, so an entry saying
+        // this request changed it would be permanently false.
+        await service.createTags([{ address: WALLET, tag: 'hot-wallet', expiresAfterDays: 30 }], 'admin-1');
+        const [renewed] = structuredClone(database.getCollectionData(ADDRESS_TAGS_COLLECTION)) as any[];
+        const { manualExpiry, ...withoutExpiry } = renewed;
+        const real = (database.getCollection as any).getMockImplementation();
+        let reads = 0;
+        (database.getCollection as any).mockImplementation((name: string) => {
+            const collection = real(name);
+            return Object.assign(Object.create(collection), {
+                find: (...args: unknown[]) => (name === ADDRESS_TAGS_COLLECTION && ++reads === 1
+                    ? { sort: () => ({ toArray: async () => (sawNothing ? [] : [withoutExpiry]) }) }
+                    : collection.find(...args))
+            });
+        });
+
+        const observedAt = new Date(Date.now() - 2 * DAY_MS);
+        const [tag] = await service.createTags([{ address: WALLET, tag: 'hot-wallet', expiresAfterDays: 5, observedAt }], 'admin-2');
+
+        expect(tag.manualExpiry).toEqual(manualExpiry);
+        expect(kinds()).toEqual(['added']);
     });
 
     it('records a source adding, withdrawing, and restoring a tag, but not a refresh', async () => {

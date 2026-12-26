@@ -331,10 +331,10 @@ export class AddressTagService implements IAddressTagService {
         let stored: IAddressTag[] = [];
         if (pairs.length > 0) {
             const collection = this.database.getCollection<IAddressTagDocument>(ADDRESS_TAGS_COLLECTION);
-            // The prior state is read before the upserts so the log line can
-            // say which pairs were new, which gained a human claim on a
-            // document only a machine source asserted, and which machine
-            // sources were already on each document.
+            // The stored state is read first only to resolve each expiry
+            // against the evidence already held. It is not used to say what
+            // changed, because another request can write between this read and
+            // the writes below.
             const prior = await this.findPairDocuments(pairs);
             const priorByKey = new Map(prior.map((doc) => [this.pairKey(doc.address, doc.tag), doc]));
             const changes: IAddressTagCreateLogEntry[] = [];
@@ -346,11 +346,16 @@ export class AddressTagService implements IAddressTagService {
             // write one pair at once, and older evidence must not replace newer.
             for (const pair of pairs) {
                 const key = this.pairKey(pair.address, pair.tag);
-                const existing = priorByKey.get(key);
-                const expiry = this.resolveManualExpiry(existing, requestedExpiries.get(key));
+                const snapshot = priorByKey.get(key);
+                const expiry = this.resolveManualExpiry(snapshot, requestedExpiries.get(key));
+                // The pair as it stood immediately before the write, which the
+                // write itself returns. The ledger entry is permanent, so it
+                // must describe what this write did and not what the earlier
+                // read suggested it would do.
+                let existing: IAddressTagDocument | undefined;
                 let expirySet = false;
                 if (expiry) {
-                    const claimed = await collection.updateOne(
+                    existing = await collection.findOneAndUpdate(
                         {
                             address: pair.address,
                             tag: pair.tag,
@@ -359,9 +364,10 @@ export class AddressTagService implements IAddressTagService {
                                 { 'manualExpiry.observedAt': { $lte: expiry.observedAt } }
                             ]
                         },
-                        { $set: { manual: true, active: true, updatedAt: now, manualExpiry: expiry } }
-                    );
-                    expirySet = claimed.matchedCount > 0;
+                        { $set: { manual: true, active: true, updatedAt: now, manualExpiry: expiry } },
+                        { returnDocument: 'before' }
+                    ) ?? undefined;
+                    expirySet = existing !== undefined;
                 }
                 if (!expirySet) {
                     // Reached when no expiry is being set, the pair is not
@@ -377,8 +383,8 @@ export class AddressTagService implements IAddressTagService {
                     // Naming an expiry counts as a change, so `updatedAt` moves;
                     // MongoDB refuses one path under both operators, which is
                     // why it sits in exactly one of them.
-                    const movesUpdatedAt = Boolean(expiry) || (expiry === null && existing !== undefined);
-                    await collection.updateOne(
+                    const movesUpdatedAt = Boolean(expiry) || (expiry === null && snapshot !== undefined);
+                    existing = await collection.findOneAndUpdate(
                         { address: pair.address, tag: pair.tag },
                         {
                             $set: { manual: true, active: true, ...(movesUpdatedAt ? { updatedAt: now } : {}) },
@@ -391,10 +397,14 @@ export class AddressTagService implements IAddressTagService {
                                 ...(expiry ? { manualExpiry: expiry } : {})
                             }
                         },
-                        { upsert: true }
-                    );
+                        { upsert: true, returnDocument: 'before' }
+                    ) ?? undefined;
                 }
-                const change = this.describeCreate(pair, existing, now, expiry);
+                // A stored pair that refused the expiry keeps the one it has,
+                // which rests on newer evidence. `undefined` tells
+                // `describeCreate` that the expiry was left alone.
+                const applied = expiry && !expirySet && existing ? undefined : expiry;
+                const change = this.describeCreate(pair, existing, now, applied);
                 changes.push(change);
                 if (change.outcome !== 'unchanged') {
                     await this.recordChange(
