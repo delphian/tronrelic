@@ -290,7 +290,7 @@ export interface ITagSourceRunStateView {
 
 /** One row of the Sources status panel. */
 export interface ITagSourceStatusView {
-    /** Source id (`ofac-sdn`, `usdt-blacklist`, `chainalysis`). */
+    /** Source id (`ofac-sdn`, `usdt-blacklist`, `stablecoin-scanner`, `chainalysis`). */
     id: string;
     /** How the source reports: complete state, changes only, or per-address. */
     mode: 'snapshot' | 'delta' | 'lookup';
@@ -358,7 +358,7 @@ export async function getTagSources(): Promise<ITagSourceStatusView[]> {
  * run — the OFAC download can take a minute — so the caller should show a
  * busy state rather than expecting an instant reply.
  *
- * @param id - The source to run (`ofac-sdn` or `usdt-blacklist`).
+ * @param id - The source to run (`ofac-sdn`, `usdt-blacklist`, or `stablecoin-scanner`).
  * @returns The reconcile counts the run produced.
  */
 export async function runTagSource(id: string): Promise<ITagSyncResultView> {

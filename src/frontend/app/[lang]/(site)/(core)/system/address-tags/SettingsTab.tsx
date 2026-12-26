@@ -62,6 +62,10 @@ const SOURCE_FIELDS: Record<string, { label: string; hint: string }> = {
     'usdt-blacklist': {
         label: 'Tether USDT blacklist',
         hint: 'Polls freeze events every five minutes and re-checks every held freeze weekly.'
+    },
+    'stablecoin-scanner': {
+        label: 'ACHIVX Stablecoin Scanner',
+        hint: 'Tags exchange, bridge, and DEX addresses daily. Keeps a tag even after its address leaves the list.'
     }
 };
 

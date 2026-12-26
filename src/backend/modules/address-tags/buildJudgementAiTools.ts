@@ -393,7 +393,7 @@ export function buildJudgementAiTools(deps: IJudgementAiToolDependencies): IAiTo
             'Use it after investigating an address, to record your conclusion and its evidence so the next investigator does not redo or undo your work. ' +
             'decision: assert (the tags belong), withdraw (they do not), hedge (the evidence does not settle it; say what would), challenge (dispute an earlier entry or a current tag without settling it), note (about the address, no tag decision). ' +
             ENTRY_WRITING_RULE + ' ' +
-            'assert and withdraw must name tags. Tags reserved for machine sources (ofac:, usdt:, chainalysis:) may be named, since reasoning about them is useful even though only their sources change them. ' +
+            'assert and withdraw must name tags. Tags reserved for machine sources (ofac:, usdt:, chainalysis:, exchange:, bridge:, dex:) may be named, since reasoning about them is useful even though only their sources change them. ' +
             'Approved entries are permanent: they are never edited or deleted, and one is revised only by a new entry that lists it in supersedes. ' +
             `To add or remove a tag, use ${JUDGEMENT_AI_TOOL_NAMES.proposeChange} instead and do not propose an entry as well; it records your reasoning in the ledger when a curator decides. ` +
             NO_OSCILLATION_RULE + ' ' +
@@ -477,7 +477,7 @@ export function buildJudgementAiTools(deps: IJudgementAiToolDependencies): IAiTo
             'the proposal waits in the curation queue for an admin. Approval applies the change and records your judgement in the address\'s ledger; ' +
             'rejection changes nothing, and your judgement is kept out of the ledger other investigators read. ' +
             'If the expiry you give has passed by the time it is approved, no tag is added and the entry is recorded as lapsed. ' +
-            'Tags starting with ofac:, usdt:, or chainalysis: cannot be proposed, since only their sources change them; ' +
+            'Tags starting with ofac:, usdt:, chainalysis:, exchange:, bridge:, or dex: cannot be proposed, since only their sources change them; ' +
             `propose a challenge with ${JUDGEMENT_AI_TOOL_NAMES.proposeLedger} instead. ` +
             'A market:<slug>:<role> tag can be proposed. Removing one takes away only a hand-added tag, never one the rental-markets source asserts. ' +
             'Any added tag can expire: give expiresAfterDays (1 to ' + String(ADDRESS_TAG_MAX_EXPIRY_DAYS) + ') with observedAt (when your newest evidence happened), and the tag is withdrawn that many days after observedAt. ' +
@@ -518,9 +518,9 @@ export function buildJudgementAiTools(deps: IJudgementAiToolDependencies): IAiTo
         inputExamples: [
             {
                 address: 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf',
-                tag: 'exchange:hot-wallet',
+                tag: 'payment-processor:hot-wallet',
                 action: 'add',
-                reasoning: 'Receives deposits from 3,000 distinct addresses a day and sweeps them to one cold wallet every hour; the exchange names it on its status page.',
+                reasoning: 'Receives deposits from 3,000 distinct addresses a day and sweeps them to one cold wallet every hour; the payment processor names it on its status page.',
                 evidence: [{ kind: 'url', ref: 'https://example.com/status', note: 'lists this address as the hot wallet' }],
                 confidence: 'high'
             },

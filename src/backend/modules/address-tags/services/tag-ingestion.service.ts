@@ -47,7 +47,7 @@ export interface ITagSourceRunState {
 
 /** One source's row on the admin status panel. */
 export interface ITagSourceStatus {
-    /** Source id (`ofac-sdn`, `usdt-blacklist`, `chainalysis`). */
+    /** Source id (`ofac-sdn`, `usdt-blacklist`, `stablecoin-scanner`, `chainalysis`). */
     id: string;
     /** How the source reports. */
     mode: 'snapshot' | 'delta' | 'lookup';

@@ -8,6 +8,13 @@
  */
 
 /**
+ * Reserved prefixes whose tags name who an address belongs to and warn about
+ * nothing. Kept apart from the risk feeds' prefixes so the severity coverage
+ * test can require a warning for every risk tag and none for these.
+ */
+export const LABEL_TAG_PREFIXES: readonly string[] = ['exchange:', 'bridge:', 'dex:'];
+
+/**
  * Tag-text prefixes reserved for machine ingestion sources. A human write
  * whose tag starts with one of these is rejected so an operator cannot forge
  * a source's assertion (an `ofac:sdn` tag with no OFAC provenance behind it);
@@ -15,14 +22,14 @@
  * stored as typed, and `OFAC:sdn` would otherwise slip past the guard while
  * reading identically to the reserved form.
  *
- * Only risk feeds belong here. `market:` is deliberately not reserved, even
- * though the `trp-resource-markets` plugin publishes `market:<slug>:<role>`
- * under the source id `rental-markets`: it is a label with no warning behind
- * it, and an admin or an approved agent proposal must be able to add one for
- * a market the plugin does not track. A reader tells the two apart by the
+ * It holds the risk feeds' prefixes and `LABEL_TAG_PREFIXES`. `market:` is
+ * deliberately not reserved, even though the `trp-resource-markets` plugin
+ * publishes `market:<slug>:<role>` under the source id `rental-markets`: an
+ * admin or an approved agent proposal must be able to add one for a market
+ * the plugin does not track. A reader tells the two apart by the
  * assignment's `manual` flag and `sources`, not by the tag text.
  */
-export const RESERVED_TAG_PREFIXES: readonly string[] = ['ofac:', 'usdt:', 'chainalysis:'];
+export const RESERVED_TAG_PREFIXES: readonly string[] = ['ofac:', 'usdt:', 'chainalysis:', ...LABEL_TAG_PREFIXES];
 
 /** Longest tag text accepted; keeps the vocabulary index-friendly and displayable. */
 export const MAX_TAG_LENGTH = 64;
