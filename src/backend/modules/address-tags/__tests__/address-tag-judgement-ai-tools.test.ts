@@ -33,7 +33,7 @@ const WALLET = 'TXFBqBbqJommqZf7BV8NNYzePh97UmJodJ';
 /** Arguments for a valid proposal to add a hand-written tag. */
 const PROPOSAL_INPUT = {
     address: WALLET,
-    tag: 'exchange:hot-wallet',
+    tag: 'payment-processor:hot-wallet',
     action: 'add',
     reasoning: 'Sweeps deposits from thousands of wallets every hour.',
     confidence: 'high'
@@ -191,10 +191,10 @@ describe('judgement AI tools', () => {
             source: `ai-tool:${JUDGEMENT_AI_TOOL_NAMES.proposeChange}`
         });
         expect(await proposals.get(String(result.proposalId))).toMatchObject({
-            tag: 'exchange:hot-wallet',
+            tag: 'payment-processor:hot-wallet',
             action: 'add',
             status: 'proposed',
-            judgement: { decision: 'assert', tags: ['exchange:hot-wallet'] },
+            judgement: { decision: 'assert', tags: ['payment-processor:hot-wallet'] },
             proposer: { kind: 'agent', id: 'user-7', trigger: 'interactive' }
         });
         expect(database.getCollectionData(ADDRESS_TAG_JUDGEMENTS_COLLECTION)).toHaveLength(0);
@@ -210,7 +210,7 @@ describe('judgement AI tools', () => {
     it('stores a proposed expiry, and accepts a renewal only with newer evidence', async () => {
         const held = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
         const newer = new Date(Date.now() - 24 * 60 * 60 * 1000);
-        currentTags = [{ ...manualTag('exchange:hot-wallet'), manualExpiry: { observedAt: held, expiresAfterDays: 40 } }];
+        currentTags = [{ ...manualTag('payment-processor:hot-wallet'), manualExpiry: { observedAt: held, expiresAfterDays: 40 } }];
 
         const repeated = await call(JUDGEMENT_AI_TOOL_NAMES.proposeChange, { ...PROPOSAL_INPUT, expiresAfterDays: 40, observedAt: held.toISOString() });
         const renewed = await call(JUDGEMENT_AI_TOOL_NAMES.proposeChange, { ...PROPOSAL_INPUT, expiresAfterDays: 40, observedAt: newer.toISOString() });
@@ -238,7 +238,8 @@ describe('judgement AI tools', () => {
 
     it.each([
         ['a machine-source tag', { ...PROPOSAL_INPUT, tag: 'ofac:sdn' }, [] as IAddressTag[], /reserved/],
-        ['adding a tag the address already carries by hand', PROPOSAL_INPUT, [manualTag('exchange:hot-wallet')], /already carries/],
+        ['an exchange name, which only the scanner source writes', { ...PROPOSAL_INPUT, tag: 'exchange:binance' }, [] as IAddressTag[], /reserved/],
+        ['adding a tag the address already carries by hand', PROPOSAL_INPUT, [manualTag('payment-processor:hot-wallet')], /already carries/],
         ['removing a tag the address does not carry', { ...PROPOSAL_INPUT, action: 'remove' }, [] as IAddressTag[], /no hand-added tag/],
         ['an unknown action', { ...PROPOSAL_INPUT, action: 'rename' }, [] as IAddressTag[], /action/]
     ])('refuses to propose %s', async (_label, args, existing, message) => {

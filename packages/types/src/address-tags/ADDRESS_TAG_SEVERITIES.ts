@@ -10,13 +10,12 @@
  * counterparties count as flagged.
  *
  * The classification is an explicit list rather than a rule over the reserved
- * `ofac:` / `usdt:` / `chainalysis:` prefixes. Those prefixes mean "written by a
- * machine ingestion source, not by a human", which only happens to coincide with
- * "dangerous" because all three such sources in the deployment today are risk
- * feeds. A benign ingestion source added later would inherit a warning it never
- * earned. `src/backend/modules/address-tags/__tests__/tag-severity-coverage.test.ts`
- * fails when a source's tag is missing here, so the opposite failure, a new risk
- * tag rendering with no warning, is caught at build time.
+ * tag prefixes. Those prefixes mean "written by a machine ingestion source, not
+ * by a human", and not every such source is a risk feed: `exchange:`, `bridge:`,
+ * and `dex:` tags only name an address, and must not show a warning.
+ * `src/backend/modules/address-tags/__tests__/tag-severity-coverage.test.ts`
+ * fails when a risk source's tag is missing here, so the opposite failure, a
+ * new risk tag rendering with no warning, is caught at build time.
  */
 
 import type { IAddressTagSeverityEntry } from './IAddressTagSeverityEntry.js';

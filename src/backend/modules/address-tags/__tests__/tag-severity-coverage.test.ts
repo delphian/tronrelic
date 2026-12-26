@@ -12,9 +12,11 @@
  * flagged address exactly like a safe one. This test is what turns that into
  * a failing build.
  *
- * When a new ingestion source is added, import its exported tag constant here
+ * When a new risk source is added, import its exported tag constant here
  * and add it to `SOURCE_TAGS`. The test then fails until the list classifies
- * it, which is the intended prompt rather than an obstacle.
+ * it, which is the intended prompt rather than an obstacle. A source whose tags
+ * only name an address lists its prefixes in `LABEL_TAG_PREFIXES` instead, and
+ * the test then requires that they carry no warning.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -22,13 +24,13 @@ import { ADDRESS_TAG_SEVERITIES, getAddressTagSeverity } from '@/types';
 import { OFAC_TAG } from '../sources/ofac-sdn.source.js';
 import { USDT_TAG } from '../sources/usdt-blacklist.source.js';
 import { CHAINALYSIS_TAG } from '../sources/chainalysis.source.js';
-import { RESERVED_TAG_PREFIXES } from '../services/address-tag.service.js';
+import { LABEL_TAG_PREFIXES, RESERVED_TAG_PREFIXES } from '../services/requireTagText.js';
 
 /**
- * Every tag a machine ingestion source can write. These are the only tags no
- * human can create — `RESERVED_TAG_PREFIXES` rejects the prefixes on every human
- * write path — so they are exactly the set the frontend has to have an opinion
- * about.
+ * Every risk tag a machine ingestion source can write. No human can create one,
+ * because `RESERVED_TAG_PREFIXES` rejects the prefixes on every human write
+ * path. The label prefixes are reserved too but are not risks, so they are
+ * checked separately.
  *
  * This list is written out by hand because no production structure enumerates
  * both the sources and the tag each one asserts: sources are constructed inside
@@ -44,7 +46,7 @@ describe('address tag severity coverage', () => {
         expect(unclassified).toEqual([]);
     });
 
-    it('covers every prefix reserved for a machine source', () => {
+    it('covers every prefix reserved for a risk source', () => {
         // `RESERVED_TAG_PREFIXES` is production's own list of the prefixes only
         // a machine source may write, and a source added later has to appear
         // there or an operator could forge its assertions. Checking the list
@@ -52,10 +54,19 @@ describe('address tag severity coverage', () => {
         // edited this file" into a failure here, instead of a flagged address
         // that renders exactly like a safe one.
         const uncovered = RESERVED_TAG_PREFIXES.filter(
-            (prefix) => !SOURCE_TAGS.some((tag) => tag.toLowerCase().startsWith(prefix))
+            (prefix) => !LABEL_TAG_PREFIXES.includes(prefix)
+                && !SOURCE_TAGS.some((tag) => tag.toLowerCase().startsWith(prefix))
         );
 
         expect(uncovered).toEqual([]);
+    });
+
+    it('gives no warning to a tag that only names an address', () => {
+        const warned = ADDRESS_TAG_SEVERITIES.filter(
+            (entry) => LABEL_TAG_PREFIXES.some((prefix) => entry.tag.startsWith(prefix))
+        );
+
+        expect(warned).toEqual([]);
     });
 
     it('lists no tag outside the reserved prefixes', () => {

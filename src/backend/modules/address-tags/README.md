@@ -15,7 +15,7 @@ Central CRUD authority for free-text tags on TRON wallet addresses. Every surfac
 | Public API | `/api/address-tags/*` — no login except `/by-tag`, 120 requests a minute per IP |
 | Admin API | `/api/admin/system/address-tags/*` — `requireAdmin` |
 | Admin UI | `/system/address-tags` — Submenu Pattern tab row (namespace `address-tags`), in this order: **Tags** (vocabulary summary panel over one row per address, server-grouped by `searchAddresses` so a page never splits an address), **Judgements** (one address's judgement ledger and the form that appends to it; `?tab=judgements&address=<base58>` opens it on that address), **Sources** (per-source ingestion status, run-now, and screen-one-address, whose form appears only once the Chainalysis switch is on and a key is saved; until then the panel points to Settings), **Schedules** (core `SchedulerMonitor` filtered to `address-tags:`), **Database** (core `CollectionBrowser` scoped to `module_address-tags_`), **Logs** (core `SystemLogsMonitor` scoped to `tronrelic:address-tags`), **Settings** (source switches, write-only Chainalysis key). Settings sits last because the six before it report state and Settings changes it |
-| Scheduler jobs | `address-tags:sync-ofac` (daily), `address-tags:sync-usdt-blacklist` (5 min), `address-tags:verify-frozen` (weekly), `address-tags:expire` (hourly at :25, withdraws source elements and hand-added claims past their expiry; see [Observation Times and Expiry](#observation-times-and-expiry)) — all off when `ENABLE_SCHEDULER=false` |
+| Scheduler jobs | `address-tags:sync-ofac` (daily), `address-tags:sync-usdt-blacklist` (5 min), `address-tags:verify-frozen` (weekly), `address-tags:sync-stablecoin-scanner` (daily), `address-tags:expire` (hourly at :25, withdraws source elements and hand-added claims past their expiry; see [Observation Times and Expiry](#observation-times-and-expiry)) — all off when `ENABLE_SCHEDULER=false` |
 | AI tools | `address-tags-get`, `address-tags-find-by-tag`, `address-tags-list` — read-only, in `ai-tools.ts`. `address-tags-get-ledger`, `address-tags-propose-ledger`, `address-tags-propose-change` — the ledger tools, admin-only, in `buildJudgementAiTools.ts`. All six under provider id `address-tags` |
 | Frontend client | `src/frontend/modules/address-tags/api/client.ts` (both surfaces) |
 | Frontend read cache | `useAddressTags(address)` — batches every chip's lookup into one `by-address` call, invalidate with `invalidateAddressTags(address)` |
@@ -33,9 +33,9 @@ All methods take and return arrays; single-item calls are one-element arrays. Th
 
 **Tags may not contain a comma.** The comma is the array delimiter in `?tags=x,y`, so a stored comma-bearing tag would be write-only — `/by-tag` could never return it. `requireTag` rejects it at the one chokepoint every write crosses (create, both sides of rename, delete), so no downstream encoding change is needed.
 
-**Reserved machine-source prefixes.** Tag text starting with `ofac:`, `usdt:`, or `chainalysis:` (case-insensitive) is rejected on every human write path via the same `requireTag` chokepoint, so an operator cannot forge a source's assertion. Only `syncSource` writes those prefixes; reads still accept them as lookup values. All three belong to this module's own risk feeds.
+**Reserved machine-source prefixes.** Tag text starting with `ofac:`, `usdt:`, `chainalysis:`, `exchange:`, `bridge:`, or `dex:` (case-insensitive) is rejected on every human write path via the same `requireTag` chokepoint, so an operator cannot forge a source's assertion. Only `syncSource` writes those prefixes; reads still accept them as lookup values. The first three belong to this module's risk feeds. The last three are `LABEL_TAG_PREFIXES`: they name who an address belongs to and carry no warning.
 
-**`market:` is not reserved.** The `trp-resource-markets` plugin's rental market pipeline publishes `market:<slug>:<role>` under the source id `rental-markets` on the addresses its examiners watch, and an admin or an approved agent proposal may add the same tags by hand, for example for a market the plugin does not track. The assignment's `manual` flag and `sources` say which it was. The two claims are separate: the pipeline withdrawing its own leaves a hand-added one live, and deleting a hand-added one leaves the pipeline's. A hand-added one expires only if it was given an expiry; see [Observation Times and Expiry](#observation-times-and-expiry). The prefix is a label, not a risk marker, and earns no warning on the chip. Every address of one market is found with the prefix lookup on `market:<slug>:`, so the pipeline writes no separate market-wide tag. A `market:` tag records an observed association with the market in that role and nothing more. Who owns or controls the address is not known, so the tag says neither that the market owns it nor that it does not. The three AI tools state this in their descriptions, because models otherwise read `market:catfee:pool-wallet` as "CatFee's pool wallet".
+**`market:` is not reserved.** The `trp-resource-markets` plugin's rental market pipeline publishes `market:<slug>:<role>` under the source id `rental-markets` on the addresses its examiners watch, and an admin or an approved agent proposal may add the same tags by hand, for example for a market the plugin does not track. The slug is the only part of the tag that names the market, so a hand-added tag for an untracked market uses its full domain with hyphens for dots, such as `market:energyexample-app:operator`. A shortened `energyexample` could mean several businesses. A market already tracked or tagged keeps the slug it has. The assignment's `manual` flag and `sources` say which it was. The two claims are separate: the pipeline withdrawing its own leaves a hand-added one live, and deleting a hand-added one leaves the pipeline's. A hand-added one expires only if it was given an expiry; see [Observation Times and Expiry](#observation-times-and-expiry). The prefix is a label, not a risk marker, and earns no warning on the chip. Every address of one market is found with the prefix lookup on `market:<slug>:`, so the pipeline writes no separate market-wide tag. A `market:` tag records an observed association with the market in that role and nothing more. Who owns or controls the address is not known, so the tag says neither that the market owns it nor that it does not. The three AI tools state this in their descriptions, because models otherwise read `market:catfee:pool-wallet` as "CatFee's pool wallet".
 
 | Method | Semantics |
 |---|---|
@@ -135,18 +135,29 @@ Validation failures return 400 with the service's message; a run already in flig
 
 ## Machine Sources
 
-Three ingestion sources assert reserved-prefix tags with a citation (`ref`/`url`) behind every claim. They are run by `TagIngestionService` (`services/tag-ingestion.service.ts`), which loads the stored cursor, hands the source's output to `syncSource`, and persists the outcome — advancing the cursor only after a successful reconcile so a failed run retries the same window.
+Four ingestion sources assert reserved-prefix tags with a citation (`ref`/`url`) behind every claim. They are run by `TagIngestionService` (`services/tag-ingestion.service.ts`), which loads the stored cursor, hands the source's output to `syncSource`, and persists the outcome — advancing the cursor only after a successful reconcile so a failed run retries the same window.
 
 | Source | Mode | Tag | Job | Cadence |
 |---|---|---|---|---|
 | `ofac-sdn` | snapshot | `ofac:sdn` | `address-tags:sync-ofac` | Daily 06:00 UTC |
 | `usdt-blacklist` | delta | `usdt:frozen` | `address-tags:sync-usdt-blacklist` | Every 5 min |
 | `usdt-blacklist` (verify) | — | `usdt:frozen` | `address-tags:verify-frozen` | Weekly Mon 04:00 UTC — re-checks every held freeze against `isBlackListed` contract state |
+| `stablecoin-scanner` | delta, additions only | `exchange:<slug>`, `bridge:<slug>`, `dex:<slug>` | `address-tags:sync-stablecoin-scanner` | Daily 15:00 UTC |
 | `chainalysis` | lookup | `chainalysis:sanctioned` | none | Admin-requested only (`POST /screen`) |
 
 **Kill switches.** `ENABLE_SCHEDULER=false` (or a null scheduler dependency) disables all scheduled ingestion. Each source also has a runtime switch, edited from the Settings tab and consulted per tick, so flipping one needs no restart. Chainalysis defaults off and additionally requires an API key; because a lookup source has no scheduled runs, its switch gates the screening capability itself — `POST /screen` refuses with 400 while the switch is off.
 
 **Configuration is module key-value config, not `.env`** — stored via `IDatabaseService` `get()`/`set()` under an `address-tags.` key prefix (the KV analog of the `module_{id}_*` collection convention), so an operator can paste a key or flip a switch and the next run picks it up without a redeploy. Keys: `address-tags.chainalysis.apiKey` (write-only over HTTP; readable to an admin through the `/system/database` collection browser, an accepted consequence of storing it in MongoDB — note that the module's own Database tab is scoped to `module_address-tags_` and so does not show the shared `_kv` collection these keys live in), `address-tags.chainalysis.enabled`, `address-tags.sources.<id>.enabled`, `address-tags.sources.<id>.cursor`, `address-tags.sources.<id>.state`, `address-tags.sources.<id>.verify`.
+
+### Stablecoin Scanner
+
+The `stablecoin-scanner` source names the main TRON wallets and contracts of exchanges, bridges, and decentralized exchanges (DEXes), read from the public API of [ACHIVX's Stablecoin Scanner](https://stablescan.achivx.com/tron). The slug is the scanner's own, so Binance is `exchange:binance`. The attribution is the scanner's and TronRelic has not checked it. Each tag's `ref` gives the address's role and says when the scanner inferred the address from on-chain activity, and its `url` is the scanner's page for the address.
+
+**It never removes a tag.** An address that leaves the scanner's list keeps its tag, and its `observedAt` stops advancing, which is how to find one that is out of date. The Tags tab cannot remove a machine source's tag, so an admin deletes the record on the Database tab. If the scanner still lists the address, the next run adds the tag again.
+
+**It skips an entity listing more than 500 main addresses on TRON** (`MAX_ENTITY_ADDRESSES`). The published lists of OKX, CoinDCX, Digital X, and WazirX run from 990 addresses to about 297,000 and appear to include customer deposit addresses. The deposit addresses the scanner derives itself are never requested. Derivatives venues are not imported.
+
+One failed request fails the whole run, and the error shows on the Sources tab. The API needs no key, allows 1,200 requests a minute, and is asked about 90 times a run. Its [terms](https://stablescan.achivx.com/terms#api) allow storing and publishing the results, and ask for credit without requiring it.
 
 ## Candidate Sources
 
@@ -181,7 +192,7 @@ While the filter names a tag the vocabulary lists, the panel's footer also offer
 
 ## Schedules, Database, and Logs Tabs
 
-Any component owning a scheduler job or a collection surfaces both on its own admin page, and every component with an admin page surfaces its log entries. This module owns four jobs and four collections. Without those tabs an operator looking into stale sanctions data leaves for `/system/scheduler`, `/system/database`, or `/system/logs`, loses the page they were on, and then picks this module's rows back out of the whole deployment's inventory.
+Any component owning a scheduler job or a collection surfaces both on its own admin page, and every component with an admin page surfaces its log entries. This module owns five jobs and five collections. Without those tabs an operator looking into stale sanctions data leaves for `/system/scheduler`, `/system/database`, or `/system/logs`, loses the page they were on, and then picks this module's rows back out of the whole deployment's inventory.
 
 None of the three tabs is furniture this module wrote. **Schedules** is core's `SchedulerMonitor` with a `jobFilter` predicate testing the `address-tags:` name prefix, so an ingestion job added later appears without a UI change; a fixed list of names would quietly show fewer jobs than the tab promises. **Database** is core's `CollectionBrowser` with `prefix="module_address-tags_"`, which the API filters server-side, so the panel never receives another component's inventory. **Logs** is core's `SystemLogsMonitor` with `service="tronrelic:address-tags"`, the name the log store gives entries written through the module's `logger.child({ module: 'address-tags' })`. That covers the mutation log lines above, every `Source reconcile applied` entry, and the scheduler's own failure entry for each ingestion job, because the module passes its logger to `scheduler.register`. Reusing the core components means the authority behind each tab is the one `/system` uses, and an edit made in either place cannot drift from the other.
 
@@ -228,10 +239,10 @@ Which tags earn the marker is decided by `ADDRESS_TAG_SEVERITIES` in
 `packages/types/src/address-tags/`. It lives in `@/types` rather than the
 frontend because the tools module's counterparty check uses the same list to
 decide which counterparties count as flagged. It is an explicit list,
-not a rule over the reserved `ofac:` / `usdt:` / `chainalysis:` prefixes: those
-prefixes mean "written by a machine source", which coincides with "dangerous"
-only because every source here today is a risk feed, and a benign source added
-later would inherit a warning it never earned. The cost of listing them is the
+not a rule over the reserved prefixes: those
+prefixes mean "written by a machine source", and not every source is a risk
+feed: the `exchange:`, `bridge:`, and `dex:` prefixes are reserved too, and their
+tags must show no warning. The cost of listing them is the
 opposite failure — a new source tag nobody classifies renders with no warning at
 all — so `__tests__/tag-severity-coverage.test.ts` imports the sources' own
 `OFAC_TAG`, `USDT_TAG`, and `CHAINALYSIS_TAG` constants and fails when the two
@@ -239,10 +250,12 @@ sets disagree in either direction. It also cross-checks that list against
 `RESERVED_TAG_PREFIXES`, which is the closest thing production has to an
 inventory of ingestion sources: a source has to extend that constant or an
 operator could forge its assertions, so a source added under a new prefix fails
-this test even if nobody remembers it exists. **Adding an ingestion source means
+this test even if nobody remembers it exists. **Adding a risk source means
 adding its tag constant to that test and an entry to that list.** A source whose
-tags are labels rather than risk markers, as `market:` tags are, does not reserve
-its prefix, so none of this applies to it.
+tags only name an address adds its prefix to `LABEL_TAG_PREFIXES` instead, and
+the test then requires that no such tag carries a warning. A source whose tags a
+person may also add by hand, as with `market:`, reserves no prefix, so none of
+this applies to it.
 
 The cross-check narrows the gap without closing it. A future source reusing an
 already-reserved prefix — `ofac:blocked`, say — still passes unnoticed. Closing
@@ -344,7 +357,7 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 | `ai-tools.ts` | The three read-only AI tools, `runTagTool`, and the `watch('ai-tools')` registration of all six tools |
 | `buildJudgementAiTools.ts` | The three judgement ledger tools and `NO_OSCILLATION_RULE` |
 | `services/requireManualExpiry.ts` | The expiry rules, shared by the service, the propose tool, and the curation type |
-| `services/requireTagText.ts` | The one tag-text rule and `RESERVED_TAG_PREFIXES`, shared by the service and the ledger |
+| `services/requireTagText.ts` | The one tag-text rule, `RESERVED_TAG_PREFIXES`, and `LABEL_TAG_PREFIXES`, shared by the service and the ledger |
 | `services/AddressTagJudgementLedger.ts` | Judgement validation, append, and paged read with `supersededBy` |
 | `services/AddressTagJudgementStore.ts` | Ledger storage: insert and read only |
 | `services/AddressTagChangeProposalStore.ts` | Proposed tag changes and their atomic decision claim |
@@ -357,6 +370,7 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 | `sources/ITagSource.ts` | Source contract (`snapshot`/`delta`/`lookup`, verify capability) |
 | `sources/ofac-sdn.source.ts` | OFAC SDN streaming XML scanner (both export shapes) |
 | `sources/usdt-blacklist.source.ts` | Tether event poll + `isBlackListed` verify pass |
+| `sources/StablecoinScannerSource.ts` | Exchange, bridge, and DEX names from ACHIVX's Stablecoin Scanner |
 | `sources/chainalysis.source.ts` | Per-address sanctions screen |
 | `migrations/001_add_provenance_fields.ts` | Backfills `manual`/`active`/`sources` onto pre-provenance documents |
 | `api/address-tags-user.controller.ts` | Read handlers + `parseList` (comma-separated query arrays) |

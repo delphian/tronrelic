@@ -24,6 +24,7 @@ import { AddressTagService } from './services/address-tag.service.js';
 import { TagIngestionService } from './services/tag-ingestion.service.js';
 import { OfacSdnSource, OFAC_SOURCE_ID } from './sources/ofac-sdn.source.js';
 import { UsdtBlacklistSource, USDT_SOURCE_ID } from './sources/usdt-blacklist.source.js';
+import { StablecoinScannerSource, STABLECOIN_SCANNER_SOURCE_ID } from './sources/StablecoinScannerSource.js';
 import { ChainalysisSource } from './sources/chainalysis.source.js';
 import { AddressTagsUserController } from './api/address-tags-user.controller.js';
 import { AddressTagsAdminController } from './api/address-tags-admin.controller.js';
@@ -67,8 +68,8 @@ const SUBMENU_TABS: ReadonlyArray<{ label: string; tab: string; icon: string; or
     { label: 'Sources', tab: 'sources', icon: 'Rss', order: 2 },
     // Schedules and Database are the obligation any component that owns a
     // scheduler job or a collection carries: surface those jobs and that
-    // storage on the component's own admin page. This module owns four jobs
-    // and four collections, and an operator diagnosing stale sanctions data
+    // storage on the component's own admin page. This module owns five jobs
+    // and five collections, and an operator diagnosing stale sanctions data
     // should not have to leave for /system/scheduler or /system/database, lose
     // the page they were on, and then pick this module's rows back out of the
     // whole deployment's inventory. Both panels are core components filtered to
@@ -105,6 +106,7 @@ const JOB_PREFIX = 'address-tags:';
 const OFAC_JOB = `${JOB_PREFIX}sync-ofac`;
 const USDT_JOB = `${JOB_PREFIX}sync-usdt-blacklist`;
 const VERIFY_JOB = `${JOB_PREFIX}verify-frozen`;
+const SCANNER_JOB = `${JOB_PREFIX}sync-stablecoin-scanner`;
 const EXPIRE_JOB = `${JOB_PREFIX}expire`;
 
 /** Weekly re-verification of held freezes: Mondays 04:00 UTC. */
@@ -165,10 +167,12 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
     private unwatchAiTools: ServiceWatchDisposer | null = null;
     /** Removes the `'curation'` watch that keeps this module's curation types registered. */
     private unwatchCuration: ServiceWatchDisposer | null = null;
+    /** Held so the job registers on the cron the source declares. */
+    private readonly scannerSource = new StablecoinScannerSource();
     private readonly logger = logger.child({ module: 'address-tags' });
 
     /**
-     * Phase 1: construct the tag service, the ingestion service with its three
+     * Phase 1: construct the tag service, the ingestion service with its four
      * sources, and ensure indexes.
      *
      * @param deps - Injected collaborators.
@@ -202,6 +206,7 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
         });
         this.ingestion.registerSource(new OfacSdnSource());
         this.ingestion.registerSource(new UsdtBlacklistSource(TronGridClient.getInstance()));
+        this.ingestion.registerSource(this.scannerSource);
         this.ingestion.registerSource(new ChainalysisSource(() => this.ingestion.readChainalysisKey()));
 
         // Backstop for the two-deploy provenance rollout: once the read paths
@@ -351,6 +356,11 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
             this.scheduler.register(VERIFY_JOB, VERIFY_CRON, async () => {
                 if (await this.ingestion.isSourceEnabled(USDT_SOURCE_ID)) {
                     await this.ingestion.verifyHeld(USDT_SOURCE_ID);
+                }
+            }, jobOptions);
+            this.scheduler.register(SCANNER_JOB, this.scannerSource.cron, async () => {
+                if (await this.ingestion.isSourceEnabled(STABLECOIN_SCANNER_SOURCE_ID)) {
+                    await this.ingestion.runSource(STABLECOIN_SCANNER_SOURCE_ID);
                 }
             }, jobOptions);
             // Not gated on any one source's switch: an expiry is a property

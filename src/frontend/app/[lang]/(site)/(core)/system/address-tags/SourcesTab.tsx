@@ -43,6 +43,7 @@ import styles from './page.module.scss';
 const SOURCE_LABELS: Record<string, string> = {
     'ofac-sdn': 'OFAC SDN list',
     'usdt-blacklist': 'Tether USDT blacklist',
+    'stablecoin-scanner': 'ACHIVX Stablecoin Scanner',
     chainalysis: 'Chainalysis screening'
 };
 

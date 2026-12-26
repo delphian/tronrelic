@@ -164,7 +164,7 @@ export function JudgementForm({ supersedes, onRemoveSupersedes, onSubmit, submit
                         id={`${baseId}-tags`}
                         value={tagsText}
                         onChange={(event) => setTagsText(event.target.value)}
-                        placeholder="exchange:hot-wallet"
+                        placeholder="exchange:binance"
                         disabled={submitting}
                         invalid={attempted && tagsError !== undefined}
                     />

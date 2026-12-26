@@ -112,6 +112,7 @@ const MARKET_TAG_DESCRIPTION =
 /** The sentence every description ends with, stating what the three tools share. */
 const SHARED_DESCRIPTION =
     'Tags are TronRelic\'s labels on TRON addresses: machine sources assert ofac:sdn (OFAC sanctions list), usdt:frozen (frozen by Tether), and chainalysis:sanctioned, each with a citation; operators add others by hand, including token:<symbol> on the real contract behind a token symbol. ' +
+    'The stablecoin-scanner source asserts exchange:<name>, bridge:<name>, and dex:<name>, such as exchange:binance, on addresses that a third party, the ACHIVX Stablecoin Scanner, attributes to that business. TronRelic has not checked the attribution. Its ref says when the address was only inferred from on-chain activity. The tag stays when an address leaves the scanner\'s list, so read observedAt for when it was last listed. ' +
     MARKET_TAG_DESCRIPTION + ' ' +
     'A tag may carry meaning, the asserting source\'s own statement of what the tag says; when it is present, read it before interpreting the tag. ' +
     'A claim may expire: manualExpiresAt is when the hand-added claim is withdrawn and expiresAt on a source is when that source\'s claim is, unless newer evidence renews it; without one the claim does not expire on its own. ' +

@@ -29,10 +29,11 @@ export interface IAddressTagPair {
      * and may not contain a comma. The comma is reserved as the delimiter in
      * the HTTP read surface's `?tags=x,y` array encoding, so a comma-bearing
      * tag would be stored but never retrievable. Tag text starting with a
-     * reserved machine-source prefix (`ofac:`, `usdt:`, `chainalysis:`) is
-     * rejected on the human write paths so an operator cannot impersonate an
-     * ingestion source; only `syncSource` may write those. Writes that violate
-     * any rule throw rather than silently normalizing.
+     * reserved machine-source prefix (`ofac:`, `usdt:`, `chainalysis:`,
+     * `exchange:`, `bridge:`, `dex:`) is rejected on the human write paths so
+     * an operator cannot impersonate an ingestion source; only `syncSource`
+     * may write those. Writes that violate any rule throw rather than silently
+     * normalizing.
      */
     tag: string;
 }
@@ -47,7 +48,7 @@ export interface IAddressTagPair {
  * provenance work exists to prevent.
  */
 export interface IAddressTagSource {
-    /** Source identifier, e.g. 'ofac-sdn', 'usdt-blacklist', 'chainalysis'. */
+    /** Source identifier, e.g. 'ofac-sdn', 'usdt-blacklist', 'stablecoin-scanner', 'chainalysis'. */
     id: string;
     /**
      * Source-native reference making the assertion citable — an OFAC entity
