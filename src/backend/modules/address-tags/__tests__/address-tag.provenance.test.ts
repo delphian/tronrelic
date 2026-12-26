@@ -28,7 +28,7 @@ function createService() {
     const database = createMockDatabaseService();
     const logger = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), child: vi.fn() } as any;
     AddressTagService.resetForTests();
-    AddressTagService.setDependencies({ database, logger });
+    AddressTagService.setDependencies({ database, logger, changeRecorder: { recordChange: vi.fn(async () => undefined) } });
     return { service: AddressTagService.getInstance(), database, logger };
 }
 

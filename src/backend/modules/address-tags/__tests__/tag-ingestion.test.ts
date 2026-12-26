@@ -31,7 +31,7 @@ function createHarness() {
     const database = createMockDatabaseService();
     const logger = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), child: vi.fn() } as any;
     AddressTagService.resetForTests();
-    AddressTagService.setDependencies({ database, logger });
+    AddressTagService.setDependencies({ database, logger, changeRecorder: { recordChange: vi.fn(async () => undefined) } });
     const tags = AddressTagService.getInstance();
     const ingestion = new TagIngestionService({ tags, database, logger });
     return { ingestion, tags, database, logger };

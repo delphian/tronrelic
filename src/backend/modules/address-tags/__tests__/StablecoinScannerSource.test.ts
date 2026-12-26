@@ -151,7 +151,7 @@ describe('StablecoinScannerSource', () => {
         const database = createMockDatabaseService();
         const logger = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), child: vi.fn() } as any;
         AddressTagService.resetForTests();
-        AddressTagService.setDependencies({ database, logger });
+        AddressTagService.setDependencies({ database, logger, changeRecorder: { recordChange: vi.fn(async () => undefined) } });
         const ingestion = new TagIngestionService({ tags: AddressTagService.getInstance(), database, logger });
         let rows = [{ address: ADDRESS_A }, { address: ADDRESS_B }];
         ingestion.registerSource(new StablecoinScannerSource(

@@ -7,9 +7,15 @@ import type { AddressTagJudgementDecision } from './AddressTagJudgementDecision.
 import type { IAddressTagJudgementAuthor } from './IAddressTagJudgementAuthor.js';
 import type { IAddressTagJudgementEvidence } from './IAddressTagJudgementEvidence.js';
 import type { IAddressTagJudgementProposal } from './IAddressTagJudgementProposal.js';
+import type { IAddressTagRecordedChange } from './IAddressTagRecordedChange.js';
 
 /**
- * A judgement as the ledger stores and returns it.
+ * An entry as the ledger stores and returns it.
+ *
+ * Most entries are judgements a person or agent wrote. An entry whose
+ * `decision` is `change` was recorded automatically when a tag changed: it
+ * states what happened and carries `change`, but holds no opinion on whether
+ * the tag is right, so it has no confidence and is never superseded.
  *
  * The ledger is append-only: an entry is never edited or deleted after it is
  * written. A decision changes only when a later entry lists this one in its
@@ -25,20 +31,22 @@ export interface IAddressTagJudgement {
     address: string;
     /** The tags the decision concerns; empty for a note about the whole address. */
     tags: string[];
-    /** What was decided. */
-    decision: AddressTagJudgementDecision;
-    /** Why it was decided. */
+    /** What was decided, or `change` for an automatic record of a tag change. */
+    decision: AddressTagJudgementDecision | 'change';
+    /** Why it was decided; for a `change`, a sentence saying what happened. */
     reasoning: string;
     /** The evidence the reasoning rests on. */
     evidence: IAddressTagJudgementEvidence[];
-    /** How sure the author was. */
-    confidence: AddressTagJudgementConfidence;
+    /** How sure the author was; absent on a `change`, which is a fact and not a view. */
+    confidence?: AddressTagJudgementConfidence;
     /** Ids of earlier entries on the same address that this one revises. */
     supersedes: string[];
     /** Who wrote it. */
     author: IAddressTagJudgementAuthor;
     /** Present when the entry came from an agent's proposal a curator decided. */
     proposal?: IAddressTagJudgementProposal;
+    /** What happened to the tag; present exactly when `decision` is `change`. */
+    change?: IAddressTagRecordedChange;
     /** When the entry was written. */
     createdAt: Date;
 }

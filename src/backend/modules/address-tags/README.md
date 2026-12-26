@@ -9,8 +9,8 @@ Central CRUD authority for free-text tags on TRON wallet addresses. Every surfac
 | Module id | `address-tags` |
 | Service registry name | `'address-tags'` (`IAddressTagService`) |
 | Types | `@delphian/tronrelic-types` ≥ 6.15.0 (`IAddressTag`, `IAddressTagPair`, `IAddressTagGroup`, `IAddressTagRename`, `IAddressTagSource`, `IAddressTagAssertion`, `IAddressTagSyncResult`, `IAddressTagCount`, `IAddressTagSummary`, `IAddressTagService`) |
-| Judgement types | `@/types` `packages/types/src/address-tags/`: `IAddressTagJudgement`, `IAddressTagJudgementInput`, `IAddressTagJudgementPage`, `IAddressTagJudgementLedger`, and the `ADDRESS_TAG_JUDGEMENT_*` value lists and limits. See [Judgement Ledger](#judgement-ledger) |
-| Collections | `module_address-tags_tags` (assignments), `module_address-tags_definitions` (what each machine source says its tags mean), `module_address-tags_judgements` (the append-only judgement ledger), `module_address-tags_tag-change-proposals` (agent tag changes waiting for a curator), and `module_address-tags_ledger-proposals` (agent ledger entries waiting for a curator), all MongoDB |
+| Judgement types | `@/types` `packages/types/src/address-tags/`: `IAddressTagJudgement`, `IAddressTagJudgementInput`, `IAddressTagJudgementPage`, `IAddressTagJudgementLedger`, `IAddressTagRecordedChange`, and the `ADDRESS_TAG_JUDGEMENT_*` value lists and limits. See [Judgement Ledger](#judgement-ledger) |
+| Collections | `module_address-tags_tags` (assignments), `module_address-tags_definitions` (what each machine source says its tags mean), `module_address-tags_judgements` (the append-only ledger of judgements and tag changes), `module_address-tags_tag-change-proposals` (agent tag changes waiting for a curator), and `module_address-tags_ledger-proposals` (agent ledger entries waiting for a curator), all MongoDB |
 | Curation types | `address-tags:tag-change` — an agent's proposed tag change — and `address-tags:ledger-entry` — an agent's proposed ledger entry — both decided at `/system/curation` |
 | Public API | `/api/address-tags/*` — no login except `/by-tag`, 120 requests a minute per IP |
 | Admin API | `/api/admin/system/address-tags/*` — `requireAdmin` |
@@ -83,7 +83,7 @@ A source may set `expiresAfterDays` (a whole number from 1 to 3650) on each asse
 
 On the Tags tab, the create form takes a number of days, a chip shows the date its hand-added claim expires, and editing a chip changes it. The edit field counts days from today and starts at the days left. It appears only on hand-added tags, because saving an expiry on a machine source's tag would add a human claim.
 
-**Mutation log lines.** Each human write logs one info entry per call under `tronrelic:address-tags`, so `/system/logs` and the Logs tab show what changed and who changed it without a database diff. The context carries `actor`, `requested`, and a `changes` array with one entry per instruction, each naming its `outcome`:
+**Mutation log lines.** Each human write logs one info entry per call under `tronrelic:address-tags`, so `/system/logs` and the Logs tab show what changed and who changed it without a database diff. Logs are deleted after the platform's retention period; the permanent record is the address's ledger, described under [Recorded Tag Changes](#recorded-tag-changes). The context carries `actor`, `requested`, and a `changes` array with one entry per instruction, each naming its `outcome`:
 
 | Message | Outcomes | Detail per entry |
 |---|---|---|
@@ -277,15 +277,33 @@ same "tags are an absent enhancement" rule the chip follows.
 
 ## Judgement Ledger
 
-Every address has an append-only ledger of judgements: the recorded reasons its tags were added, removed, left alone, or disputed. A tag change is visible on its own, but the reason behind it is not, so without the ledger one investigator adds a tag on a weak signal, the next removes it on the same signal read the other way, and the tag flips back and forth. With it, the next investigator, usually an AI agent, reads what was already decided and on what evidence, and reverses a decision only when it has evidence the earlier entry did not consider.
+Every address has an append-only ledger holding two kinds of entry: an automatic record of each change to its tags, described under [Recorded Tag Changes](#recorded-tag-changes), and judgements, the reasons its tags were added, removed, left alone, or disputed. A change does not explain itself, so without the judgements one investigator adds a tag on a weak signal, the next removes it on the same signal read the other way, and the tag flips back and forth. With it, the next investigator, usually an AI agent, reads what was already decided and on what evidence, and reverses a decision only when it has evidence the earlier entry did not consider.
 
 That rule is **advisory**. The ledger refuses a malformed entry but never one that contradicts an earlier decision. The rule reaches agents through `NO_OSCILLATION_RULE`, which every judgement tool's description states: read the standing entries first, compare evidence references, and when reversing, name the revised entries in `supersedes` and say what is new.
 
 The ledger is **admin-only**. It is not on the `'address-tags'` registry service, its REST routes are on the admin router only, and its tools fail the MCP safety floor, so `/mcp` offers them only to a user group an admin has allowed restricted tools. The module lifecycle test asserts the routes are absent from the public router.
 
+### Recorded Tag Changes
+
+The tags collection keeps only the current state. A rename overwrites the old text, and a hand-added tag that is deleted or expires has its document removed. So `AddressTagService` records every change in the address's ledger, through the `IAddressTagChangeRecorder` it is given, straight after the write. The entry has `decision: 'change'`, a generated sentence in `reasoning`, no `confidence`, and a `change` object:
+
+| `change` field | Meaning |
+|---|---|
+| `kind` | `added` (including a withdrawn claim that came back), `removed`, `renamed`, `expired`, or `expiry-changed` (hand-added tags only) |
+| `tag`, `previousTag` | The tag, and for a rename the text before it. A rename is filed under both texts, so the `tag` filter finds it by either |
+| `claim` | `manual`, or the id of the machine source whose claim changed |
+| `stillLive` | For a claim that ended, whether another claim still keeps the tag on the address |
+| `expiry`, `previousExpiry` | The claim's expiry after an `added` or `expiry-changed` entry, and the one it replaced. An `expired` hand-added claim also carries its expiry |
+
+`author` is the admin who made the change, or `{ kind: 'system' }` with the machine source's id or `system:expiry`. An approved proposal leaves two entries: the change, made by the curator, and the agent's judgement.
+
+Not recorded: a source confirming a tag it already holds, or changing the citation or expiry on one, since a feed repeats its whole list on every run; and any edit made through the Database tab or `/system/database`, which bypasses the service. Changes made before this record existed are not in it either.
+
+A change entry is a fact and not a decision, so it cannot be named in `supersedes`, never has a standing, and cannot be written through `appendJudgement`. If the ledger write fails, the tag change stands, and an `Address tag changed but the change was not recorded in its ledger` error entry on the Logs tab carries the whole change.
+
 ### Entries
 
-`AddressTagJudgementLedger` (`services/AddressTagJudgementLedger.ts`) validates every entry and stores it through `AddressTagJudgementStore`, which has methods to insert and read and none to update or delete. A test pins that method list.
+The rest of this section describes judgements. `AddressTagJudgementLedger` (`services/AddressTagJudgementLedger.ts`) validates every entry and stores it through `AddressTagJudgementStore`, which has methods to insert and read and none to update or delete. A test pins that method list.
 
 | Field | Meaning |
 |---|---|
@@ -308,7 +326,7 @@ Reads return `supersededBy`, a map from each superseded entry on the page to the
 
 | Tool | Class | Default | Does |
 |---|---|---|---|
-| `address-tags-get-ledger` | read, `secret`, surfaces untrusted content | Enabled | One page of an address's ledger with `standing` and `supersededBy` on each entry. Leaves out rejected proposals unless `includeRejected` is true, and then marks them `standing: false`. `secret` is what keeps it off ordinary MCP groups; the untrusted-content flag wraps the result, since agents write entries after reading outside text |
+| `address-tags-get-ledger` | read, `secret`, surfaces untrusted content | Enabled | One page of an address's ledger, recorded tag changes included, with `standing` and `supersededBy` on each judgement. Leaves out rejected proposals unless `includeRejected` is true, and then marks them `standing: false`. `secret` is what keeps it off ordinary MCP groups; the untrusted-content flag wraps the result, since agents write entries after reading outside text |
 | `address-tags-propose-ledger` | write, reversible, `forcesCuratorReview` | Enabled | Proposes an entry that changes no tag, held for a curator as described under [Proposed Ledger Entries](#proposed-ledger-entries). For MCP use, an admin grants it to a group with restricted tools allowed on `/system/mcp` |
 | `address-tags-propose-change` | write, reversible, `forcesCuratorReview` | Enabled | Proposes adding or removing one hand-added tag with its judgement, held for a curator as below |
 
@@ -360,6 +378,8 @@ The `token:<symbol>` tag (lower case, such as `token:usdt`) is what `blockchain-
 | `services/requireTagText.ts` | The one tag-text rule, `RESERVED_TAG_PREFIXES`, and `LABEL_TAG_PREFIXES`, shared by the service and the ledger |
 | `services/AddressTagJudgementLedger.ts` | Judgement validation, append, and paged read with `supersededBy` |
 | `services/AddressTagJudgementStore.ts` | Ledger storage: insert and read only |
+| `services/IAddressTagChangeRecorder.ts` | The one ledger method the tag service depends on, `recordChange` |
+| `services/describeRecordedChange.ts` | The sentence stored on each recorded tag change |
 | `services/AddressTagChangeProposalStore.ts` | Proposed tag changes and their atomic decision claim |
 | `services/AddressTagProposalStore.ts` | The storage both kinds of proposal share |
 | `services/AddressTagLedgerProposalStore.ts` | Proposed ledger entries |

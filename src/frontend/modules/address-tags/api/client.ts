@@ -19,6 +19,7 @@ import type {
     IAddressTagJudgement,
     IAddressTagJudgementInput,
     IAddressTagPair,
+    IAddressTagRecordedChange,
     IAddressTagRename,
     IAddressTagSummary
 } from '@/types';
@@ -405,10 +406,14 @@ export async function getAddressTagsSettings(): Promise<IAddressTagsSettingsView
 export type { IAddressTagJudgementInput, IAddressTagJudgementEvidence } from '@/types';
 
 /**
- * Wire shape of one judgement — `IAddressTagJudgement` with its time as the
- * ISO string JSON delivers it in.
+ * Wire shape of one ledger entry — `IAddressTagJudgement` with its time as the
+ * ISO string JSON delivers it in. An automatic `change` entry is typed with
+ * only the fields the tab reads, because the expiry dates inside it arrive as
+ * strings and its `reasoning` already states them.
  */
-export interface IAddressTagJudgementView extends Omit<IAddressTagJudgement, 'createdAt'> {
+export interface IAddressTagJudgementView extends Omit<IAddressTagJudgement, 'createdAt' | 'change'> {
+    /** What happened to the tag, on an entry recorded automatically. */
+    change?: Pick<IAddressTagRecordedChange, 'kind' | 'claim'>;
     /** ISO timestamp of when the entry was written. */
     createdAt: string;
 }

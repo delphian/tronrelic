@@ -11,11 +11,16 @@ import type { ToolTriggerPath } from '../ai-tools/IToolInvocationContext.js';
  * have been reading text an attacker planted, so the two must be told apart.
  */
 export interface IAddressTagJudgementAuthor {
-    /** `admin` for a person on the admin page or API, `agent` for an AI tool call. */
-    kind: 'admin' | 'agent';
+    /**
+     * `admin` for a person on the admin page or API, `agent` for an AI tool
+     * call. `system` appears only on an automatic `change` entry, when a
+     * machine source or the expiry job changed the tag and no person did.
+     */
+    kind: 'admin' | 'agent' | 'system';
     /**
      * Better Auth user id of the admin, or of the user the agent ran for. A
      * `system:` id such as `system:service-token` when no person is behind it.
+     * For `system`, the machine source's id or `system:expiry`.
      */
     id: string;
     /** For an agent, how its run was started, such as `mcp` or `interactive`. */
