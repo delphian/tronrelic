@@ -157,7 +157,7 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
     private scheduler: ISchedulerService | null = null;
     private service!: AddressTagService;
     private ingestion!: TagIngestionService;
-    /** The append-only record of why tags were decided, shared by the admin routes, AI tools, and curation type. */
+    /** The append-only record of every tag change and why tags were decided, shared by the tag service, admin routes, AI tools, and curation types. */
     private judgements!: AddressTagJudgementLedger;
     /** Tag changes agents proposed, waiting for a curator. */
     private proposals!: AddressTagChangeProposalStore;
@@ -182,15 +182,19 @@ export class AddressTagsModule implements IModule<IAddressTagsModuleDependencies
         this.menuService = deps.menuService;
         this.app = deps.app;
         this.scheduler = deps.scheduler;
-        AddressTagService.setDependencies({ database: deps.database, logger: this.logger });
+
+        // The judgement ledger, built first because the tag service records
+        // every tag change in it. Kept off the published `'address-tags'`
+        // service, because the ledger is for admins and the agents they grant
+        // it to, not for every consumer.
+        this.judgements = new AddressTagJudgementLedger({ database: deps.database, logger: this.logger });
+        await this.judgements.ensureIndexes();
+
+        AddressTagService.setDependencies({ database: deps.database, logger: this.logger, changeRecorder: this.judgements });
         this.service = AddressTagService.getInstance();
         await this.service.ensureIndexes();
 
-        // The judgement ledger and the proposals waiting on a curator. Kept off
-        // the published `'address-tags'` service, because the ledger is for
-        // admins and the agents they grant it to, not for every consumer.
-        this.judgements = new AddressTagJudgementLedger({ database: deps.database, logger: this.logger });
-        await this.judgements.ensureIndexes();
+        // Agents' proposals waiting on a curator.
         this.proposals = new AddressTagChangeProposalStore(deps.database);
         await this.proposals.ensureIndexes();
         this.ledgerProposals = new AddressTagLedgerProposalStore(deps.database);

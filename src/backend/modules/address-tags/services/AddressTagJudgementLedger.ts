@@ -8,6 +8,10 @@
  * earlier decision and the evidence behind it, so a decision is reversed only
  * when the new investigator has evidence the earlier one did not consider.
  *
+ * The ledger also records every tag change automatically, through
+ * `recordChange`, which the tag service calls. Those entries say what happened
+ * and when; the judgements beside them say why.
+ *
  * The rule is advisory: the ledger refuses malformed entries but never refuses
  * a decision because it contradicts an earlier one. The AI tool descriptions
  * tell agents how to use it.
@@ -29,6 +33,7 @@ import type {
     IAddressTagJudgementPage,
     IAddressTagJudgementProposal,
     IAddressTagJudgementQuery,
+    IAddressTagRecordedChange,
     IDatabaseService,
     ISystemLogService
 } from '@/types';
@@ -38,8 +43,10 @@ import {
     ADDRESS_TAG_JUDGEMENT_EVIDENCE_KINDS,
     ADDRESS_TAG_JUDGEMENT_LIMITS
 } from '@/types';
-import { toVerifiedBase58 } from '../../../lib/tron-address.js';
+import { isBase58Address, toVerifiedBase58 } from '../../../lib/tron-address.js';
 import { AddressTagJudgementStore } from './AddressTagJudgementStore.js';
+import { describeRecordedChange } from './describeRecordedChange.js';
+import type { IAddressTagChangeRecorder } from './IAddressTagChangeRecorder.js';
 import { requireTagText } from './requireTagText.js';
 
 /** A TRON transaction hash: 64 hexadecimal characters. */
@@ -67,9 +74,10 @@ export interface IAddressTagJudgementLedgerDependencies {
  * Validates judgements and stores them through the append-only store.
  *
  * The module constructs one instance in `init()` and hands the same instance
- * to the admin controller, the AI tools, and the tag-change curation type.
+ * to the tag service, the admin controller, the AI tools, and the curation
+ * types.
  */
-export class AddressTagJudgementLedger implements IAddressTagJudgementLedger {
+export class AddressTagJudgementLedger implements IAddressTagJudgementLedger, IAddressTagChangeRecorder {
     private readonly store: AddressTagJudgementStore;
     private readonly logger: ISystemLogService;
 
@@ -163,10 +171,43 @@ export class AddressTagJudgementLedger implements IAddressTagJudgementLedger {
     }
 
     /**
+     * Record one tag change that has already happened.
+     *
+     * It skips `validateJudgement` on purpose. The tag service has validated
+     * the tag, and it accepts an address on its shape alone, so refusing a bad
+     * checksum here would leave a stored tag with no record of its change. No
+     * log line is written, because the tag service already logs its changes.
+     *
+     * @param address - The address whose tag changed.
+     * @param change - What happened.
+     * @param author - The admin, machine source, or job that changed it.
+     * @param at - When the tag was written, so the entry carries the same time.
+     */
+    public async recordChange(address: string, change: IAddressTagRecordedChange, author: IAddressTagJudgementAuthor, at: Date): Promise<void> {
+        await this.store.insert({
+            address,
+            // A rename is filed under both texts, so filtering the ledger by
+            // either one finds it.
+            tags: change.previousTag === undefined ? [change.tag] : [change.previousTag, change.tag],
+            decision: 'change',
+            reasoning: describeRecordedChange(change),
+            evidence: [],
+            supersedes: [],
+            author,
+            change
+        }, at);
+    }
+
+    /**
      * Read one address's ledger, newest entry first, with each entry on the
      * page marked when a later entry revised it. Entries from rejected
      * proposals are left out unless asked for, and `total` counts only what
      * the query can return.
+     *
+     * An address with a wrong checksum is refused only when nothing matches.
+     * `recordChange` can file an entry under one, and that entry must stay
+     * readable. Without a match the text is most likely mistyped or invented,
+     * and an empty page would read as "nothing was ever decided here".
      *
      * @param query - The address, an optional tag filter, whether to include
      *   rejected proposals, and the page window.
@@ -174,13 +215,18 @@ export class AddressTagJudgementLedger implements IAddressTagJudgementLedger {
      */
     public async getJudgements(query: IAddressTagJudgementQuery): Promise<IAddressTagJudgementPage> {
         const raw = (query ?? {}) as unknown as Record<string, unknown>;
-        const address = requireAddress(raw.address, 'address');
+        const text = typeof raw.address === 'string' ? raw.address.trim() : '';
+        const checksumFails = isBase58Address(text) && toVerifiedBase58(text) === null;
+        const address = checksumFails ? text : requireAddress(raw.address, 'address');
         const tag = raw.tag === undefined || raw.tag === null || raw.tag === ''
             ? undefined
             : wrapTagError(() => requireTagText(String(raw.tag), { allowReserved: true }));
         const limit = clampWhole(raw.limit, ADDRESS_TAG_JUDGEMENT_LIMITS.pageDefault, 1, ADDRESS_TAG_JUDGEMENT_LIMITS.pageMax);
         const skip = clampWhole(raw.skip, 0, 0, Number.MAX_SAFE_INTEGER);
         const page = await this.store.findPage(address, tag, raw.includeRejected === true, limit, skip);
+        if (checksumFails && page.total === 0) {
+            requireAddress(raw.address, 'address');
+        }
         const supersededBy = await this.store.findSuperseding(address, page.judgements.map((judgement) => judgement.id));
         return { address, judgements: page.judgements, total: page.total, supersededBy };
     }

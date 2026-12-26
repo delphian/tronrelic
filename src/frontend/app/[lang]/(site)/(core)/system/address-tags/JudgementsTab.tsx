@@ -6,7 +6,8 @@
  *
  * The ledger records why tags on an address were added, removed, or left
  * alone, so the next investigator, person or agent, does not undo a decision
- * without new evidence. This tab is the only place a person reads it; AI
+ * without new evidence. It also holds an automatic entry for every tag change,
+ * so what an address was tagged as before can still be read here. This tab is the only place a person reads it; AI
  * agents read it through the `address-tags-get-ledger` tool.
  *
  * Like the other /system address-tags tabs, it fetches over the admin API when
@@ -187,7 +188,9 @@ export function JudgementsTab({ address, onAddressChange }: IJudgementsTabProps)
         setSupersedes((current) => current.filter((item) => item !== id));
     }, []);
 
-    const standingCount = judgements.filter((judgement) => !supersededBy[judgement.id]?.length).length;
+    // Automatic change entries are facts rather than decisions, so they are not
+    // counted among the judgements that still stand.
+    const standingCount = judgements.filter((judgement) => judgement.decision !== 'change' && !supersededBy[judgement.id]?.length).length;
 
     return (
         <Stack gap="md">
@@ -198,11 +201,11 @@ export function JudgementsTab({ address, onAddressChange }: IJudgementsTabProps)
             {address && (
                 <Panel
                     title="Judgement ledger"
-                    meta={total === 0 ? 'No judgements recorded yet' : `${total} entries, newest first; ${standingCount} shown still stand`}
+                    meta={total === 0 ? 'Nothing recorded yet' : `${total} entries, newest first; ${standingCount} judgements shown still stand`}
                 >
                     {judgements.length === 0 ? (
                         <div className={pageStyles.placeholder}>
-                            {loading ? 'Loading judgements…' : 'Nobody has recorded why this address carries the tags it does.'}
+                            {loading ? 'Loading judgements…' : 'No tag change or judgement has been recorded for this address.'}
                         </div>
                     ) : (
                         <Stack gap="sm">

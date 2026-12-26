@@ -15,6 +15,10 @@
  * `(address, tag)` assignment, unique-indexed on the pair. Mongo is chosen
  * over ClickHouse because tags are a mutable CRUD entity set, not an
  * append-only analytics stream.
+ *
+ * That collection holds only the current state, so every write path also
+ * records what it changed through the injected change recorder, which keeps a
+ * permanent entry in the address's ledger.
  */
 
 import type {
@@ -26,10 +30,12 @@ import type {
     IAddressTagDefinitionSyncResult,
     IAddressTagDeleteByTagResult,
     IAddressTagGroup,
+    IAddressTagJudgementAuthor,
     IAddressTagListQuery,
     IAddressTagManualExpiry,
     IAddressTagPair,
     IAddressTagPrefixQuery,
+    IAddressTagRecordedChange,
     IAddressTagRename,
     IAddressTagSearchQuery,
     IAddressTagService,
@@ -43,6 +49,8 @@ import type {
 } from '@/types';
 import { ADDRESS_TAG_BATCH_LIMIT } from '@/types';
 import { AddressTagDefinitionStore } from './AddressTagDefinitionStore.js';
+import { MANUAL_CLAIM } from './describeRecordedChange.js';
+import type { IAddressTagChangeRecorder } from './IAddressTagChangeRecorder.js';
 import { hasExpired, requireExpiryDays, requireManualExpiry, requireObservedAt } from './requireManualExpiry.js';
 import { RESERVED_TAG_PREFIXES, requireTagText } from './requireTagText.js';
 
@@ -87,10 +95,10 @@ const MAX_MEANING_LENGTH = 500;
 const DELETE_WRITE_CONCURRENCY = 50;
 
 /**
- * Named as the source on the log line for an expired human claim, where a
- * machine claim names its source id, so both kinds read alike in the log.
+ * Recorded as the author of a change made because an expiry passed, so a
+ * reader can tell it from a source or an admin deciding to remove the tag.
  */
-const MANUAL_CLAIM_LABEL = 'manual';
+const EXPIRY_AUTHOR_ID = 'system:expiry';
 
 /** Default and maximum page sizes for vocabulary and search reads. */
 const DEFAULT_LIST_LIMIT = 100;
@@ -213,6 +221,8 @@ export interface IAddressTagServiceDependencies {
     database: IDatabaseService;
     /** Module-scoped logger for mutation audit lines. */
     logger: ISystemLogService;
+    /** Where every tag change is permanently recorded; the module passes its judgement ledger. */
+    changeRecorder: IAddressTagChangeRecorder;
 }
 
 /**
@@ -228,11 +238,13 @@ export class AddressTagService implements IAddressTagService {
     private readonly database: IDatabaseService;
     private readonly logger: ISystemLogService;
     private readonly definitions: AddressTagDefinitionStore;
+    private readonly changeRecorder: IAddressTagChangeRecorder;
 
     /** Private so construction can only happen through `setDependencies`, guaranteeing a single shared instance. */
     private constructor(deps: IAddressTagServiceDependencies) {
         this.database = deps.database;
         this.logger = deps.logger;
+        this.changeRecorder = deps.changeRecorder;
         this.definitions = new AddressTagDefinitionStore(deps.database);
     }
 
@@ -382,7 +394,18 @@ export class AddressTagService implements IAddressTagService {
                         { upsert: true }
                     );
                 }
-                changes.push(this.describeCreate(pair, existing, now, expiry));
+                const change = this.describeCreate(pair, existing, now, expiry);
+                changes.push(change);
+                if (change.outcome !== 'unchanged') {
+                    await this.recordChange(
+                        pair.address,
+                        change.outcome === 'expiry-changed'
+                            ? { kind: 'expiry-changed', tag: pair.tag, claim: MANUAL_CLAIM, expiry: change.manualExpiry, previousExpiry: existing?.manualExpiry ?? null }
+                            : { kind: 'added', tag: pair.tag, claim: MANUAL_CLAIM, expiry: change.manualExpiry },
+                        this.humanAuthor(actor),
+                        now
+                    );
+                }
             }
             this.logger.info({ actor: actor ?? UNATTRIBUTED_ACTOR, requested: pairs.length, changes }, 'Address tags created');
             stored = await this.findPairs(pairs);
@@ -628,6 +651,12 @@ export class AddressTagService implements IAddressTagService {
                     oldDocumentActive: released.active,
                     oldDocumentSources: source.sources ?? []
                 });
+                await this.recordChange(
+                    rename.address,
+                    { kind: 'renamed', tag: rename.newTag, previousTag: rename.oldTag, claim: MANUAL_CLAIM, stillLive: released.active },
+                    this.humanAuthor(actor),
+                    now
+                );
                 continue;
             }
             // Plain rename: no collision and nothing but the human claim on
@@ -639,6 +668,12 @@ export class AddressTagService implements IAddressTagService {
                 { $set: { tag: rename.newTag, manual: true, active: true, updatedAt: now } }
             );
             changes.push({ ...rename, outcome: 'renamed', createdAt: source.createdAt });
+            await this.recordChange(
+                rename.address,
+                { kind: 'renamed', tag: rename.newTag, previousTag: rename.oldTag, claim: MANUAL_CLAIM, stillLive: false },
+                this.humanAuthor(actor),
+                now
+            );
         }
         this.logger.info({ actor: actor ?? UNATTRIBUTED_ACTOR, requested: cleaned.length, changes }, 'Address tags renamed');
         return this.findPairs(cleaned.map((rename) => ({ address: rename.address, tag: rename.newTag })));
@@ -649,7 +684,7 @@ export class AddressTagService implements IAddressTagService {
         const pairs = this.normalizePairs(tags);
         let deleted = 0;
         if (pairs.length > 0) {
-            const outcome = await this.clearHumanClaims(pairs);
+            const outcome = await this.clearHumanClaims(pairs, actor);
             deleted = outcome.deleted;
             this.logger.info({ actor: actor ?? UNATTRIBUTED_ACTOR, requested: pairs.length, deleted, changes: outcome.changes }, 'Address tags deleted');
         }
@@ -675,7 +710,7 @@ export class AddressTagService implements IAddressTagService {
                 .sort({ tag: 1, address: 1 })
                 .toArray();
             const pairs = docs.map((doc) => ({ address: doc.address, tag: doc.tag }));
-            const outcome = await this.clearHumanClaims(pairs, docs);
+            const outcome = await this.clearHumanClaims(pairs, actor, docs);
             result.matched = pairs.length;
             result.deleted = outcome.deleted;
             result.retained = outcome.retained;
@@ -706,6 +741,7 @@ export class AddressTagService implements IAddressTagService {
      * from that address even when the human claim on it is gone.
      *
      * @param pairs - Validated, deduplicated pairs to act on.
+     * @param actor - Who asked for the delete, named in each ledger entry.
      * @param known - Documents already loaded for those pairs, when the caller
      *                resolved the pairs from a query of its own. The tag-wide
      *                delete supplies them so this method does not read back a
@@ -718,6 +754,7 @@ export class AddressTagService implements IAddressTagService {
      */
     private async clearHumanClaims(
         pairs: IAddressTagPair[],
+        actor: string | undefined,
         known?: IAddressTagDocument[]
     ): Promise<{ deleted: number; retained: number; changes: IAddressTagDeleteLogEntry[] }> {
         const collection = this.database.getCollection<IAddressTagDocument>(ADDRESS_TAGS_COLLECTION);
@@ -755,6 +792,14 @@ export class AddressTagService implements IAddressTagService {
                     changes[index] = removed > 0
                         ? { ...pair, outcome: 'deleted', createdAt: doc.createdAt, active: false, sources }
                         : { ...pair, outcome: 'not-found' };
+                    if (removed > 0) {
+                        await this.recordChange(
+                            pair.address,
+                            { kind: 'removed', tag: pair.tag, claim: MANUAL_CLAIM, stillLive: false },
+                            this.humanAuthor(actor),
+                            now
+                        );
+                    }
                     return;
                 }
                 const active = this.computeActive(false, sources);
@@ -764,6 +809,12 @@ export class AddressTagService implements IAddressTagService {
                 );
                 if (doc.manual === true) {
                     deleted += 1;
+                    await this.recordChange(
+                        pair.address,
+                        { kind: 'removed', tag: pair.tag, claim: MANUAL_CLAIM, stillLive: active },
+                        this.humanAuthor(actor),
+                        now
+                    );
                 }
                 if (active) {
                     retained += 1;
@@ -835,6 +886,10 @@ export class AddressTagService implements IAddressTagService {
         // newer one just wrote and expire the tag early. Resolving against
         // what the batch last wrote keeps the date moving one way only.
         const appliedByKey = new Map<string, Date>();
+        // Which pairs this source holds live as the pass goes on. A feed
+        // repeats its whole list on every run, so only a pair that was not
+        // live a moment ago is recorded as added; a refresh is not a change.
+        const currentlyLive = new Set(liveKeys);
         for (const assertion of valid) {
             const key = this.pairKey(assertion.address, assertion.tag);
             // Counted as asserted whatever happens below, so a snapshot does
@@ -852,12 +907,27 @@ export class AddressTagService implements IAddressTagService {
             appliedByKey.set(key, observedAt);
             if (assertion.expiresAfterDays !== undefined && hasExpired(observedAt, assertion.expiresAfterDays, now)) {
                 result.expired += 1;
-                if (held && liveKeys.has(key) && await this.withdrawSourceElement(held, sourceId, now, observedAt)) {
+                if (held && currentlyLive.has(key) && await this.withdrawSourceElement(held, sourceId, now, 'expired', observedAt)) {
+                    currentlyLive.delete(key);
                     this.logExpired(held.address, held.tag, sourceId, observedAt, assertion.expiresAfterDays);
                     result.withdrawn += 1;
                 }
             } else {
                 const refreshed = await this.applyAssertion(assertion, sourceId, observedAt, now);
+                if (!currentlyLive.has(key)) {
+                    currentlyLive.add(key);
+                    await this.recordChange(
+                        assertion.address,
+                        {
+                            kind: 'added',
+                            tag: assertion.tag,
+                            claim: sourceId,
+                            expiry: assertion.expiresAfterDays === undefined ? null : { observedAt, expiresAfterDays: assertion.expiresAfterDays }
+                        },
+                        { kind: 'system', id: sourceId },
+                        now
+                    );
+                }
                 if (refreshed) {
                     result.refreshed += 1;
                 } else {
@@ -877,16 +947,17 @@ export class AddressTagService implements IAddressTagService {
             keysToWithdraw = [...liveKeys].filter((key) => !assertedKeys.has(key));
         } else {
             const revocations = this.validateAssertions(withdrawn ?? [], sourceId, result, now);
-            keysToWithdraw = revocations
-                .map((item) => this.pairKey(item.address, item.tag))
-                .filter((key) => liveKeys.has(key));
+            // Deduplicated, because a revocation repeated in one batch is one
+            // withdrawal and must be counted and recorded once.
+            keysToWithdraw = [...new Set(revocations.map((item) => this.pairKey(item.address, item.tag)))]
+                .filter((key) => liveKeys.has(key) && currentlyLive.has(key));
         }
         for (const key of keysToWithdraw) {
             const doc = heldByKey.get(key);
             if (!doc) {
                 continue;
             }
-            if (await this.withdrawSourceElement(doc, sourceId, now)) {
+            if (await this.withdrawSourceElement(doc, sourceId, now, 'removed')) {
                 result.withdrawn += 1;
             }
         }
@@ -929,7 +1000,7 @@ export class AddressTagService implements IAddressTagService {
                     // above keeps its evidence. Liveness comes from stored
                     // state, which also settles a document whose second
                     // source expires in the same run.
-                    if (await this.withdrawSourceElement(candidate, element.id, now, new Date(element.observedAt))) {
+                    if (await this.withdrawSourceElement(candidate, element.id, now, 'expired', new Date(element.observedAt))) {
                         this.logExpired(candidate.address, candidate.tag, element.id, element.observedAt, element.expiresAfterDays);
                         expired += 1;
                     }
@@ -965,7 +1036,7 @@ export class AddressTagService implements IAddressTagService {
                 hasExpired(expiry.observedAt, expiry.expiresAfterDays, now) &&
                 await this.withdrawExpiredManualClaim(candidate, expiry, now)
             ) {
-                this.logExpired(candidate.address, candidate.tag, MANUAL_CLAIM_LABEL, expiry.observedAt, expiry.expiresAfterDays);
+                this.logExpired(candidate.address, candidate.tag, MANUAL_CLAIM, expiry.observedAt, expiry.expiresAfterDays);
                 expired += 1;
             }
         }
@@ -975,7 +1046,9 @@ export class AddressTagService implements IAddressTagService {
     /**
      * Remove one expired human claim, with the same result as an admin
      * deleting it: a document that holds nothing else is removed, and one a
-     * machine source has asserted stays for the source.
+     * machine source has asserted stays for the source. The withdrawal is
+     * recorded in the address's ledger, which is then the only place the tag
+     * can still be read once its document is gone.
      *
      * Every write is conditional on the expiry the sweep judged, because an
      * admin can renew or lift it between the read and the write, and that
@@ -997,6 +1070,7 @@ export class AddressTagService implements IAddressTagService {
         };
         const removed = await collection.deleteOne({ ...judged, sources: { $size: 0 } });
         let withdrawn = (removed.deletedCount ?? 0) > 0;
+        let stillLive = false;
         if (!withdrawn) {
             const cleared = await collection.updateOne(judged, { $set: { manual: false, updatedAt: now }, $unset: { manualExpiry: '' } });
             withdrawn = cleared.matchedCount > 0;
@@ -1004,11 +1078,20 @@ export class AddressTagService implements IAddressTagService {
                 // Liveness comes from the document as it stands now, and the
                 // `manual: false` test leaves alone a claim added since.
                 const stored = (await collection.findOne({ address: doc.address, tag: doc.tag })) ?? doc;
+                stillLive = this.computeActive(false, stored.sources ?? []);
                 await collection.updateOne(
                     { address: doc.address, tag: doc.tag, manual: false },
-                    { $set: { active: this.computeActive(false, stored.sources ?? []) } }
+                    { $set: { active: stillLive } }
                 );
             }
+        }
+        if (withdrawn) {
+            await this.recordChange(
+                doc.address,
+                { kind: 'expired', tag: doc.tag, claim: MANUAL_CLAIM, stillLive, expiry },
+                { kind: 'system', id: EXPIRY_AUTHOR_ID },
+                now
+            );
         }
         return withdrawn;
     }
@@ -1235,6 +1318,8 @@ export class AddressTagService implements IAddressTagService {
      * @param doc - The stored document as loaded by the caller, used only to address it.
      * @param sourceId - The source whose element is being withdrawn.
      * @param now - The reconcile pass's single timestamp.
+     * @param kind - Whether the source withdrew the tag or its expiry passed,
+     *   which the ledger entry states.
      * @param observedNoLaterThan - The observation time that justified the
      *   withdrawal, when the decision rested on one. A source revoking its
      *   own claim omits it, because that holds however fresh the evidence is.
@@ -1245,6 +1330,7 @@ export class AddressTagService implements IAddressTagService {
         doc: IAddressTagDocument,
         sourceId: string,
         now: Date,
+        kind: 'removed' | 'expired',
         observedNoLaterThan?: Date
     ): Promise<boolean> {
         const collection = this.database.getCollection<IAddressTagDocument>(ADDRESS_TAGS_COLLECTION);
@@ -1258,12 +1344,50 @@ export class AddressTagService implements IAddressTagService {
             { arrayFilters: [element] }
         );
         const stored = (await collection.findOne({ address: doc.address, tag: doc.tag })) ?? doc;
+        const stillLive = this.computeActive(stored.manual === true, stored.sources ?? []);
         await collection.updateOne(
             { address: doc.address, tag: doc.tag },
-            { $set: { active: this.computeActive(stored.manual === true, stored.sources ?? []), updatedAt: now } }
+            { $set: { active: stillLive, updatedAt: now } }
         );
         const mine = (stored.sources ?? []).find((item) => item.id === sourceId);
-        return mine?.withdrawnAt !== undefined && new Date(mine.withdrawnAt).getTime() === now.getTime();
+        const withdrawn = mine?.withdrawnAt !== undefined && new Date(mine.withdrawnAt).getTime() === now.getTime();
+        if (withdrawn) {
+            await this.recordChange(
+                doc.address,
+                { kind, tag: doc.tag, claim: sourceId, stillLive },
+                { kind: 'system', id: kind === 'expired' ? EXPIRY_AUTHOR_ID : sourceId },
+                now
+            );
+        }
+        return withdrawn;
+    }
+
+    /**
+     * Record one tag change in the address's ledger, straight after the write
+     * it describes. Recording per write rather than per batch means a batch
+     * that fails partway still leaves an entry for every tag it changed.
+     *
+     * A failure here is logged and not thrown. The tag has already changed, so
+     * throwing would report a completed change as failed and would stop a
+     * sanctions reconcile over its history. The error entry carries the whole
+     * change, so an admin can add the missing record by hand.
+     *
+     * @param address - The address whose tag changed.
+     * @param change - What happened to the tag.
+     * @param author - The admin, machine source, or job that changed it.
+     * @param at - The time the write was stamped with.
+     */
+    private async recordChange(address: string, change: IAddressTagRecordedChange, author: IAddressTagJudgementAuthor, at: Date): Promise<void> {
+        try {
+            await this.changeRecorder.recordChange(address, change, author, at);
+        } catch (error) {
+            this.logger.error({ error, address, change, author, at }, 'Address tag changed but the change was not recorded in its ledger');
+        }
+    }
+
+    /** Name the admin behind a human write, falling back to the same word the log lines use when the caller named no one. */
+    private humanAuthor(actor: string | undefined): IAddressTagJudgementAuthor {
+        return { kind: 'admin', id: actor ?? UNATTRIBUTED_ACTOR };
     }
 
     /**

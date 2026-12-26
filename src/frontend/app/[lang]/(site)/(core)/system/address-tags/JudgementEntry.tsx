@@ -7,12 +7,14 @@
  * An entry is read by an admin deciding whether a tag is right, so it shows
  * the decision and whether it still stands before the reasoning: a superseded
  * entry is history, and reading it as current is the mistake the ledger
- * exists to prevent.
+ * exists to prevent. An entry recorded automatically when a tag changed shows
+ * what happened instead, and offers no revise control because it holds no
+ * opinion to revise.
  */
 
 import type { ReactNode } from 'react';
 import { CornerDownRight } from 'lucide-react';
-import type { AddressTagJudgementDecision, IAddressTagJudgementEvidence, IAddressTagJudgementProposal } from '@/types';
+import type { IAddressTagJudgementEvidence, IAddressTagJudgementProposal, IAddressTagRecordedChange } from '@/types';
 import { Badge, type BadgeTone } from '../../../../../../components/ui/Badge';
 import { Button } from '../../../../../../components/ui/Button';
 import { ClientTime } from '../../../../../../components/ui/ClientTime';
@@ -21,12 +23,22 @@ import type { IAddressTagJudgementView } from '../../../../../../modules/address
 import styles from './JudgementsTab.module.scss';
 
 /** Badge tone per decision, so a withdrawal and an assertion read apart at a glance. */
-const DECISION_TONES: Record<AddressTagJudgementDecision, BadgeTone> = {
+const DECISION_TONES: Record<IAddressTagJudgementView['decision'], BadgeTone> = {
     assert: 'success',
     withdraw: 'danger',
     hedge: 'warning',
     challenge: 'warning',
-    note: 'neutral'
+    note: 'neutral',
+    change: 'info'
+};
+
+/** Badge label per kind of recorded change, so the list can be scanned without reading each sentence. */
+const CHANGE_LABELS: Record<IAddressTagRecordedChange['kind'], string> = {
+    added: 'tag added',
+    removed: 'tag removed',
+    renamed: 'tag renamed',
+    expired: 'tag expired',
+    'expiry-changed': 'expiry changed'
 };
 
 /**
@@ -97,8 +109,10 @@ export function JudgementEntry({ judgement, supersededBy, isRevising, onRevise }
         <li className={standing ? styles.entry : `${styles.entry} ${styles['entry--superseded']}`}>
             <div className={styles.entry__header}>
                 <div className={styles.badge_row}>
-                    <Badge tone={DECISION_TONES[judgement.decision]}>{judgement.decision}</Badge>
-                    <Badge tone="neutral">{judgement.confidence} confidence</Badge>
+                    <Badge tone={DECISION_TONES[judgement.decision]}>
+                        {judgement.change ? CHANGE_LABELS[judgement.change.kind] : judgement.decision}
+                    </Badge>
+                    {judgement.confidence && <Badge tone="neutral">{judgement.confidence} confidence</Badge>}
                     {!standing && <Badge tone="neutral">superseded</Badge>}
                     {judgement.proposal && (
                         <Badge tone={PROPOSAL_OUTCOME_TONES[judgement.proposal.outcome]}>
@@ -109,7 +123,7 @@ export function JudgementEntry({ judgement, supersededBy, isRevising, onRevise }
                         <span key={tag} className="chip">{tag}</span>
                     ))}
                 </div>
-                {standing && (
+                {standing && judgement.decision !== 'change' && (
                     <Button
                         variant="ghost"
                         icon={<CornerDownRight size={16} />}

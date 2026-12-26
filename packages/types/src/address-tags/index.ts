@@ -41,6 +41,7 @@ export type { IAddressTagJudgementEvidence } from './IAddressTagJudgementEvidenc
 export type { IAddressTagJudgementAuthor } from './IAddressTagJudgementAuthor.js';
 export type { IAddressTagJudgementProposal } from './IAddressTagJudgementProposal.js';
 export type { IAddressTagJudgementInput } from './IAddressTagJudgementInput.js';
+export type { IAddressTagRecordedChange } from './IAddressTagRecordedChange.js';
 export type { IAddressTagJudgement } from './IAddressTagJudgement.js';
 export type { IAddressTagJudgementQuery } from './IAddressTagJudgementQuery.js';
 export type { IAddressTagJudgementPage } from './IAddressTagJudgementPage.js';

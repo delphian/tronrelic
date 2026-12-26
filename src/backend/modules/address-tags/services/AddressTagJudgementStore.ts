@@ -5,10 +5,13 @@
  * alone. The ledger only works if past reasoning cannot quietly change, so this
  * class can insert and read entries and has no method that updates or deletes
  * one. A decision is revised by inserting a new entry that lists the old one in
- * `supersedes`.
+ * `supersedes`. The automatic record of each tag change is stored in the same
+ * collection, so one read returns an address's changes and the reasons for
+ * them in order.
  *
- * This class only stores. `AddressTagService` validates every entry before it
- * reaches here, so addresses and tags are still checked in one place.
+ * This class only stores. `AddressTagJudgementLedger` validates every judgement
+ * before it reaches here, and `AddressTagService` validates the tags in a
+ * recorded change.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -96,8 +99,11 @@ export class AddressTagJudgementStore {
             filter['proposal.outcome'] = { $ne: 'rejected' };
         }
         const collection = this.database.getCollection<IAddressTagJudgementDocument>(ADDRESS_TAG_JUDGEMENTS_COLLECTION);
+        // Changes written in one batch share a timestamp. The entry's own id is
+        // random, so it cannot order them; `_id` rises with each insert, which
+        // keeps a chain of renames in the order it happened.
         const docs = await collection.find(filter, { projection: { _id: 0 } })
-            .sort({ createdAt: -1, id: -1 })
+            .sort({ createdAt: -1, _id: -1 })
             .skip(skip)
             .limit(limit)
             .toArray();
@@ -106,9 +112,11 @@ export class AddressTagJudgementStore {
     }
 
     /**
-     * Which of the given ids are entries on this address. Used to refuse a
+     * Which of the given ids are judgements on this address. Used to refuse a
      * `supersedes` list that names an entry that does not exist or belongs to
-     * another address, which would make the link meaningless.
+     * another address, which would make the link meaningless. An automatic
+     * `change` entry does not count: it states what happened, and no later
+     * view can revise that.
      *
      * @param address - Validated base58 address.
      * @param ids - Candidate entry ids.
@@ -118,7 +126,7 @@ export class AddressTagJudgementStore {
         let found: string[] = [];
         if (ids.length > 0) {
             const collection = this.database.getCollection<IAddressTagJudgementDocument>(ADDRESS_TAG_JUDGEMENTS_COLLECTION);
-            const docs = await collection.find({ address, id: { $in: ids } }, { projection: { _id: 0, id: 1 } }).toArray();
+            const docs = await collection.find({ address, id: { $in: ids }, decision: { $ne: 'change' } }, { projection: { _id: 0, id: 1 } }).toArray();
             found = docs.map((doc) => doc.id);
         }
         return found;
@@ -171,10 +179,11 @@ function toJudgement(doc: IAddressTagJudgementDocument): IAddressTagJudgement {
         decision: doc.decision,
         reasoning: doc.reasoning,
         evidence: doc.evidence ?? [],
-        confidence: doc.confidence,
+        ...(doc.confidence ? { confidence: doc.confidence } : {}),
         supersedes: doc.supersedes ?? [],
         author: doc.author,
         ...(doc.proposal ? { proposal: doc.proposal } : {}),
+        ...(doc.change ? { change: doc.change } : {}),
         createdAt: doc.createdAt
     };
 }
