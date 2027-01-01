@@ -68,23 +68,27 @@ function hasSameInputs(
 /**
  * Extend the earlier changes with every change found in the recorded days.
  *
- * A change counts only once the next recorded day holds the same values,
- * because a stored reading can be wrong for hours. The readings from
+ * A change counts only once the next recorded day has ended with the same
+ * values, because a stored reading can be wrong for hours. The readings from
  * 2025-10-21 19:50 to 2025-10-22 04:10 UTC hold the energy of a transfer to a
- * first-time recipient as the standard figure. A real change comes from a TRON
- * vote and lasts, so this reports it a day late and never misses it.
+ * first-time recipient as the standard figure, so until 04:10 the unfinished
+ * second day agreed with the first. A real change comes from a TRON vote and
+ * lasts, so this reports it late and never misses it.
  *
  * @param days - Recorded days, oldest first.
+ * @param today - The current UTC day, as `YYYY-MM-DD`, which cannot confirm a
+ *   change because its last reading is not in yet.
  * @returns Every change, and the newest recorded day that still matches the
  *   last one, so an unconfirmed day is never given the old cost. With no
  *   matching day, the history ends on the day of the last change.
  */
-export function buildTransferCostHistory(days: readonly ITransferCostDay[]): IUsdtTransferCostHistory {
+export function buildTransferCostHistory(days: readonly ITransferCostDay[], today: string): IUsdtTransferCostHistory {
     const steps = [...STEPS_BEFORE_RECORDS];
     for (const [index, entry] of days.entries()) {
         const current = steps[steps.length - 1];
         const next = days[index + 1];
-        if (entry.day > current.from && !hasSameInputs(entry, current) && next && hasSameInputs(entry, next)) {
+        const isConfirmed = next !== undefined && next.day < today && hasSameInputs(entry, next);
+        if (entry.day > current.from && !hasSameInputs(entry, current) && isConfirmed) {
             steps.push(toStep(entry.day, entry.transferEnergy, entry.energyPriceSun));
         }
     }
@@ -137,6 +141,6 @@ export class UsdtTransferCostHistory {
                 days.push({ day, transferEnergy, energyPriceSun });
             }
         }
-        return buildTransferCostHistory(days);
+        return buildTransferCostHistory(days, new Date().toISOString().slice(0, 10));
     }
 }
