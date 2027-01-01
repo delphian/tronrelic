@@ -12,6 +12,8 @@ import { systemRouter } from './system.router.js';
 import { configRouter } from './config.router.js';
 import { chainParametersRouter } from './chain-parameters.router.js';
 import { ChainParametersService } from '../../modules/chain-parameters/index.js';
+import { usdtParametersRouter } from './usdt-parameters.router.js';
+import { UsdtTransferCostHistory } from '../../modules/usdt-parameters/UsdtTransferCostHistory.js';
 import { widgetRouter } from './widget.router.js';
 import { sitemapRouter } from './sitemap.router.js';
 import type { SitemapPageLister } from './sitemap.router.js';
@@ -59,7 +61,8 @@ export function createApiRouter(
   router.use('/live', liveRouter(database));
   router.use('/tokens', tokensRouter(database));
   router.use('/admin/system', systemRouter(database));
-  router.use('/sitemap-data', sitemapRouter(hookRegistry, listSitemapPages));
+  router.use('/usdt-parameters', usdtParametersRouter(new UsdtTransferCostHistory(database)));
+  router.use('/sitemap-data',sitemapRouter(hookRegistry, listSitemapPages));
 
   // Note: Menu, Pages, and Database (migrations) routers are mounted directly
   // by their respective modules in bootstrap (apps/backend/src/index.ts) to follow

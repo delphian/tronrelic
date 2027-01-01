@@ -1,0 +1,61 @@
+/**
+ * @fileoverview Tests for the USDT transfer cost history: how recorded days
+ * extend the changes entered from TRON's governance record, and how the two
+ * collections are joined.
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import type { IDatabaseService } from '@/types';
+import { buildTransferCostHistory, UsdtTransferCostHistory } from '../UsdtTransferCostHistory.js';
+
+describe('buildTransferCostHistory', () => {
+    it('adds no step while the recorded values match the last earlier change', () => {
+        const history = buildTransferCostHistory([
+            { day: '2025-10-13', transferEnergy: 64_285, energyPriceSun: 100 },
+            { day: '2027-01-01', transferEnergy: 64_285, energyPriceSun: 100 }
+        ]);
+
+        expect(history.steps.map(step => [step.from, Number(step.costTrx.toFixed(2)), step.proposalId])).toEqual([
+            ['2022-12-04', 6.15, 79],
+            ['2023-02-05', 13.4, 83],
+            ['2024-09-19', 13.5, 95],
+            ['2025-08-29', 6.43, 104]
+        ]);
+        expect(history.asOf).toBe('2027-01-01');
+    });
+
+    it('adds a step, with no proposal, on the first day a recorded value differs', () => {
+        const history = buildTransferCostHistory([
+            { day: '2027-02-01', transferEnergy: 64_285, energyPriceSun: 100 },
+            { day: '2027-02-02', transferEnergy: 64_285, energyPriceSun: 50 },
+            { day: '2027-02-03', transferEnergy: 64_285, energyPriceSun: 50 }
+        ]);
+
+        expect(history.steps).toHaveLength(5);
+        expect(history.steps[4]).toEqual({ from: '2027-02-02', transferEnergy: 64_285, energyPriceSun: 50, costTrx: 3.21425 });
+    });
+
+    it('ends on the last earlier change when nothing is recorded', () => {
+        expect(buildTransferCostHistory([]).asOf).toBe('2025-08-29');
+    });
+});
+
+describe('UsdtTransferCostHistory', () => {
+    it('joins the two collections by day and skips a day missing either value', async () => {
+        const rows: Record<string, unknown[]> = {
+            usdtParameters: [
+                { _id: '2027-01-01', transferEnergy: 64_285 },
+                { _id: '2027-01-02', transferEnergy: 70_000 }
+            ],
+            chainParameters: [{ _id: '2027-01-01', energyPriceSun: 100 }]
+        };
+        const database = {
+            getCollection: vi.fn((name: string) => ({ aggregate: () => ({ toArray: async () => rows[name] }) }))
+        } as unknown as IDatabaseService;
+
+        const history = await new UsdtTransferCostHistory(database).read();
+
+        expect(history.asOf).toBe('2027-01-01');
+        expect(history.steps).toHaveLength(4);
+    });
+});

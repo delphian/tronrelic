@@ -20,6 +20,8 @@ export type { IUsdtParameters } from './usdt-parameters/IUsdtParameters.js';
 export { USDT_CONTRACT_ADDRESS } from './usdt-parameters/IUsdtParameters.js';
 export type { IUsdtParametersService } from './usdt-parameters/IUsdtParametersService.js';
 export type { IUsdtParametersFetcher } from './usdt-parameters/IUsdtParametersFetcher.js';
+export type { IUsdtTransferCostHistory } from './usdt-parameters/IUsdtTransferCostHistory.js';
+export type { IUsdtTransferCostStep } from './usdt-parameters/IUsdtTransferCostStep.js';
 export type { ICacheService } from './services/ICacheService.js';
 export type { IServiceRegistry, IServiceWatchHandlers, ServiceWatchDisposer } from './services/IServiceRegistry.js';
 export type { ISignatureService } from './services/ISignatureService.js';
