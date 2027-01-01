@@ -15,6 +15,7 @@ export { ADMIN_GROUP_ID, isLoggedIn, isAnonymous, isInGroup, isAdmin, hasPrimary
 export type { IChainParameters } from './chain-parameters/IChainParameters.js';
 export type { IChainParametersService } from './chain-parameters/IChainParametersService.js';
 export type { IChainParametersFetcher } from './chain-parameters/IChainParametersFetcher.js';
+export type { IStakingHistoryPoint } from './chain-parameters/IStakingHistoryPoint.js';
 export type { IUsdtParameters } from './usdt-parameters/IUsdtParameters.js';
 export { USDT_CONTRACT_ADDRESS } from './usdt-parameters/IUsdtParameters.js';
 export type { IUsdtParametersService } from './usdt-parameters/IUsdtParametersService.js';
@@ -81,6 +82,8 @@ export type { IFigureListProps } from './ui/IFigureListProps.js';
 export type { IPriceRailTick } from './ui/IPriceRailTick.js';
 export type { IPriceRailMarker } from './ui/IPriceRailMarker.js';
 export type { IPriceRailProps } from './ui/IPriceRailProps.js';
+export type { ISparklinePoint } from './ui/ISparklinePoint.js';
+export type { ISparklineProps } from './ui/ISparklineProps.js';
 export type { IAdminPageProps } from './ui/IAdminPageProps.js';
 export type { IPaginationProps } from './ui/IPaginationProps.js';
 export type { IDatabaseService } from './database/IDatabaseService.js';

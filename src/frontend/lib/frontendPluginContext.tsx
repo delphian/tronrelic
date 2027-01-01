@@ -17,6 +17,7 @@ import { Card } from '../components/ui/Card';
 import { Panel } from '../components/ui/Panel';
 import { FigureList } from '../components/ui/FigureList';
 import { PriceRail } from '../components/ui/PriceRail';
+import { Sparkline } from '../components/ui/Sparkline';
 import { Badge } from '../components/ui/Badge';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Spinner } from '../components/ui/Spinner';
@@ -501,7 +502,8 @@ export function FrontendPluginContextProvider({ children }: { children: React.Re
         const charts: IChartComponents = {
             LineChart,
             BarChart,
-            PriceRail
+            PriceRail,
+            Sparkline
         };
 
         const system: ISystemComponents = {
@@ -641,7 +643,8 @@ export function createPluginContext(pluginId: string): IFrontendPluginContext {
     const charts: IChartComponents = {
         LineChart,
         BarChart,
-        PriceRail
+        PriceRail,
+        Sparkline
     };
 
     const system: ISystemComponents = {

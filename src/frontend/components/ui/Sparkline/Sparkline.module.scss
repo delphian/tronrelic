@@ -1,0 +1,43 @@
+/*
+ * Sparkline: a stretched line drawing with a dot on the newest reading.
+ *
+ * The height is fixed and the width follows the container, so the chart takes
+ * the same space before and after the page loads.
+ */
+
+.sparkline {
+    position: relative;
+    width: 100%;
+    height: var(--sparkline-height);
+}
+
+.drawing {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.area {
+    fill: var(--color-primary-alpha-15);
+    stroke: none;
+}
+
+/* The drawing is stretched sideways; without the fixed stroke the line would be stretched with it. */
+.line {
+    fill: none;
+    stroke: var(--color-primary);
+    stroke-width: var(--border-width-medium);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.end {
+    position: absolute;
+    width: var(--meter-height);
+    height: var(--meter-height);
+    transform: translate(-50%, -50%);
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+}

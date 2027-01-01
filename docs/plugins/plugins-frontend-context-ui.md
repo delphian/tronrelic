@@ -15,7 +15,7 @@ interface IFrontendPluginContext {
     pluginId: string;              // Used internally for namespacing events and API routes
     layout: ILayoutComponents;     // Page, PageHeader, AdminPage, Stack, Grid, Section, SubMenu
     ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Field, Skeleton, Spinner, IconSpriteScope, SpriteIcon, ClientTime, Tooltip, TronAddress, TronContractAddress, TronTransactionId, IconPickerModal, Table family, Link, Pagination
-    charts: IChartComponents;      // LineChart, BarChart, PriceRail
+    charts: IChartComponents;      // LineChart, BarChart, PriceRail, Sparkline
     system: ISystemComponents;     // SchedulerMonitor, CollectionBrowser, ClickHouseTableBrowser, SystemLogsMonitor, AiToolSchemaView (admin)
     api: IApiClient;               // get/post/put/patch/delete
     websocket: IWebSocketClient;   // socket + auto-prefixed helpers
@@ -177,8 +177,10 @@ return <context.ui.Link href={localize(`/blog/${post.slug}`)}>{post.title}</cont
 |-----------|-------|
 | `LineChart` | `series: { id, label, data: { date, value, max?, count? }[], color?, fill?, legendValue? }[]`, `title?`, `actions?`, `yAxisFormatter?`, `xAxisFormatter?`, `tooltipDateFormatter?`, `showLegend?`, `emptyLabel?`, `height?`, `minDate?`, `maxDate?`, `yAxisMin?`, `yAxisMax?`, `className?` |
 | `BarChart` | `series: { id, label, data: { date, value, metadata? }[], color?, legendValue? }[]`, `title?`, `actions?`, `mode?: 'normal'\|'widget'`, `yAxisFormatter?`, `xAxisFormatter?`, `showLegend?`, `emptyLabel?`, `height?`, `yAxisMin?`, `yAxisMax?`, `className?` |
-
 | `PriceRail` | `ticks: IPriceRailTick[]`, `markers: IPriceRailMarker[]`, `formatValue: (value) => string`, `bandLabel`, `unit`, `label` (all required) |
+| `Sparkline` | `points: ISparklinePoint[]` (each `{ x, value }`, ascending `x`) and `label` (both required), `className?` |
+
+`Sparkline` is a miniature line chart with no axes, labels, or tooltip, for showing the shape of a change beside its figure. Its vertical scale is zoomed to the readings, so print the range or the change in text next to it. It fills its container's width, holds no state, and renders from SSR data.
 
 `PriceRail` places listed values (ticks, such as a rate card's tiers) and observed values (markers, such as what buyers paid) on one linear scale, with the span from the lowest to the highest tick shaded. It knows nothing about units, so pass plain numbers in one unit and a `formatValue`. It holds no state and renders from SSR data. See [component-price-rail.md](../frontend/react/component-price-rail.md).
 

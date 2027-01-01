@@ -16,6 +16,7 @@ import type { IPanelProps } from '../ui/IPanelProps.js';
 import type { ILinkProps } from '../ui/ILinkProps.js';
 import type { IFigureListProps } from '../ui/IFigureListProps.js';
 import type { IPriceRailProps } from '../ui/IPriceRailProps.js';
+import type { ISparklineProps } from '../ui/ISparklineProps.js';
 import type { IAdminPageProps } from '../ui/IAdminPageProps.js';
 import type { IPaginationProps } from '../ui/IPaginationProps.js';
 import type { ITranslator } from '../localization/ITranslator.js';
@@ -1016,6 +1017,17 @@ export interface IChartComponents {
      * to use straight from SSR data.
      */
     PriceRail: ComponentType<IPriceRailProps>;
+
+    /**
+     * Sparkline — a miniature line chart with no axes, labels, or tooltip.
+     *
+     * Shows the shape of a change beside the figure it belongs to. Its
+     * vertical scale is zoomed to the readings, so print the range or the
+     * change in text next to it. Fills its container's width, and renders
+     * server-side with no client state, so it is safe to use straight from SSR
+     * data. Use `LineChart` when a reader needs to read values off the chart.
+     */
+    Sparkline: ComponentType<ISparklineProps>;
 }
 
 /**

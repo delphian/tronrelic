@@ -50,9 +50,9 @@ TRON transactions embed full contract data in blocks, eliminating the need for p
 TRON's energy-to-TRX conversion ratio changes based on network-wide staking activity. TronRelic's Chain Parameters Service polls these values every 10 minutes:
 
 - `totalEnergyLimit` - Total network energy capacity (~180 billion)
-- `totalFrozenForEnergy` - Total TRX staked for energy (~32 million TRX)
+- `totalFrozenForEnergy` - Total TRX staked for energy (about 18.7 billion TRX in January 2027)
 - `energyFee` - Burn cost when energy is unavailable (100 SUN per unit)
-- `energyPerTrx` - Derived ratio for conversions (~5,625 energy per TRX)
+- `energyPerTrx` - Derived ratio for conversions (about 9.6 energy per TRX in January 2027)
 
 **Why this matters:**
 - Hardcoded ratios break when network conditions change

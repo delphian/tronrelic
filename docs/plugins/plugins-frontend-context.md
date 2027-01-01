@@ -13,7 +13,7 @@ interface IFrontendPluginContext {
     pluginId: string;              // namespacing for events and API routes
     layout: ILayoutComponents;     // Page, PageHeader, AdminPage, Stack, Grid, Section, SubMenu
     ui: IUIComponents;             // Card, Panel, EmbeddedContent, FigureList, Badge, Button, CopyButton, IconButton, Switch, Input, Select, Textarea, Skeleton, IconSpriteScope, SpriteIcon, StatTile, StatGrid, ClientTime, Tooltip, TronAddress, TronTransactionId, IconPickerModal, ConfirmDialog, AccountPicker, AddressSelector, Table family, Link
-    charts: IChartComponents;      // LineChart, BarChart, PriceRail
+    charts: IChartComponents;      // LineChart, BarChart, PriceRail, Sparkline
     system: ISystemComponents;     // SchedulerMonitor, CollectionBrowser, ClickHouseTableBrowser, SystemLogsMonitor, AiToolSchemaView, ContentTranslations, TranslationStatusBadges, PageBootstrapPanel (admin)
     api: IApiClient;               // get/post/put/patch/delete with runtime base URL; beacon for events sent as the visitor leaves
     websocket: IWebSocketClient;   // socket + auto-prefixed helpers

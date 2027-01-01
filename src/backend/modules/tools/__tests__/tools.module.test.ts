@@ -32,7 +32,7 @@ vi.mock('../../blockchain/tron-grid.client.js', () => ({
 }));
 
 import { ToolsModule } from '../index.js';
-import type { ICacheService, IChainParameters, IChainParametersService, IMenuService, IServiceRegistry } from '@/types';
+import type { ICacheService, IChainParameters, IChainParametersService, IMenuService, IServiceRegistry, IStakingHistoryPoint } from '@/types';
 import {
     ADDRESS_CONVERTER_WIDGET_TYPE_ID,
     ADDRESS_GENERATOR_WIDGET_TYPE_ID,
@@ -149,6 +149,11 @@ class MockChainParametersService implements IChainParametersService {
             fetchedAt: new Date(),
             createdAt: new Date()
         };
+    }
+
+    /** No stored history, because no tool reads it. The interface requires the method. */
+    async getStakingHistory(): Promise<IStakingHistoryPoint[]> {
+        return [];
     }
 
     getEnergyFromTRX(trx: number): number {

@@ -103,6 +103,12 @@ export function createMockChainParameters(
         })),
 
         /**
+         * No stored history, which is what a new deployment answers. A test
+         * that needs points overrides this with `mockResolvedValue`.
+         */
+        getStakingHistory: vi.fn(async () => []),
+
+        /**
          * Convert TRX to energy using configured ratio.
          *
          * Production formula: Math.floor(trx * energyPerTrx)
