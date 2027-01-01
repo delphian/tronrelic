@@ -57,22 +57,40 @@ const STEPS_BEFORE_RECORDS: readonly IUsdtTransferCostStep[] = [
     toStep('2025-08-29', 64_285, 100, 104)
 ];
 
+/** Compare both inputs rather than the cost, because two changes that cancel out are still a change to show. */
+function hasSameInputs(
+    a: Pick<ITransferCostDay, 'transferEnergy' | 'energyPriceSun'>,
+    b: Pick<ITransferCostDay, 'transferEnergy' | 'energyPriceSun'>
+): boolean {
+    return a.transferEnergy === b.transferEnergy && a.energyPriceSun === b.energyPriceSun;
+}
+
 /**
  * Extend the earlier changes with every change found in the recorded days.
  *
+ * A change counts only once the next recorded day holds the same values,
+ * because a stored reading can be wrong for hours. The readings from
+ * 2025-10-21 19:50 to 2025-10-22 04:10 UTC hold the energy of a transfer to a
+ * first-time recipient as the standard figure. A real change comes from a TRON
+ * vote and lasts, so this reports it a day late and never misses it.
+ *
  * @param days - Recorded days, oldest first.
- * @returns Every change, and the newest recorded day. With nothing recorded
- *   yet, the history ends on the day of the last earlier change.
+ * @returns Every change, and the newest recorded day that still matches the
+ *   last one, so an unconfirmed day is never given the old cost. With no
+ *   matching day, the history ends on the day of the last change.
  */
 export function buildTransferCostHistory(days: readonly ITransferCostDay[]): IUsdtTransferCostHistory {
     const steps = [...STEPS_BEFORE_RECORDS];
-    for (const { day, transferEnergy, energyPriceSun } of days) {
+    for (const [index, entry] of days.entries()) {
         const current = steps[steps.length - 1];
-        if (day > current.from && (transferEnergy !== current.transferEnergy || energyPriceSun !== current.energyPriceSun)) {
-            steps.push(toStep(day, transferEnergy, energyPriceSun));
+        const next = days[index + 1];
+        if (entry.day > current.from && !hasSameInputs(entry, current) && next && hasSameInputs(entry, next)) {
+            steps.push(toStep(entry.day, entry.transferEnergy, entry.energyPriceSun));
         }
     }
-    return { steps, asOf: days[days.length - 1]?.day ?? steps[steps.length - 1].from };
+    const last = steps[steps.length - 1];
+    const lastMatching = days.filter(entry => hasSameInputs(entry, last)).pop();
+    return { steps, asOf: lastMatching?.day ?? last.from };
 }
 
 /**

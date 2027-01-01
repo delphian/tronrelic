@@ -106,7 +106,7 @@ The transfer's own work has been 14,650 energy throughout. The rest is the surch
 | 2024-09-19 | 64,285 | 210 | 13.50 | 95, surcharge limit raised to 340% and energy price halved |
 | 2025-08-29 | 64,285 | 100 | 6.43 | 104, energy price cut |
 
-These four are entered in the code because they came before TronRelic's first reading on 2025-10-13. They are finished history, not current values. Every later change is found in the readings, without a proposal number.
+These four are entered in the code because they came before TronRelic's first reading on 2025-10-13. They are finished history, not current values. Every later change is found in the readings, without a proposal number, and appears once a second recorded day confirms it. Without that rule a wrong reading would show as a change: for about eight hours from 2025-10-21 19:50 UTC, the stored `standardTransferEnergy` is the first-time recipient figure, 130,285. Any new code reading old `usdtParameters` snapshots must allow for those readings too.
 
 ## Rules
 

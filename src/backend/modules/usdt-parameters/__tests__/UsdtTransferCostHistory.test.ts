@@ -35,6 +35,27 @@ describe('buildTransferCostHistory', () => {
         expect(history.steps[4]).toEqual({ from: '2027-02-02', transferEnergy: 64_285, energyPriceSun: 50, costTrx: 3.21425 });
     });
 
+    /** These are the stored readings that drew a one-day doubling of the cost on the markets page. */
+    it('ignores a value the next recorded day does not repeat', () => {
+        const history = buildTransferCostHistory([
+            { day: '2025-10-20', transferEnergy: 64_285, energyPriceSun: 100 },
+            { day: '2025-10-21', transferEnergy: 130_285, energyPriceSun: 100 },
+            { day: '2025-10-22', transferEnergy: 64_285, energyPriceSun: 100 }
+        ]);
+
+        expect(history.steps).toHaveLength(4);
+    });
+
+    it('waits for a second day before reporting a change', () => {
+        const history = buildTransferCostHistory([
+            { day: '2027-02-01', transferEnergy: 64_285, energyPriceSun: 100 },
+            { day: '2027-02-02', transferEnergy: 64_285, energyPriceSun: 50 }
+        ]);
+
+        expect(history.steps).toHaveLength(4);
+        expect(history.asOf).toBe('2027-02-01');
+    });
+
     it('ends on the last earlier change when nothing is recorded', () => {
         expect(buildTransferCostHistory([]).asOf).toBe('2025-08-29');
     });
