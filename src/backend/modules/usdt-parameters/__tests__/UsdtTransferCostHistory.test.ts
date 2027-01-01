@@ -13,7 +13,7 @@ describe('buildTransferCostHistory', () => {
         const history = buildTransferCostHistory([
             { day: '2025-10-13', transferEnergy: 64_285, energyPriceSun: 100 },
             { day: '2027-01-01', transferEnergy: 64_285, energyPriceSun: 100 }
-        ]);
+        ], '2027-01-01');
 
         expect(history.steps.map(step => [step.from, Number(step.costTrx.toFixed(2)), step.proposalId])).toEqual([
             ['2022-12-04', 6.15, 79],
@@ -29,7 +29,7 @@ describe('buildTransferCostHistory', () => {
             { day: '2027-02-01', transferEnergy: 64_285, energyPriceSun: 100 },
             { day: '2027-02-02', transferEnergy: 64_285, energyPriceSun: 50 },
             { day: '2027-02-03', transferEnergy: 64_285, energyPriceSun: 50 }
-        ]);
+        ], '2027-02-04');
 
         expect(history.steps).toHaveLength(5);
         expect(history.steps[4]).toEqual({ from: '2027-02-02', transferEnergy: 64_285, energyPriceSun: 50, costTrx: 3.21425 });
@@ -41,23 +41,35 @@ describe('buildTransferCostHistory', () => {
             { day: '2025-10-20', transferEnergy: 64_285, energyPriceSun: 100 },
             { day: '2025-10-21', transferEnergy: 130_285, energyPriceSun: 100 },
             { day: '2025-10-22', transferEnergy: 64_285, energyPriceSun: 100 }
-        ]);
+        ], '2025-10-23');
 
         expect(history.steps).toHaveLength(4);
+    });
+
+    /** The same wrong readings as a visitor would have met them at 01:00 on the 22nd, before they were corrected. */
+    it('ignores a value repeated only by the unfinished current day', () => {
+        const history = buildTransferCostHistory([
+            { day: '2025-10-20', transferEnergy: 64_285, energyPriceSun: 100 },
+            { day: '2025-10-21', transferEnergy: 130_285, energyPriceSun: 100 },
+            { day: '2025-10-22', transferEnergy: 130_285, energyPriceSun: 100 }
+        ], '2025-10-22');
+
+        expect(history.steps).toHaveLength(4);
+        expect(history.asOf).toBe('2025-10-20');
     });
 
     it('waits for a second day before reporting a change', () => {
         const history = buildTransferCostHistory([
             { day: '2027-02-01', transferEnergy: 64_285, energyPriceSun: 100 },
             { day: '2027-02-02', transferEnergy: 64_285, energyPriceSun: 50 }
-        ]);
+        ], '2027-02-03');
 
         expect(history.steps).toHaveLength(4);
         expect(history.asOf).toBe('2027-02-01');
     });
 
     it('ends on the last earlier change when nothing is recorded', () => {
-        expect(buildTransferCostHistory([]).asOf).toBe('2025-08-29');
+        expect(buildTransferCostHistory([], '2027-01-01').asOf).toBe('2025-08-29');
     });
 });
 
