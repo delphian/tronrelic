@@ -34,6 +34,7 @@ import type { Panel as Impl_Panel } from '../components/ui/Panel';
 import type { EmbeddedWidgetContent as Impl_EmbeddedContent } from '../components/widgets/EmbeddedWidgetContent';
 import type { FigureList as Impl_FigureList } from '../components/ui/FigureList';
 import type { PriceRail as Impl_PriceRail } from '../components/ui/PriceRail';
+import type { Sparkline as Impl_Sparkline } from '../components/ui/Sparkline';
 import type { Badge as Impl_Badge } from '../components/ui/Badge';
 import type { Skeleton as Impl_Skeleton } from '../components/ui/Skeleton';
 import type { Spinner as Impl_Spinner } from '../components/ui/Spinner';
@@ -155,6 +156,7 @@ type _Conformance_SubMenu = AssertConformant<NoPhantomProps<ComponentProps<ILayo
 type _Conformance_LineChart = AssertConformant<NoPhantomProps<ComponentProps<IChartComponents['LineChart']>, ComponentProps<typeof Impl_LineChart>>>;
 type _Conformance_BarChart = AssertConformant<NoPhantomProps<ComponentProps<IChartComponents['BarChart']>, ComponentProps<typeof Impl_BarChart>>>;
 type _Conformance_PriceRail = AssertConformant<NoPhantomProps<ComponentProps<IChartComponents['PriceRail']>, ComponentProps<typeof Impl_PriceRail>>>;
+type _Conformance_Sparkline = AssertConformant<NoPhantomProps<ComponentProps<IChartComponents['Sparkline']>, ComponentProps<typeof Impl_Sparkline>>>;
 
 // ISystemComponents
 type _Conformance_SchedulerMonitor = AssertConformant<NoPhantomProps<ComponentProps<ISystemComponents['SchedulerMonitor']>, ComponentProps<typeof Impl_SchedulerMonitor>>>;

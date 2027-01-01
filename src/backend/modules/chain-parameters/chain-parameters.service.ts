@@ -1,6 +1,43 @@
-import type { IChainParametersService, IChainParameters, IDatabaseService } from '@/types';
+import type { IChainParametersService, IChainParameters, IDatabaseService, IStakingHistoryPoint } from '@/types';
 import { ChainParametersModel, type IChainParametersDocument } from '../../database/models/chain-parameters-model.js';
 import { logger } from '../../lib/logger.js';
+
+/** SUN in one TRX. Staked amounts are stored in SUN and served in TRX. */
+const SUN_PER_TRX = 1_000_000;
+
+/** Milliseconds in one day, for stepping back whole days. */
+const DAY_MS = 86_400_000;
+
+/**
+ * The longest staking history served, in days. The whole span is read at once
+ * and cached, so this also bounds how many snapshots one read can touch, at
+ * about 144 a day.
+ */
+export const STAKING_HISTORY_MAX_DAYS = 180;
+
+/**
+ * One day's row from the staking history aggregation, with the staked amounts
+ * still in SUN as the snapshots store them.
+ */
+interface IStakingHistoryRow {
+    /** The UTC day, as `YYYY-MM-DD`. */
+    _id: string;
+    totalFrozenForEnergy: number;
+    totalFrozenForBandwidth: number;
+    energyPerTrx: number;
+    bandwidthPerTrx: number;
+}
+
+/**
+ * Name the UTC day a number of days before now, so the database read and the
+ * cached answer cut the history at the same day.
+ *
+ * @param days - Whole days to step back.
+ * @returns The day as `YYYY-MM-DD`, which sorts in date order as text.
+ */
+function utcDayBefore(days: number): string {
+    return new Date(Date.now() - days * DAY_MS).toISOString().slice(0, 10);
+}
 
 /**
  * Chain Parameters Service
@@ -28,6 +65,15 @@ export class ChainParametersService implements IChainParametersService {
     private cachedParams: IChainParameters | null = null;
     private cacheExpiry: number = 0;
     private readonly CACHE_TTL_MS = 60_000; // 1 minute
+
+    /**
+     * The full staking history, held as the promise of its read so visitors
+     * arriving together share one aggregation. Null when nothing is cached.
+     */
+    private stakingHistory: Promise<IStakingHistoryPoint[]> | null = null;
+    private stakingHistoryExpiry: number = 0;
+    /** Matches the fetch job's interval. `primeCache` normally drops the history sooner; this covers a process where the job does not run. */
+    private readonly STAKING_HISTORY_TTL_MS = 600_000;
 
     /** Private to enforce the singleton; call setDependencies() then getInstance() to access the service. */
     private constructor() {}
@@ -153,6 +199,91 @@ export class ChainParametersService implements IChainParametersService {
     public primeCache(parameters: IChainParameters): void {
         this.cachedParams = parameters;
         this.cacheExpiry = Date.now() + this.CACHE_TTL_MS;
+        // The new snapshot is now the current day's reading, so a cached
+        // history would end on an older one.
+        this.stakingHistory = null;
+    }
+
+    /**
+     * Read the network's staking totals for the last days, one point per UTC
+     * day.
+     *
+     * Any visitor's page view can ask for this, so the longest span is read
+     * once, cached until the next snapshot, and cut to the requested length.
+     * Every length is then answered by the same cached read. A failed read is
+     * not cached, so the next caller tries again.
+     *
+     * @param days - How many days back to reach. Brought inside 1 to
+     *   `STAKING_HISTORY_MAX_DAYS`.
+     * @returns Points from oldest to newest, the last being the current reading.
+     * @throws Error if the database service is not initialized or the read fails
+     */
+    async getStakingHistory(days: number): Promise<IStakingHistoryPoint[]> {
+        if (!this.stakingHistory || this.stakingHistoryExpiry < Date.now()) {
+            const read = this.readStakingHistory();
+            this.stakingHistory = read;
+            this.stakingHistoryExpiry = Date.now() + this.STAKING_HISTORY_TTL_MS;
+            read.catch(error => {
+                logger.error({ error }, 'Failed to read staking history from database');
+                if (this.stakingHistory === read) {
+                    this.stakingHistory = null;
+                }
+            });
+        }
+
+        const history = await this.stakingHistory;
+        const firstDay = utcDayBefore(Math.min(Math.max(Math.trunc(days), 1), STAKING_HISTORY_MAX_DAYS));
+        return history.filter(point => point.day >= firstDay);
+    }
+
+    /**
+     * Aggregate the stored snapshots into the last one of each UTC day.
+     *
+     * Snapshots with no bandwidth total are left out. They come from early
+     * builds that stored a fixed 32 billion TRX estimate for energy instead of
+     * the network's real figure, and a graph that reached them would show a
+     * drop that never happened.
+     *
+     * @returns Every day of the longest served span, oldest first.
+     * @throws Error if the database service is not initialized or the read fails
+     */
+    private async readStakingHistory(): Promise<IStakingHistoryPoint[]> {
+        if (!ChainParametersService.database) {
+            throw new Error('ChainParametersService.setDependencies() must be called before using the service');
+        }
+
+        const rows = await ChainParametersService.database
+            .getCollection(this.COLLECTION_NAME)
+            .aggregate<IStakingHistoryRow>([
+                {
+                    $match: {
+                        network: 'mainnet',
+                        fetchedAt: { $gte: new Date(`${utcDayBefore(STAKING_HISTORY_MAX_DAYS)}T00:00:00.000Z`) },
+                        'parameters.totalFrozenForEnergy': { $gt: 0 },
+                        'parameters.totalFrozenForBandwidth': { $gt: 0 }
+                    }
+                },
+                { $sort: { fetchedAt: 1 } },
+                {
+                    $group: {
+                        _id: { $dateToString: { format: '%Y-%m-%d', date: '$fetchedAt' } },
+                        totalFrozenForEnergy: { $last: '$parameters.totalFrozenForEnergy' },
+                        totalFrozenForBandwidth: { $last: '$parameters.totalFrozenForBandwidth' },
+                        energyPerTrx: { $last: '$parameters.energyPerTrx' },
+                        bandwidthPerTrx: { $last: '$parameters.bandwidthPerTrx' }
+                    }
+                },
+                { $sort: { _id: 1 } }
+            ])
+            .toArray();
+
+        return rows.map(row => ({
+            day: row._id,
+            stakedForEnergyTrx: Math.round(row.totalFrozenForEnergy / SUN_PER_TRX),
+            stakedForBandwidthTrx: Math.round(row.totalFrozenForBandwidth / SUN_PER_TRX),
+            energyPerTrx: row.energyPerTrx,
+            bandwidthPerTrx: row.bandwidthPerTrx
+        }));
     }
 
     /**

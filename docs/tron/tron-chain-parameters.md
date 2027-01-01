@@ -20,8 +20,8 @@ Both this fetcher and the USDT parameters fetcher send their requests through `T
 |---|---|---|---|
 | `totalEnergyLimit` | `getTotalEnergyLimit` chain param | Network energy capacity (~180B) | 10 min |
 | `totalEnergyCurrentLimit` | `getTotalEnergyCurrentLimit` | Current adjusted limit | 10 min |
-| `totalFrozenForEnergy` | Conservative estimate (32M TRX in SUN) | Denominator for `energyPerTrx` | 10 min |
-| `energyPerTrx` | Derived: `totalEnergyLimit / (totalFrozenForEnergy / 1_000_000)` | Conversion ratio (~5,625 energy/TRX) | 10 min |
+| `totalFrozenForEnergy` | `TotalEnergyWeight` from network state, converted to SUN | Denominator for `energyPerTrx` (about 18.7 billion TRX in January 2027) | 10 min |
+| `energyPerTrx` | Derived: `totalEnergyLimit / (totalFrozenForEnergy / 1_000_000)` | Conversion ratio (about 9.6 energy/TRX in January 2027) | 10 min |
 | `energyFee` | `getEnergyFee` chain param | Burn cost when no staked energy (100 SUN/unit) | 10 min |
 | `totalBandwidthLimit` | `TotalNetLimit` from network state | Network bandwidth capacity | 10 min |
 | `totalFrozenForBandwidth` | `TotalNetWeight`, converted to SUN | Denominator for `bandwidthPerTrx` | 10 min |
@@ -29,7 +29,13 @@ Both this fetcher and the USDT parameters fetcher send their requests through `T
 | `blockRewardSun` | `getWitnessPayPerBlock` chain param | SUN paid to a block's producer, for the staking rewards calculator (8 TRX in November 2026). Optional: absent on older snapshots, never defaulted to 0 | 10 min |
 | `voteRewardSun` | `getWitness127PayPerBlock` chain param | SUN shared across the top 127 Super Representatives per block (128 TRX in November 2026). Optional, as above | 10 min |
 
-`totalFrozenForEnergy` currently uses a 32M TRX estimate; precise calculation from validator account resources is a known follow-up. Until then `energyPerTrx` slightly overestimates TRX cost — safe for pricing.
+### Staking History
+
+Every snapshot is kept, so the collection is also the record of how network-wide staking moved. `getStakingHistory(days)` returns one `IStakingHistoryPoint` per UTC day, oldest first: TRX staked for energy, TRX staked for bandwidth, and both ratios. Each point is the last snapshot of its day, so the newest point is the current reading.
+
+`GET /api/chain-parameters/staking-history?days=180` serves it publicly as `{ success, history }`. `days` defaults to 30 and is limited to 180 (`STAKING_HISTORY_MAX_DAYS`). The longest span is read once, kept in memory until the next snapshot, and cut to the requested length, so page views do not repeat the aggregation. The energy markets page draws its staking graphs from it.
+
+Snapshots stored before 2025-11-29 hold a fixed 32 billion TRX estimate for energy and no bandwidth total. The history leaves out any snapshot with no bandwidth total, and any new code reading old snapshots must do the same. Do not add an expiry index to `chainParameters`, because that would delete the history.
 
 ### Why 10 Minutes
 
@@ -119,6 +125,7 @@ interface IChainParameters {
 
 interface IChainParametersService {
     getParameters(): Promise<IChainParameters>;
+    getStakingHistory(days: number): Promise<IStakingHistoryPoint[]>;
     getEnergyFromTRX(trx: number): number;
     getBandwidthFromTRX(trx: number): number;
     getTRXFromEnergy(energy: number): number;
@@ -139,7 +146,8 @@ interface IChainParametersFetcher {
 | `src/backend/modules/chain-parameters/chain-parameters-fetcher.ts` | Polls TronGrid, derives ratio, writes snapshot |
 | `src/backend/database/models/chain-parameters-model.ts` | Mongoose schema + indexes |
 | `src/backend/modules/scheduler/jobs/core-jobs.ts` | Registers `chain-parameters:fetch` cron `*/10 * * * *` and primes the service cache with each fetched snapshot |
-| `packages/types/src/chain-parameters/` | `IChainParameters`, `IChainParametersService`, `IChainParametersFetcher` |
+| `src/backend/api/routes/chain-parameters.router.ts` | Public staking history route |
+| `packages/types/src/chain-parameters/` | `IChainParameters`, `IChainParametersService`, `IChainParametersFetcher`, `IStakingHistoryPoint` |
 
 ## Related
 

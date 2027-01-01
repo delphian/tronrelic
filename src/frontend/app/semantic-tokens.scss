@@ -898,6 +898,9 @@
     --meter-value-background: var(--gradient-meter);
     /* --meter-margin-top is in the density block; the bar height stays fixed. */
 
+    /* Height of a <Sparkline>, fixed so the chart never resizes as the page loads. */
+    --sparkline-height: 56px;
+
     /* ========================================================================
      * ACCOUNT TRAY TOKENS
      *

@@ -10,6 +10,8 @@ import { liveRouter } from './live.router.js';
 import { tokensRouter } from './tokens.router.js';
 import { systemRouter } from './system.router.js';
 import { configRouter } from './config.router.js';
+import { chainParametersRouter } from './chain-parameters.router.js';
+import { ChainParametersService } from '../../modules/chain-parameters/index.js';
 import { widgetRouter } from './widget.router.js';
 import { sitemapRouter } from './sitemap.router.js';
 import type { SitemapPageLister } from './sitemap.router.js';
@@ -41,6 +43,7 @@ export function createApiRouter(
 
   // Routers without database dependency
   router.use('/config', configRouter());
+  router.use('/chain-parameters', chainParametersRouter(ChainParametersService.getInstance()));
   router.use('/blockchain', blockchainRouter());
   router.use('/energy', energyRouter());
   router.use('/widgets', widgetRouter());

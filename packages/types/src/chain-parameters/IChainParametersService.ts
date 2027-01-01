@@ -1,4 +1,5 @@
 import type { IChainParameters } from './IChainParameters.js';
+import type { IStakingHistoryPoint } from './IStakingHistoryPoint.js';
 
 /**
  * Service interface for accessing TRON chain parameters
@@ -17,6 +18,22 @@ export interface IChainParametersService {
      * @returns Latest chain parameters
      */
     getParameters(): Promise<IChainParameters>;
+
+    /**
+     * Read how network-wide staking moved over the last days, one point per
+     * UTC day.
+     *
+     * `getParameters` answers only what the network looks like now. This is
+     * for showing a trend, such as the staking graphs on the energy markets
+     * page.
+     *
+     * @param days - How many days back to reach, counted from today. Values
+     *   outside 1 to 180 are brought inside that range.
+     * @returns Points from oldest to newest, the last one being the current
+     *   reading. A day with no stored snapshot has no point, so the list can
+     *   be shorter than asked, or empty on a new deployment
+     */
+    getStakingHistory(days: number): Promise<IStakingHistoryPoint[]>;
 
     /**
      * Convert TRX amount to energy
