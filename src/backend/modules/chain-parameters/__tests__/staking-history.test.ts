@@ -1,9 +1,9 @@
 /**
  * @fileoverview Tests for `ChainParametersService.getStakingHistory`.
  *
- * Any visitor's page view can ask for the history, so these tests pin that
- * callers share one database read, that a new snapshot replaces it, and that a
- * failed read is not remembered.
+ * Reading and caching the days is covered by the `DailySnapshotHistory`
+ * tests. These pin what the service adds: which snapshots count, the unit
+ * conversion, cutting to a length, and refreshing after a new snapshot.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +39,7 @@ describe('ChainParametersService.getStakingHistory', () => {
         vi.setSystemTime(NOW);
         vi.clearAllMocks();
         resetChainParametersService();
-        toArray.mockResolvedValue([row('2026-10-01'), row('2026-12-02'), row('2027-01-01')]);
+        toArray.mockResolvedValue([row('2025-11-29'), row('2026-12-02'), row('2027-01-01')]);
         ChainParametersService.setDependencies({
             registerModel: vi.fn(),
             getCollection: vi.fn(() => ({ aggregate }))
@@ -64,32 +64,32 @@ describe('ChainParametersService.getStakingHistory', () => {
         });
     });
 
+    it('returns everything recorded when no length is given', async () => {
+        await expect(ChainParametersService.getInstance().getStakingHistory()).resolves.toHaveLength(3);
+    });
+
+    /** The length comes from a public query string, and a date that far back cannot be represented. */
+    it('returns everything recorded for a length no date can express', async () => {
+        await expect(ChainParametersService.getInstance().getStakingHistory(1_000_000_000)).resolves.toHaveLength(3);
+    });
+
     /** Early builds stored a fixed estimate for energy and no bandwidth total, which would draw a drop that never happened. */
     it('leaves out snapshots with no bandwidth total', async () => {
         await ChainParametersService.getInstance().getStakingHistory(30);
 
         expect(aggregate.mock.calls[0][0][0].$match).toMatchObject({
             network: 'mainnet',
-            fetchedAt: { $gte: new Date('2026-07-05T00:00:00.000Z') },
             'parameters.totalFrozenForBandwidth': { $gt: 0 }
         });
     });
 
-    it('answers every window from one read until a new snapshot arrives', async () => {
+    it('answers every length from one read until a new snapshot arrives', async () => {
         const service = ChainParametersService.getInstance();
-        await Promise.all([service.getStakingHistory(30), service.getStakingHistory(180)]);
+        await Promise.all([service.getStakingHistory(30), service.getStakingHistory()]);
         expect(aggregate).toHaveBeenCalledTimes(1);
 
         service.primeCache({} as IChainParameters);
         await service.getStakingHistory(30);
         expect(aggregate).toHaveBeenCalledTimes(2);
-    });
-
-    it('reads again after a failure', async () => {
-        const service = ChainParametersService.getInstance();
-        toArray.mockRejectedValueOnce(new Error('Connection lost'));
-
-        await expect(service.getStakingHistory(30)).rejects.toThrow('Connection lost');
-        await expect(service.getStakingHistory(30)).resolves.toHaveLength(2);
     });
 });

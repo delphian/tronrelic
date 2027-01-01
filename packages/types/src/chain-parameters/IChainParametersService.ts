@@ -27,13 +27,13 @@ export interface IChainParametersService {
      * for showing a trend, such as the staking graphs on the energy markets
      * page.
      *
-     * @param days - How many days back to reach, counted from today. Values
-     *   outside 1 to 180 are brought inside that range.
+     * @param days - How many days back to reach, counted from today and at
+     *   least 1. Omit for everything recorded, which grows by a point a day.
      * @returns Points from oldest to newest, the last one being the current
      *   reading. A day with no stored snapshot has no point, so the list can
      *   be shorter than asked, or empty on a new deployment
      */
-    getStakingHistory(days: number): Promise<IStakingHistoryPoint[]>;
+    getStakingHistory(days?: number): Promise<IStakingHistoryPoint[]>;
 
     /**
      * Convert TRX amount to energy

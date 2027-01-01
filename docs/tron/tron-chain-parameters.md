@@ -33,7 +33,7 @@ Both this fetcher and the USDT parameters fetcher send their requests through `T
 
 Every snapshot is kept, so the collection is also the record of how network-wide staking moved. `getStakingHistory(days)` returns one `IStakingHistoryPoint` per UTC day, oldest first: TRX staked for energy, TRX staked for bandwidth, and both ratios. Each point is the last snapshot of its day, so the newest point is the current reading.
 
-`GET /api/chain-parameters/staking-history?days=180` serves it publicly as `{ success, history }`. `days` defaults to 30 and is limited to 180 (`STAKING_HISTORY_MAX_DAYS`). The longest span is read once, kept in memory until the next snapshot, and cut to the requested length, so page views do not repeat the aggregation. The energy markets page draws its staking graphs from it.
+`GET /api/chain-parameters/staking-history?days=180` serves it publicly as `{ success, history }`. Leave `days` out for everything recorded. `DailySnapshotHistory` (`src/backend/lib/`) keeps every day in memory and reads only from the newest held day when a snapshot arrives, so neither page views nor the collection's growth repeat the full aggregation. The energy markets page draws its staking graphs from it.
 
 Snapshots stored before 2025-11-29 hold a fixed 32 billion TRX estimate for energy and no bandwidth total. The history leaves out any snapshot with no bandwidth total, and any new code reading old snapshots must do the same. Do not add an expiry index to `chainParameters`, because that would delete the history.
 
@@ -93,6 +93,21 @@ The fetcher measures two costs on every run by simulating USDT transfers through
 
 TronGrid reports a reverted simulation as `result.result: true` with a small `energy_used`, so the fetcher rejects any response that carries a `message`, a `FAILED` transaction result, or no event logs, and rejects a first-time figure that is not above the standard one. A rejected fetch logs an error with what TronGrid returned and saves nothing, so consumers keep the last stored values. Both simulations are sent from a sample wallet that must hold at least 1 USDT. If it runs dry, every fetch fails with a logged revert until the address in `usdt-parameters-fetcher.ts` is replaced. At startup, `src/backend/index.ts` waits for the first fetch, so a failure that outlasts the client's retries stops the backend from starting.
 
+### Transfer Cost History
+
+`GET /api/usdt-parameters/transfer-cost-history` answers `{ success, history }`, where `history` is an `IUsdtTransferCostHistory`: each change in the TRX a standard USDT transfer burns for energy since December 2022, and the newest day the last one is known to hold for. `UsdtTransferCostHistory` builds it by multiplying the recorded `standardTransferEnergy` by the recorded `energyFee` for each day and keeping the days where either changed. Both collections must therefore keep every snapshot, so never add an expiry index to `usdtParameters` or `chainParameters`.
+
+The transfer's own work has been 14,650 energy throughout. The rest is the surcharge TRON's dynamic energy model adds for a busy contract. USDT stays at the surcharge's limit, so its cost moves when a governance vote takes effect:
+
+| From | Transfer energy | SUN per energy | TRX burned | Proposal |
+|---|---|---|---|---|
+| 2022-12-04 | 14,650 | 420 | 6.15 | 79, energy price raised from 280 |
+| 2023-02-05 | 31,895 | 420 | 13.40 | 83, surcharge introduced, at most 120% |
+| 2024-09-19 | 64,285 | 210 | 13.50 | 95, surcharge limit raised to 340% and energy price halved |
+| 2025-08-29 | 64,285 | 100 | 6.43 | 104, energy price cut |
+
+These four are entered in the code because they came before TronRelic's first reading on 2025-10-13. They are finished history, not current values. Every later change is found in the readings, without a proposal number.
+
 ## Rules
 
 - Never hardcode `energyPerTrx`, `bandwidthPerTrx`, `energyFee`, or `5625` / `100` / `65000` literals — call the service.
@@ -125,7 +140,7 @@ interface IChainParameters {
 
 interface IChainParametersService {
     getParameters(): Promise<IChainParameters>;
-    getStakingHistory(days: number): Promise<IStakingHistoryPoint[]>;
+    getStakingHistory(days?: number): Promise<IStakingHistoryPoint[]>;
     getEnergyFromTRX(trx: number): number;
     getBandwidthFromTRX(trx: number): number;
     getTRXFromEnergy(energy: number): number;
@@ -147,6 +162,8 @@ interface IChainParametersFetcher {
 | `src/backend/database/models/chain-parameters-model.ts` | Mongoose schema + indexes |
 | `src/backend/modules/scheduler/jobs/core-jobs.ts` | Registers `chain-parameters:fetch` cron `*/10 * * * *` and primes the service cache with each fetched snapshot |
 | `src/backend/api/routes/chain-parameters.router.ts` | Public staking history route |
+| `src/backend/lib/DailySnapshotHistory.ts` | Keeps a snapshot collection's last reading of each day in memory, for history graphs |
+| `src/backend/modules/usdt-parameters/UsdtTransferCostHistory.ts` | The USDT transfer cost history, served by `src/backend/api/routes/usdt-parameters.router.ts` |
 | `packages/types/src/chain-parameters/` | `IChainParameters`, `IChainParametersService`, `IChainParametersFetcher`, `IStakingHistoryPoint` |
 
 ## Related
