@@ -920,7 +920,10 @@ export class ContentService implements IContentService {
         /** Compare the queue item's content with its live version, for the reviewer. */
         const onDescribeChanges = (ref: Record<string, unknown>): Promise<IContentChangeSet> =>
             this.describeChanges(typeId, String(ref.id ?? ''));
-        curation.registerType(createContentCurationType(entry.type, onDecision, onDescribeChanges), entry.providerId);
+        /** Tell the queue whether an item was approved before, so an edit is not published as new. */
+        const onIsLive = async (ref: Record<string, unknown>): Promise<boolean> =>
+            (await this.findRow(typeId, String(ref.id ?? '')))?.hasApprovedVersion === true;
+        curation.registerType(createContentCurationType(entry.type, onDecision, onDescribeChanges, onIsLive), entry.providerId);
 
         return;
     }
@@ -1194,11 +1197,13 @@ export class ContentService implements IContentService {
      * curation queue instead of being approved on the spot.
      *
      * For a type that publishes to sinks, the queue is the only place a
-     * curator picks where the item goes, and approving a queue item with no
-     * destination selected is refused. So while the item is pending, or has
-     * never been live, a curator's change is held like anyone else's: the
-     * edit is saved, the open queue item shows it, and the curator approves
-     * it there with its destinations. Once the item is live and not pending,
+     * curator picks where the item goes the first time it goes live. So while
+     * the item has never been live, a curator's change is held like anyone
+     * else's: the edit is saved, the open queue item shows it, and the curator
+     * approves it there with its destinations. A change to a live item whose
+     * edit is still pending also stays in the queue, where the curator sees it
+     * together with the edit already waiting; approving that one asks for no
+     * destination. Once the item is live and not pending,
      * a curator's edit is approved directly and publishes nowhere, because
      * the item already reached its destinations when it first went live.
      *

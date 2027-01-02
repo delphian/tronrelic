@@ -6,6 +6,9 @@
  * cannot honour rather than guess at it, and must pass a valid request through
  * to the service unchanged. The service's own paging is covered in
  * `curation-module.test.ts`.
+ *
+ * Also covers the approve route refusing destinations for an item that is
+ * already live, which a review page left open can still send.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -53,6 +56,27 @@ const PAGE: ICurationHistoryPage = {
     total: 31,
     types: [{ typeId: 'x-poster:tweet', label: 'Tweet' }]
 };
+
+describe('CurationController sinks for a live item', () => {
+    it('answers 400 when an approval names sinks, and never records the decision', async () => {
+        const approve = vi.fn();
+        const controller = new CurationController({
+            get: vi.fn(async () => ({ ...PAGE.items[0], status: 'pending' })),
+            hasType: vi.fn(() => true),
+            getType: vi.fn(() => undefined),
+            getSinkChoices: vi.fn(async () => ({ sinks: [], updatesLiveItem: true })),
+            approve
+        } as unknown as CurationService);
+        const res = createMockResponse();
+        const req = { params: { id: 'item-1' }, body: { sinks: [{ sinkId: 'x:tweet' }] }, query: {}, userId: 'admin-1' } as unknown as Request;
+
+        await controller.approveCuration(req, res);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json).toHaveBeenCalledWith({ error: expect.stringContaining('already live') });
+        expect(approve).not.toHaveBeenCalled();
+    });
+});
 
 describe('CurationController history', () => {
     let listHistory: ReturnType<typeof vi.fn>;

@@ -22,6 +22,7 @@ export type {
     ICurationSinkOutcome,
     CurationSinkStatus
 } from './ICurationSink.js';
+export type { ICurationSinkChoices } from './ICurationSinkChoices.js';
 export type {
     ICurationService,
     ICurationRegistry,

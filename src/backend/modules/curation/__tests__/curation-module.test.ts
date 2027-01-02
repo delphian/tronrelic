@@ -888,6 +888,69 @@ describe('CurationService sink selection', () => {
         expect(decided?.sinks).toBeUndefined();
     });
 
+    describe('an item that is already live', () => {
+        const sink = makePublishSink('core:internal-publish', ['body'], { egress: 'internal', audience: 'admin' }, vi.fn(async () => undefined));
+
+        it('offers no sinks and reports that approval only updates the live version', async () => {
+            const { service } = makeSinkService([sink]);
+            const updatesLiveItem = vi.fn(async () => true);
+            service.registerType(postType({ updatesLiveItem }), 'media');
+            const held = await service.hold({ typeId: 'media:post', ref: { id: 'p1' } });
+
+            expect(await service.getSinkChoices(held.id)).toEqual({ sinks: [], updatesLiveItem: true });
+            expect(updatesLiveItem).toHaveBeenCalledWith({ id: 'p1' });
+        });
+
+        it('approves with no sink selected and sends nothing', async () => {
+            const deliver = vi.fn(async () => undefined);
+            const { service } = makeSinkService([{ ...sink, deliver }]);
+            const type = postType({ updatesLiveItem: async () => true });
+            service.registerType(type, 'media');
+            const held = await service.hold({ typeId: 'media:post', ref: {} });
+
+            const decided = await service.approve(held.id, 'admin-1');
+
+            expect(decided?.status).toBe('approved');
+            expect(decided?.sinks).toBeUndefined();
+            expect(type.applyEdit).toHaveBeenCalledOnce();
+            expect(deliver).not.toHaveBeenCalled();
+        });
+
+        /** Guards against a review page opened before the item went live reposting it. */
+        it('refuses a sink selection before recording the decision', async () => {
+            const { service } = makeSinkService([sink]);
+            const type = postType({ updatesLiveItem: async () => true });
+            service.registerType(type, 'media');
+            const held = await service.hold({ typeId: 'media:post', ref: {} });
+
+            await expect(service.approve(held.id, 'admin-1', [{ sinkId: 'core:internal-publish' }])).rejects.toThrow(/already live/);
+            expect(type.applyEdit).not.toHaveBeenCalled();
+            expect(await service.countPending()).toBe(1);
+        });
+
+        it('leaves the item pending when the type cannot say whether it is live', async () => {
+            const { service } = makeSinkService([sink]);
+            const type = postType({ updatesLiveItem: async () => { throw new Error('store down'); } });
+            service.registerType(type, 'media');
+            const held = await service.hold({ typeId: 'media:post', ref: {} });
+
+            await expect(service.approve(held.id, 'admin-1', [{ sinkId: 'core:internal-publish' }])).rejects.toThrow('store down');
+            expect(type.applyEdit).not.toHaveBeenCalled();
+            expect(await service.countPending()).toBe(1);
+        });
+
+        it('still requires a sink for an item that has never been live', async () => {
+            const { service } = makeSinkService([sink]);
+            service.registerType(postType({ updatesLiveItem: async () => false }), 'media');
+            const held = await service.hold({ typeId: 'media:post', ref: {} });
+
+            const choices = await service.getSinkChoices(held.id);
+            expect(choices.updatesLiveItem).toBe(false);
+            expect(choices.sinks.map((choice) => choice.sinkId)).toEqual(['core:internal-publish']);
+            await expect(service.approve(held.id, 'admin-1')).rejects.toThrow(/at least one/i);
+        });
+    });
+
     it('does not block an empty approval for a classic (non-sink) type', async () => {
         // An eligible sink exists in the router, but the type does not publish to
         // sinks, so the guard must not fire — a classic approve is one effect.

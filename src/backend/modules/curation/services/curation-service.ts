@@ -25,6 +25,7 @@ import type {
     IContentRouter,
     IContentSink,
     IHookRegistry,
+    ICurationSinkChoices,
     ICurationSinkOutcome,
     ICurationSinkSelection,
     ICurationEditPatch,
@@ -56,6 +57,14 @@ import type { CurationSinkDefaults } from './curation-sink-defaults.js';
  * egress is impossible, which is the fail-safe the classification gate is for.
  */
 const DEFAULT_CONTENT_CEILING: IContentClassification = { egress: 'internal', audience: 'admin' };
+
+/**
+ * Why an approval that names destinations is refused for an item that is
+ * already live. The usual cause is a review page opened before the item went
+ * live, so the message tells the curator to reload.
+ */
+export const LIVE_ITEM_TAKES_NO_SINKS =
+    'This item is already live, so approving it updates the live version and sends it to no destination. Reload the queue and approve it again.';
 
 /** One selected publish sink resolved to its live contract, ready to deliver. */
 interface IResolvedSink {
@@ -573,9 +582,10 @@ export class CurationService implements ICurationService {
      *        Omit for the classic single-effect approval.
      * @returns The decided envelope, or null when blocked (missing, no longer
      *          pending, or owner unregistered).
-     * @throws When a selected sink is not eligible (before any decision is
-     *         recorded), or when the owning type's `applyEdit` commit fails (after
-     *         the decision is recorded, so the caller surfaces the failure).
+     * @throws When a selected sink is not eligible, or any sink is selected for
+     *         an item that is already live (before any decision is recorded), or
+     *         when the owning type's `applyEdit` commit fails (after the decision
+     *         is recorded, so the caller surfaces the failure).
      */
     async approve(
         id: string,
@@ -684,23 +694,37 @@ export class CurationService implements ICurationService {
     }
 
     /**
-     * The publish sinks the content router admits for a pending item's type, each
-     * flagged with whether standing policy pre-selects it — the data behind the
-     * curation sink picker. Returns empty (so a caller renders no picker) when the
-     * item is missing or decided, its type does not publish to sinks, the router
-     * is absent, or no publish sink is eligible. The eligibility is computed
-     * structurally and through the classification gate, so a content type authored
-     * after a sink shows that sink with zero sink edits.
+     * The publish sinks a curator may pick for a pending item; see
+     * {@link getSinkChoices}, which also says why the list may be empty.
      *
      * @param id - The pending envelope id.
      * @returns The eligible publish sinks for the item.
      */
     async listEligibleSinks(id: string): Promise<ICurationEligibleSink[]> {
+        return (await this.getSinkChoices(id)).sinks;
+    }
+
+    /**
+     * The publish sinks the content router admits for a pending item's type, each
+     * flagged with whether standing policy pre-selects it — the data behind the
+     * curation sink picker. The list is empty (so a caller renders no picker) when
+     * the item is missing or decided, its type does not publish to sinks, the item
+     * is already live, the router is absent, or no publish sink is eligible. The
+     * eligibility is computed structurally and through the classification gate, so
+     * a content type authored after a sink shows that sink with zero sink edits.
+     *
+     * @param id - The pending envelope id.
+     * @returns The eligible sinks, and whether approval only updates a live item.
+     * @throws When the owning type cannot say whether the item is live.
+     */
+    async getSinkChoices(id: string): Promise<ICurationSinkChoices> {
         let result: ICurationEligibleSink[] = [];
+        let updatesLiveItem = false;
         const item = await this.queue.get(id);
         if (item && item.status === 'pending') {
             const entry = this.types.get(item.typeId);
-            if (entry && entry.type.publishesToSinks && this.contentRouter) {
+            updatesLiveItem = entry ? await this.isLiveUpdate(entry.type, item) : false;
+            if (entry && entry.type.publishesToSinks && !updatesLiveItem && this.contentRouter) {
                 let descriptor = item.preview;
                 try {
                     descriptor = await entry.type.describe(item.ref);
@@ -717,7 +741,25 @@ export class CurationService implements ICurationService {
                 }));
             }
         }
-        return result;
+        return { sinks: result, updatesLiveItem };
+    }
+
+    /**
+     * Whether approving an item of a publishing type only updates something
+     * already live. The picker and the approval both ask this, so what the
+     * curator is shown and what the server accepts cannot disagree. A failure is
+     * left to propagate: answering "not live" by mistake could repost old content
+     * to outside channels.
+     *
+     * @param type - The owning curation type.
+     * @param item - The pending envelope whose ref the type resolves.
+     * @returns True when the item is live; always false for a type that does not
+     *   publish to sinks or cannot tell.
+     */
+    private async isLiveUpdate(type: ICurationType, item: ICurationItem): Promise<boolean> {
+        return type.publishesToSinks === true && type.updatesLiveItem !== undefined
+            ? type.updatesLiveItem(item.ref)
+            : false;
     }
 
     /**
@@ -823,7 +865,16 @@ export class CurationService implements ICurationService {
                     // Eligibility is [] for a classic (non-sink) type, so the block
                     // runs for every approval but only ever admits a selection for a
                     // sink type — the boundary is the eligible set, not the flag.
-                    const eligible = this.eligiblePublishSinks(entry.type, decisionPreview);
+                    // An edit to a live item has nowhere to go either: this queue
+                    // item is a new delivery to the outbox, so an outside channel
+                    // would post the whole item again. Sinks sent by a review page
+                    // opened before the item went live are refused, not dropped,
+                    // so the curator learns nothing will be sent.
+                    const updatesLiveItem = await this.isLiveUpdate(entry.type, existing);
+                    if (updatesLiveItem && sinks && sinks.length > 0) {
+                        throw new Error(LIVE_ITEM_TAKES_NO_SINKS);
+                    }
+                    const eligible = updatesLiveItem ? [] : this.eligiblePublishSinks(entry.type, decisionPreview);
                     // Scoped empty-approval guard: an item with eligible publish
                     // sinks must target at least one — approving with none would
                     // record the decision while publishing nowhere. When zero sinks

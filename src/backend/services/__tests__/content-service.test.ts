@@ -417,6 +417,18 @@ describe('ContentService', () => {
             expect(await service.readPublic('test:post', [item.id])).toEqual([]);
         });
 
+        it('tells the queue an item is live only once a version was approved', async () => {
+            registerPublishingType();
+            const binding = curation.registerType.mock.calls.map(([type]) => type).find((type) => type.typeId === 'test:post');
+            const item = await service.create<IFakeContent>('test:post', { title: 'A', note: 'n' }, automated);
+            expect(await binding.updatesLiveItem({ id: item.id })).toBe(false);
+
+            await curation.approve('item-1');
+            await service.update('test:post', item.id, { title: 'B' }, automated);
+
+            expect(await binding.updatesLiveItem({ id: item.id })).toBe(true);
+        });
+
         it('approves a curator\'s edit of a live item directly, without opening a queue item', async () => {
             registerPublishingType();
             const item = await service.create<IFakeContent>('test:post', { title: 'A', note: 'n' }, automated);

@@ -17,6 +17,10 @@
  * disabled, so a fast click cannot take the plain approval path and skip the
  * destinations the picker would have pre-selected. The selection starts from
  * the type's saved default, which the curator confirms or changes.
+ *
+ * An edit to an item that is already live has no destinations: approving it
+ * updates the live version and sends nothing, so the picker is absent and the
+ * hint says so.
  */
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
@@ -25,9 +29,9 @@ import { Button } from '../../../../../../../components/ui/Button';
 import { useModal } from '../../../../../../../components/ui/ModalProvider';
 import { cn } from '../../../../../../../lib/cn';
 import {
-    listSinks,
+    getSinkChoices,
     type ICurationItemView,
-    type ICurationEligibleSink,
+    type ICurationSinkChoices,
     type ICurationSinkSelection
 } from '../../../../../../../modules/curation';
 import { sinkIsExternal } from './sinkIsExternal';
@@ -61,6 +65,7 @@ interface IDecisionHint {
 /** What the decision hint needs to know about the current state. */
 interface IDecisionHintInput {
     sinksLoading: boolean;
+    updatesLiveItem: boolean;
     hasPicker: boolean;
     selectedCount: number;
     publicCount: number;
@@ -75,10 +80,12 @@ interface IDecisionHintInput {
  * @param input - The loading state, the selection counts, and the sending plugin.
  * @returns The hint text and whether it is the public-publish warning.
  */
-function decisionHint({ sinksLoading, hasPicker, selectedCount, publicCount, providerId }: IDecisionHintInput): IDecisionHint {
+function decisionHint({ sinksLoading, updatesLiveItem, hasPicker, selectedCount, publicCount, providerId }: IDecisionHintInput): IDecisionHint {
     let hint: IDecisionHint;
     if (sinksLoading) {
         hint = { text: 'Checking where this can be published…', warning: false };
+    } else if (updatesLiveItem) {
+        hint = { text: 'Updates the live version. Nothing is sent to other channels.', warning: false };
     } else if (!hasPicker) {
         hint = { text: `Approving lets ${providerId} carry this out. Rejecting discards it.`, warning: false };
     } else if (selectedCount === 0) {
@@ -104,8 +111,9 @@ function decisionHint({ sinksLoading, hasPicker, selectedCount, publicCount, pro
  * @returns The destination picker, the actions, and the hint.
  */
 export function DecisionBar({ item, busyAction, locked, onApprove, onReject, onSetDefault }: IDecisionBarProps) {
-    // null while the fetch is in flight; an empty array means there is no picker.
-    const [sinks, setSinks] = useState<ICurationEligibleSink[] | null>(null);
+    // null while the fetch is in flight; an empty `sinks` list means there is no picker.
+    const [choices, setChoices] = useState<ICurationSinkChoices | null>(null);
+    const sinks = choices?.sinks ?? null;
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const { open, close } = useModal();
     const hintId = useId();
@@ -117,18 +125,19 @@ export function DecisionBar({ item, busyAction, locked, onApprove, onReject, onS
      */
     useEffect(() => {
         let cancelled = false;
-        listSinks(item.id)
-            .then((eligible) => {
+        getSinkChoices(item.id)
+            .then((loaded) => {
                 if (!cancelled) {
-                    setSinks(eligible);
-                    setSelected(new Set(eligible.filter(sink => sink.defaultSelected).map(sink => sink.sinkId)));
+                    setChoices(loaded);
+                    setSelected(new Set(loaded.sinks.filter(sink => sink.defaultSelected).map(sink => sink.sinkId)));
                 }
             })
             .catch(() => {
                 // Destinations are secondary; on failure fall back to the plain
-                // approval rather than blocking the decision.
+                // approval rather than blocking the decision. The server still
+                // refuses it when a destination is required.
                 if (!cancelled) {
-                    setSinks([]);
+                    setChoices({ sinks: [], updatesLiveItem: false });
                 }
             });
         return () => { cancelled = true; };
@@ -202,6 +211,7 @@ export function DecisionBar({ item, busyAction, locked, onApprove, onReject, onS
 
     const hint = decisionHint({
         sinksLoading,
+        updatesLiveItem: choices?.updatesLiveItem ?? false,
         hasPicker,
         selectedCount: selected.size,
         publicCount: selectedPublic.length,
