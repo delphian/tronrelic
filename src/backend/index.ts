@@ -33,6 +33,7 @@ import { ContentRouter, CONTENT_ROUTER_SERVICE } from './services/content-router
 import { ContentService, CONTENT_SERVICE } from './services/content-service.js';
 import { registerContentAiTools } from './services/content-ai-tools.js';
 import { ContentTranslationsController, createContentTranslationsAdminRouter } from './services/content-translations-admin.js';
+import { ContentTranslationSuggestionJobs } from './services/ContentTranslationSuggestionJobs.js';
 import { ClassificationGate, AllowAllRoutingPolicy } from './services/content-routing-gate.js';
 import { ContentRouterController, createContentRouterAdminRouter } from './services/content-router-admin.js';
 import { createInternalPublishSink } from './services/internal-publish-sink.js';
@@ -916,9 +917,16 @@ async function bootstrapRun(ctx: BootstrapContext): Promise<void> {
 
     // Content translations: the editor's reads and writes, AI suggestions, and
     // their settings, for every translatable managed content type.
+    // Suggestions run as background jobs; initialize() closes the jobs the
+    // previous process left running, so it must finish before the routes mount.
+    const contentTranslations = ContentService.getInstance().translations();
+    const contentTranslationsLogger = logger.child({ module: 'content-translations' });
+    const suggestionJobs = new ContentTranslationSuggestionJobs(ctx.coreDatabase, contentTranslations, contentTranslationsLogger);
+    await suggestionJobs.initialize();
     const contentTranslationsController = new ContentTranslationsController(
-        ContentService.getInstance().translations(),
-        logger.child({ module: 'content-translations' })
+        contentTranslations,
+        suggestionJobs,
+        contentTranslationsLogger
     );
     app.use(
         '/api/admin/content',

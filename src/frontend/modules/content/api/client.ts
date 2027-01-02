@@ -16,7 +16,7 @@ import type {
     IContentTranslationProgress,
     IContentTranslationSettings,
     IContentTranslationStatus,
-    IContentTranslationSuggestion,
+    IContentTranslationSuggestionJob,
     IContentTranslationWrite,
     ITranslatableContentTypeSummary
 } from '@/types';
@@ -219,19 +219,53 @@ export async function restoreTranslation(typeId: string, id: string, language: s
 }
 
 /**
- * Ask the AI model for a translation. Nothing is saved.
+ * Start an AI translation in the background. The reply arrives before the model
+ * answers, so follow the returned job with `followSuggestionJob`. No
+ * translation is saved.
  *
  * @param typeId - The managed content type.
  * @param id - Core content id of the item.
  * @param language - Target language code.
- * @returns The suggested values, the model's notes, and the cost.
+ * @param reuse - Accept a finished suggestion nobody has used yet, when it
+ *   still matches the English, rather than paying for a new one.
+ * @returns The job, which may be one already running.
  */
-export async function suggestTranslation(typeId: string, id: string, language: string): Promise<IContentTranslationSuggestion> {
-    return send<IContentTranslationSuggestion>(
+export async function startTranslationSuggestion(
+    typeId: string,
+    id: string,
+    language: string,
+    reuse: boolean
+): Promise<IContentTranslationSuggestionJob> {
+    const body = await send<{ job: IContentTranslationSuggestionJob }>(
         'POST',
         `${itemPath(typeId, id)}/${encodeURIComponent(language)}/suggest`,
-        'suggest a translation'
+        'suggest a translation',
+        { reuse }
     );
+
+    return body.job;
+}
+
+/**
+ * Read the latest AI translation job for an item and language.
+ *
+ * @param typeId - The managed content type.
+ * @param id - Core content id of the item.
+ * @param language - Target language code.
+ * @returns The job, or null when there is none.
+ */
+export async function getTranslationSuggestion(
+    typeId: string,
+    id: string,
+    language: string
+): Promise<IContentTranslationSuggestionJob | null> {
+    const body = await send<{ job: IContentTranslationSuggestionJob | null }>(
+        'GET',
+        `${itemPath(typeId, id)}/${encodeURIComponent(language)}/suggest`,
+        'check the translation'
+    );
+
+    return body.job;
 }
 
 /**

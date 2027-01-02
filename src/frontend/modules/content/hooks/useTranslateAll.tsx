@@ -11,8 +11,9 @@
  * editor.
  *
  * - One language runs at a time. Each suggestion is a paid model call that can
- *   take minutes, the route allows 20 a minute, and running them in turn lets
- *   the toasts arrive in list order.
+ *   take minutes, and checking on several at once would use up the admin
+ *   routes' shared request allowance. Running them in turn also lets the
+ *   toasts arrive in list order.
  * - The run lives in the browser. Stopping, or leaving the editor, ends it
  *   after the language in progress has been saved.
  * - Eligibility is checked again before each language, because the list was
@@ -24,7 +25,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ILanguage } from '@/types';
 import { useToast } from '../../../components/ui/ToastProvider';
 import { listLanguages, SuggestionSummary } from '../../localization';
-import { getTranslationOverview, saveTranslation, suggestTranslation } from '../api/client';
+import { getTranslationOverview, saveTranslation, startTranslationSuggestion } from '../api/client';
+import { followSuggestionJob } from '../lib/followSuggestionJob';
 import { selectTranslateAllLanguages } from '../lib/selectTranslateAllLanguages';
 
 /** Where a running "Translate all" has got to, for the editor to show. */
@@ -138,7 +140,15 @@ export function useTranslateAll(typeId: string, contentId: string, onSaved: () =
                     });
                     continue;
                 }
-                const result = await suggestTranslation(typeId, contentId, language.code);
+                // Reuse a suggestion an earlier run paid for but never saved,
+                // for example because the tab was closed while it ran. Nothing
+                // aborts the wait, so a run that is stopped still saves the
+                // language in progress.
+                const job = await startTranslationSuggestion(typeId, contentId, language.code, true);
+                const result = await followSuggestionJob(job);
+                if (!result) {
+                    throw new Error('The translation finished without any text. Try again.');
+                }
                 // The check above cannot cover the suggestion itself, which
                 // takes minutes. `custom` is left out so that a curator who
                 // marks the translation custom inside that window keeps the

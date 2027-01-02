@@ -329,6 +329,7 @@ export type {
     IContentTranslationWrite,
     IServedContentTranslation,
     IContentTranslationSuggestion,
+    IContentTranslationSuggestionJob,
     IContentTranslationSettings,
     IContentTranslationService,
     IContentTranslationStatus,
