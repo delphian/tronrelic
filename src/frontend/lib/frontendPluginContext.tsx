@@ -68,6 +68,7 @@ import { useSignInDialog } from '../modules/user/hooks/useSignInDialog';
 import { getSocket } from './socketClient';
 import { getRuntimeConfig } from './runtimeConfig';
 import { sendJsonBeacon } from './sendJsonBeacon';
+import { withRequestTimeout } from './withRequestTimeout';
 import { useFilePicker } from './filePickerRegistry';
 // Imported by file, not through the widgets module barrel, so the admin
 // editor components behind that barrel stay out of this bundle.
@@ -103,6 +104,13 @@ function createTranslationHook(namespace: string): () => ITranslator {
 
 /** Translation hook for the global context, which belongs to no plugin. */
 const useCoreTranslation = createTranslationHook('core');
+
+/**
+ * How long a plugin's read may take, in milliseconds. It is above 60 seconds
+ * because some plugin routes wait that long on an outside service, such as
+ * Telegram, before they answer.
+ */
+const GET_TIMEOUT_MS = 90_000;
 
 /**
  * API client implementation for frontend plugins.
@@ -178,18 +186,27 @@ class ApiClient implements IApiClient {
      * defensively: 204/205 and empty bodies return `undefined`,
      * non-JSON content-types return the raw text — endpoints that
      * declare `Promise<void>` no longer throw on success.
+     *
+     * @param method - HTTP method of the public method delegating here.
+     * @param path - The API path the plugin passed.
+     * @param body - Value sent as JSON; omitted for a request with no body.
+     * @param params - Query parameters, for a GET.
+     * @param signal - Ends the request when aborted; omitted for a request with no time limit.
+     * @returns The parsed response body.
      */
     private async request<T>(
         method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
         path: string,
         body?: unknown,
-        params?: Record<string, unknown>
+        params?: Record<string, unknown>,
+        signal?: AbortSignal
     ): Promise<T> {
         const url = this.resolveUrl(path, params);
 
         const init: RequestInit = {
             method,
-            credentials: 'include'
+            credentials: 'include',
+            signal
         };
         if (body !== undefined) {
             init.headers = { 'Content-Type': 'application/json' };
@@ -230,8 +247,21 @@ class ApiClient implements IApiClient {
         return (text === '' ? undefined : text) as T;
     }
 
+    /**
+     * Read from the API, giving up after `GET_TIMEOUT_MS`, so a request that
+     * hangs cannot stop a page that refreshes one read at a time.
+     *
+     * Only reads have a limit. Aborting a write does not stop the server from
+     * finishing it, so reporting it as failed would invite a second one.
+     *
+     * @param path - The API path, with or without a leading slash.
+     * @param params - Query parameters to append.
+     * @returns The parsed response. Rejects when the limit passes.
+     */
     async get<T = any>(path: string, params?: Record<string, any>): Promise<T> {
-        return this.request<T>('GET', path, undefined, params);
+        return withRequestTimeout(GET_TIMEOUT_MS, signal =>
+            this.request<T>('GET', path, undefined, params, signal)
+        );
     }
 
     async post<T = any>(path: string, body?: any): Promise<T> {
