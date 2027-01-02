@@ -358,6 +358,7 @@ export type {
     ICurationTypeInfo,
     ICurationHoldInput,
     ICurationEligibleSink,
+    ICurationSinkChoices,
     ICurationSinkSelection,
     ICurationSinkOutcome,
     CurationSinkStatus,

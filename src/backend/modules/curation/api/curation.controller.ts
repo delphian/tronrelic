@@ -11,7 +11,7 @@
 import type { Request, Response } from 'express';
 import type { CurationDecision, ICurationHistoryListOptions, ICurationItem, ICurationSinkSelection } from '@/types';
 import { CURATION_DECISIONS, isSignedInCuratorId } from '@/types';
-import type { CurationService } from '../services/curation-service.js';
+import { LIVE_ITEM_TAKES_NO_SINKS, type CurationService } from '../services/curation-service.js';
 
 /** History items per page when the request names no `limit`; the History tab's page size. */
 const HISTORY_DEFAULT_LIMIT = 25;
@@ -225,10 +225,14 @@ export class CurationController {
         res.json({ changes: await this.curation.getChanges(id) });
     };
 
-    /** GET /curations/:id/sinks — the eligible publish sinks for a pending item. */
+    /**
+     * GET /curations/:id/sinks — the eligible publish sinks for a pending item,
+     * as `{ sinks, updatesLiveItem }`. The flag is true when the list is empty
+     * because the item is already live, so the page can say that approving it
+     * sends nothing.
+     */
     listSinks = async (req: Request, res: Response): Promise<void> => {
-        const sinks = await this.curation.listEligibleSinks(req.params.id);
-        res.json({ sinks });
+        res.json(await this.curation.getSinkChoices(req.params.id));
     };
 
     /**
@@ -379,7 +383,11 @@ export class CurationController {
             return;
         }
         if (action === 'approve') {
-            const eligible = await this.curation.listEligibleSinks(id);
+            const { sinks: eligible, updatesLiveItem } = await this.curation.getSinkChoices(id);
+            if (updatesLiveItem && sinks && sinks.length > 0) {
+                res.status(400).json({ error: LIVE_ITEM_TAKES_NO_SINKS });
+                return;
+            }
             if (eligible.length > 0 && (!sinks || sinks.length === 0)) {
                 res.status(400).json({ error: 'This item publishes to sinks; select at least one before approving.' });
                 return;

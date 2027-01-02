@@ -39,6 +39,12 @@ type ContentDecisionFn = (
 type ContentDescribeChangesFn = (ref: Record<string, unknown>) => Promise<IContentChangeSet>;
 
 /**
+ * The check the adapter forwards to for whether an item already has an
+ * approved version, which only core knows because review state lives on its row.
+ */
+type ContentIsLiveFn = (ref: Record<string, unknown>) => Promise<boolean>;
+
+/**
  * Build the curation binding for a managed content type.
  *
  * Managed items are never edited inline in the curation queue. An inline edit
@@ -47,13 +53,12 @@ type ContentDescribeChangesFn = (ref: Record<string, unknown>) => Promise<IConte
  * type therefore reports every item as not editable and refuses a body edit.
  *
  * A type that sets `publishesToSinks` keeps that setting here, so the queue
- * offers its publish destinations on approval exactly as it does for an older
- * curation type. The queue commits the decision through `applyEdit` before it
- * hands anything to a destination, so a refused approval, such as a
+ * offers its publish destinations when an item is approved for the first time.
+ * An edit to an item that is already live offers none, which the generated
+ * `updatesLiveItem` reports. The queue commits the decision through `applyEdit`
+ * before it hands anything to a destination, so a refused approval, such as a
  * `superseded` hold, never publishes.
  *
- * @param type - The managed content type to make reviewable; supplies the id,
- *   label, classification ceiling, whether it publishes to sinks, and `describe`.
  * The generated type also answers `describeChanges`, so the queue shows a
  * curator what an edit changes compared with the live version. Every managed
  * type gets this from core, because core reads both versions through the
@@ -66,12 +71,15 @@ type ContentDescribeChangesFn = (ref: Record<string, unknown>) => Promise<IConte
  * @param onDescribeChanges - Where a request to compare an item with its live
  *   version is sent; core's content service reads both versions and compares
  *   the type's reviewed fields.
+ * @param onIsLive - Where the question of whether an item is already live is
+ *   sent; core's content service answers it from the item's core row.
  * @returns The curation type to register on the `'curation'` service.
  */
 export function createContentCurationType<T extends IContent, TCreate, TUpdate>(
     type: IManagedContentType<T, TCreate, TUpdate>,
     onDecision: ContentDecisionFn,
-    onDescribeChanges: ContentDescribeChangesFn
+    onDescribeChanges: ContentDescribeChangesFn,
+    onIsLive: ContentIsLiveFn
 ): ICurationType {
     const curationType: ICurationType = {
         typeId: type.typeId,
@@ -101,6 +109,17 @@ export function createContentCurationType<T extends IContent, TCreate, TUpdate>(
          */
         async describeChanges(ref) {
             return onDescribeChanges(ref);
+        },
+
+        /**
+         * Say whether visitors already see an approved version of the item, so
+         * the queue does not send an edit out again as if it were new.
+         *
+         * @param ref - The curation ref, `{ id, holdId }` for managed content.
+         * @returns True when the item has an approved version.
+         */
+        async updatesLiveItem(ref) {
+            return onIsLive(ref);
         },
 
         /**

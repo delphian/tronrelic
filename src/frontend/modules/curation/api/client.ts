@@ -11,8 +11,8 @@ import type {
     CurationDecision,
     IContentChangeSet,
     ICurationPreview,
-    ICurationEligibleSink,
     ICurationHistoryTypeOption,
+    ICurationSinkChoices,
     ICurationSinkOutcome,
     ICurationSinkSelection
 } from '@/types';
@@ -24,6 +24,7 @@ export type {
     CurationDecision,
     ICurationEligibleSink,
     ICurationHistoryTypeOption,
+    ICurationSinkChoices,
     ICurationSinkOutcome,
     ICurationSinkSelection
 } from '@/types';
@@ -196,19 +197,20 @@ export async function getCurationChanges(id: string): Promise<IContentChangeSet 
 
 /**
  * List the publish sinks the content router admits for a pending item — the data
- * behind the sink picker. Returns an empty array when the item's type does not
- * publish to sinks or nothing is eligible, so the caller renders no picker. Each
- * entry flags whether standing policy pre-selects it.
+ * behind the sink picker. The list is empty when the item's type does not
+ * publish to sinks, nothing is eligible, or the item is already live, so the
+ * caller renders no picker. `updatesLiveItem` marks the last case, so the caller
+ * can say that approving sends nothing. Each entry flags whether standing policy
+ * pre-selects it.
  *
  * @param id - The pending curation envelope id.
- * @returns The eligible publish sinks.
+ * @returns The eligible publish sinks, and whether the item is already live.
  */
-export async function listSinks(id: string): Promise<ICurationEligibleSink[]> {
-    const data = await parse<{ sinks: ICurationEligibleSink[] }>(
+export async function getSinkChoices(id: string): Promise<ICurationSinkChoices> {
+    return parse<ICurationSinkChoices>(
         await fetch(`${BASE}/curations/${encodeURIComponent(id)}/sinks`),
         'load curation sinks'
     );
-    return data.sinks;
 }
 
 /**

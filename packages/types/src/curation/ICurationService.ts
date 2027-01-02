@@ -157,8 +157,9 @@ export interface ICurationService extends ICurationRegistry {
      * The publish sinks the content router admits for a pending item's content
      * type, each flagged with whether standing policy pre-selects it. Drives the
      * curation sink picker. Returns an empty list when the item is missing or not
-     * pending, its type does not publish to sinks, or no publish sink is eligible
-     * — so a caller renders a picker only when there is something to pick.
+     * pending, its type does not publish to sinks, the item is already live (see
+     * `ICurationType.updatesLiveItem`), or no publish sink is eligible — so a
+     * caller renders a picker only when there is something to pick.
      *
      * @param id - The pending envelope id.
      * @returns The eligible publish sinks for the item.

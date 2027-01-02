@@ -60,7 +60,8 @@ export interface ICurationType extends IContentType {
      * must never record while publishing nowhere. When zero sinks are eligible (a
      * classic type, or a publishes-to-sinks type whose transports are all
      * disabled) there is nothing to select, so approval proceeds and routes
-     * nowhere — the guard never deadlocks a queue.
+     * nowhere — the guard never deadlocks a queue. An edit to an item that is
+     * already live is the same case: see {@link updatesLiveItem}.
      *
      * When false or omitted, the type is "classic": approval has no picker and is
      * the single commit its `decisionStatus.approved` word performs (release an AI
@@ -69,6 +70,24 @@ export interface ICurationType extends IContentType {
      * "approve = route to chosen sinks".
      */
     publishesToSinks?: boolean;
+
+    /**
+     * Whether approving this item would update something already live, rather
+     * than put it live for the first time. Curation asks only for a
+     * `publishesToSinks` type. When the answer is true it offers no
+     * destinations and refuses any that are sent, because every queue item is a
+     * new delivery: an outside channel that carried the item when it first went
+     * live would post it again for a small correction.
+     *
+     * Managed content gets this from core. A type that omits it is asked for
+     * destinations on every approval. Throw when the answer cannot be
+     * determined; curation then refuses the approval and leaves the item
+     * pending, rather than guess and repost it.
+     *
+     * @param ref - The opaque pointer identifying the record under review.
+     * @returns True when a version of the item is already live.
+     */
+    updatesLiveItem?(ref: Record<string, unknown>): Promise<boolean>;
 
     /**
      * The content's exposure ceiling, used by the router's classification gate to
