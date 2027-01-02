@@ -1427,8 +1427,10 @@ export interface IApiClient {
     /**
      * Make a GET request to the API.
      *
-     * Automatically includes authentication headers and resolves the full URL
-     * based on NEXT_PUBLIC_API_URL environment variable.
+     * Sends the session cookie and resolves the full URL from the site's
+     * runtime configuration. Rejects when no answer arrives within 90 seconds,
+     * so a request that hangs cannot block a page's later refreshes. The other
+     * methods have no limit, because aborting a write does not undo it.
      *
      * @param path - API path (e.g., '/plugins/whale-alerts/timeseries')
      * @param params - Optional query parameters as key-value pairs

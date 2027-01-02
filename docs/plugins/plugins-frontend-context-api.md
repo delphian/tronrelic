@@ -31,6 +31,7 @@ interface IApiClient {
 | Body serialization | JSON-stringified for `post`/`put` |
 | Credentials | Cookie sent so the backend resolves the Better Auth session |
 | Errors | Throws on non-2xx with response body in error; `beacon` never throws and never reports |
+| Time limit | `get` rejects when no answer arrives within 90 seconds, so a request that hangs cannot block later refreshes. The other methods have no limit, because aborting a write does not stop the server from finishing it. For work that takes longer, start it with a `post` and read its result with a later `get` |
 | Typing | Generic `<T>` parameter on all methods except `beacon`, which returns nothing |
 
 ## Events Sent as the Visitor Leaves
