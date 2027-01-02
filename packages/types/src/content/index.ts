@@ -75,6 +75,7 @@ export type { IContentTranslationOverview } from './IContentTranslationOverview.
 export type { IContentTranslationWrite } from './IContentTranslationWrite.js';
 export type { IServedContentTranslation } from './IServedContentTranslation.js';
 export type { IContentTranslationSuggestion } from './IContentTranslationSuggestion.js';
+export type { IContentTranslationSuggestionJob } from './IContentTranslationSuggestionJob.js';
 export type { IContentTranslationSettings } from './IContentTranslationSettings.js';
 export type { IContentTranslationService } from './IContentTranslationService.js';
 export type { IContentTranslationStatus } from './IContentTranslationStatus.js';

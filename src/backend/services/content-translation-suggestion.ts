@@ -123,8 +123,8 @@ export class ContentTranslationSuggestionService {
             settings.providerId,
             SUGGESTION_WORDING,
             /**
-             * Wrap a "no provider can run this" explanation so the admin
-             * route answers it with 503.
+             * Wrap a "no provider can run this" explanation in this
+             * feature's own error, whose message the job shows.
              *
              * @param message - Why no provider is available.
              * @returns The error to throw.
@@ -166,8 +166,8 @@ export class ContentTranslationSuggestionService {
             },
             /**
              * Log a failed run, with the budget it ran under and how far the
-             * model got, and wrap its explanation so the admin route answers
-             * it with 502.
+             * model got, and wrap its explanation in this feature's own
+             * error, whose message the job shows.
              *
              * @param message - Why the provider's answer cannot be used.
              * @param failure - The stop reason, usage, and reply size, or the

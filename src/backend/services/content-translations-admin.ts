@@ -21,11 +21,8 @@ import { createRateLimiter } from '../api/middleware/rate-limit.js';
 import { actorFromAdminRequest } from './content-actor.js';
 import { isContentError } from './content-error.js';
 import { CONTENT_ERROR_STATUS, sendContentWriteError } from './content-http.js';
-import {
-    ContentTranslationInputError,
-    ContentTranslationProviderError,
-    ContentTranslationUnavailableError
-} from './content-translation-errors.js';
+import { ContentTranslationInputError } from './content-translation-errors.js';
+import type { ContentTranslationSuggestionJobs } from './ContentTranslationSuggestionJobs.js';
 
 /**
  * Read a query value given at most once. Express parses a repeated or
@@ -67,10 +64,12 @@ function readQueryNumber(value: unknown, name: string): number | undefined {
 export class ContentTranslationsController {
     /**
      * @param translations - The core content translation service.
+     * @param suggestionJobs - Runs AI suggestions in the background.
      * @param logger - Scoped logger.
      */
     constructor(
         private readonly translations: IContentTranslationService,
+        private readonly suggestionJobs: Pick<ContentTranslationSuggestionJobs, 'start' | 'get' | 'discard'>,
         private readonly logger: ISystemLogService
     ) {}
 
@@ -206,6 +205,7 @@ export class ContentTranslationsController {
                 },
                 actorFromAdminRequest(req)
             );
+            await this.suggestionJobs.discard(req.params.id, req.params.language);
             res.json({ translation });
         } catch (error) {
             this.logger.warn({ error, ...req.params }, 'Failed to save content translation');
@@ -257,34 +257,44 @@ export class ContentTranslationsController {
     };
 
     /**
-     * Ask the AI model for a translation. Nothing is saved.
+     * Start an AI translation in the background and answer at once, because
+     * the model can take longer than the proxy keeps a silent request open.
+     * No translation is saved.
      *
-     * @param req - Params: `typeId`, `id`, `language`.
-     * @param res - Receives `IContentTranslationSuggestion`; 503 when no
-     *   provider can run it, 502 when the model's answer cannot be used.
+     * @param req - Params: `typeId`, `id`, `language`. Body: `{ reuse? }`;
+     *   `true` accepts a finished, unused suggestion of the current English.
+     * @param res - Receives 202 with `{ job }`. A failure of the model or its
+     *   provider is reported on the job, not here.
      */
-    suggestTranslation = async (req: Request, res: Response): Promise<void> => {
+    startSuggestion = async (req: Request, res: Response): Promise<void> => {
         try {
-            res.json(await this.translations.suggestTranslation(
+            const job = await this.suggestionJobs.start(
                 req.params.typeId,
                 req.params.id,
                 req.params.language,
-                actorFromAdminRequest(req)
-            ));
+                actorFromAdminRequest(req),
+                req.body?.reuse === true
+            );
+            res.status(202).json({ job });
         } catch (error) {
-            let status = 400;
-            if (error instanceof ContentTranslationUnavailableError) {
-                status = 503;
-            } else if (error instanceof ContentTranslationProviderError) {
-                status = 502;
-            } else if (isContentError(error)) {
-                status = CONTENT_ERROR_STATUS[error.code];
-            }
-            this.logger.warn({ error, ...req.params }, 'Failed to suggest content translation');
-            res.status(status).json({
-                error: 'Failed to suggest translation',
-                message: error instanceof Error ? error.message : 'Unknown error'
-            });
+            this.sendReadError(res, 'Failed to start translation suggestion', error, { ...req.params });
+        }
+
+        return;
+    };
+
+    /**
+     * Report the latest AI translation job for an item and language.
+     *
+     * @param req - Params: `typeId`, `id`, `language`.
+     * @param res - Receives `{ job }`, null when there is none.
+     */
+    getSuggestion = async (req: Request, res: Response): Promise<void> => {
+        try {
+            const job = await this.suggestionJobs.get(req.params.typeId, req.params.id, req.params.language);
+            res.json({ job });
+        } catch (error) {
+            this.sendReadError(res, 'Failed to read translation suggestion', error, { ...req.params });
         }
 
         return;
@@ -329,8 +339,8 @@ export class ContentTranslationsController {
     };
 
     /**
-     * Answer a failed listing read with the status its cause deserves, so the
-     * three Content and Languages tab routes report failures the same way. A
+     * Answer a failed listing read or suggestion request with the status its
+     * cause deserves, so those routes report failures the same way. A
      * content service refusal takes its mapped status, a request the caller
      * can fix is a 400, and anything else is a 500 logged as an error, since
      * only then is something wrong on the server.
@@ -396,8 +406,10 @@ export function createContentTranslationsAdminRouter(controller: ContentTranslat
     router.post(
         '/:typeId/:id/translations/:language/suggest',
         createRateLimiter({ windowSeconds: 60, maxRequests: 20, keyPrefix: 'content-translation-suggestions' }),
-        controller.suggestTranslation
+        controller.startSuggestion
     );
+    // Polled every few seconds while a job runs, under the admin limiter only.
+    router.get('/:typeId/:id/translations/:language/suggest', controller.getSuggestion);
 
     return router;
 }

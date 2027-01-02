@@ -34,6 +34,7 @@ import type {
     IContentTranslationProposal,
     IContentTranslationsProps,
     IContentTranslationSource,
+    IContentTranslationSuggestion,
     ILanguage,
     ITranslatableField,
     TranslationValues
@@ -53,13 +54,13 @@ import { useModal } from '../../../../components/ui/ModalProvider';
 import { useToast } from '../../../../components/ui/ToastProvider';
 import { listLanguages, SuggestionSummary } from '../../../localization';
 import { useTranslateAll } from '../../hooks/useTranslateAll';
+import { useTranslationSuggestion } from '../../hooks/useTranslationSuggestion';
 import { selectTranslateAllLanguages } from '../../lib/selectTranslateAllLanguages';
 import {
     deleteTranslation,
     getTranslationOverview,
     restoreTranslation,
-    saveTranslation,
-    suggestTranslation
+    saveTranslation
 } from '../../api/client';
 import styles from './ContentTranslations.module.scss';
 
@@ -149,16 +150,12 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
     const [error, setError] = useState<string | null>(null);
     const [draft, setDraft] = useState<ITranslationDraft | null>(null);
     const [saving, setSaving] = useState(false);
-    const [suggesting, setSuggesting] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const [preview, setPreview] = useState('');
     const { push } = useToast();
     const { open, close } = useModal();
-    // The language open in the editor now, read when a suggestion returns. A
-    // request can take minutes, and its text must not land in another
-    // language's editor if the administrator moved on meanwhile.
-    const draftLanguageRef = useRef<string | null>(null);
-    draftLanguageRef.current = draft?.language.code ?? null;
+    const suggestion = useTranslationSuggestion(typeId, contentId, draft?.language.code ?? null);
+    const suggesting = suggestion.running;
     // The open "Translate all" confirmation, if any. The modal provider sits
     // above the page and is not closed by navigation, so the editor closes the
     // dialog itself when it unmounts.
@@ -295,13 +292,40 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
     };
 
     /**
+     * Put a finished suggestion's text in the editor and show what the model
+     * said and what it cost. The toast stays open when the model left notes,
+     * because those are meant to be read before saving.
+     *
+     * @param result - The suggestion for the language open in the editor.
+     */
+    const applySuggestion = (result: IContentTranslationSuggestion) => {
+        if (!source) {
+            return;
+        }
+        setDraft((current) => (current ? { ...current, values: toInputValues(source.fields, result.values) } : current));
+        suggestion.clearAvailable();
+        push({
+            tone: 'success',
+            title: 'Suggested a translation — review, then save',
+            description: (
+                <SuggestionSummary
+                    notes={result.notes}
+                    costUsd={result.costUsd}
+                    model={result.model}
+                    usage={result.usage}
+                />
+            ),
+            duration: result.notes !== null ? 0 : undefined
+        });
+    };
+
+    /**
      * Ask the AI model to translate the item into the draft's language and
-     * put its values in the fields, then show what it said and what it cost.
+     * put its values in the fields.
      *
      * Nothing is saved: the administrator reviews the text and saves it as
      * usual. Text already typed would be lost, so the administrator confirms
-     * before it is replaced. The toast stays open when the model left notes,
-     * because those are meant to be read before saving.
+     * before it is replaced.
      */
     const suggestDraft = async () => {
         if (!draft || !source) {
@@ -312,32 +336,15 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
         if (edited && !confirm('Replace the text in the editor with an AI suggestion?')) {
             return;
         }
-        const requestLanguage = draft.language.code;
-        setSuggesting(true);
         try {
-            const result = await suggestTranslation(typeId, contentId, requestLanguage);
-            if (draftLanguageRef.current === requestLanguage) {
-                setDraft((current) => (current ? { ...current, values: toInputValues(source.fields, result.values) } : current));
-                push({
-                    tone: 'success',
-                    title: 'Suggested a translation — review, then save',
-                    description: (
-                        <SuggestionSummary
-                            notes={result.notes}
-                            costUsd={result.costUsd}
-                            model={result.model}
-                            usage={result.usage}
-                        />
-                    ),
-                    duration: result.notes !== null ? 0 : undefined
-                });
-            } else {
-                push({ tone: 'warning', title: 'Suggestion discarded', description: 'The editor closed or changed language while the request was running.' });
+            const result = await suggestion.request();
+            // Null means the editor closed or changed language. The result
+            // stays on the server and is offered when the language is reopened.
+            if (result) {
+                applySuggestion(result);
             }
         } catch (err) {
             push({ tone: 'danger', title: 'Could not suggest a translation', description: err instanceof Error ? err.message : String(err) });
-        } finally {
-            setSuggesting(false);
         }
     };
 
@@ -504,6 +511,7 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
     if (draft && source) {
         const translatedPath = publicPath ? localizePath(publicPath, draft.language.code) : null;
         const draftProposal = proposals.find((candidate) => candidate.language === draft.language.code) ?? null;
+        const availableSuggestion = suggestion.available;
         return (
             <div className={styles.container}>
                 <Card padding="md">
@@ -576,6 +584,35 @@ export function ContentTranslations({ typeId, contentId, title, publicPath, rend
                 </Card>
 
                 {errorCard}
+
+                {suggesting && (
+                    <Card tone="muted" padding="sm">
+                        <p className={styles.notice_quiet} role="status">
+                            Translating into {draft.language.name}. A long item can take a few minutes. You can leave
+                            this page: the suggestion is kept and offered here when you come back.
+                        </p>
+                    </Card>
+                )}
+
+                {availableSuggestion && (
+                    <Card tone="muted" padding="sm">
+                        <div className={styles.proposal_notice}>
+                            <p className={styles.notice_quiet} role="status">
+                                An AI suggestion for {draft.language.name} has finished and has not been saved. Using
+                                it replaces the text in the editor.
+                            </p>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<Sparkles size={16} />}
+                                onClick={() => applySuggestion(availableSuggestion)}
+                                disabled={saving}
+                            >
+                                Use suggestion
+                            </Button>
+                        </div>
+                    </Card>
+                )}
 
                 {draft.existing?.stale && !draft.custom && (
                     <Card tone="muted" padding="sm">

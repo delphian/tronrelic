@@ -29,8 +29,8 @@ export class ContentTranslationInputError extends Error {
 
 /**
  * No AI provider can run the request: none installed, none active, or the one
- * chosen in the content translation settings is gone. Answered with 503,
- * because the request may succeed once a provider is enabled.
+ * chosen in the content translation settings is gone. Reported on the
+ * suggestion's background job; the request may succeed once one is enabled.
  */
 export class ContentTranslationUnavailableError extends Error {
     /**
@@ -44,8 +44,8 @@ export class ContentTranslationUnavailableError extends Error {
 
 /**
  * The provider ran but its answer cannot be used: the request failed, the
- * model refused or stopped early, or the reply could not be read. Answered
- * with 502, because the fault lies with the upstream model.
+ * model refused or stopped early, or the reply could not be read. Reported
+ * on the suggestion's background job.
  */
 export class ContentTranslationProviderError extends Error {
     /**
